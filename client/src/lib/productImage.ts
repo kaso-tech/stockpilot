@@ -10,6 +10,13 @@ export const PRODUCT_IMAGE_QUALITY_STEPS = [0.82, 0.72, 0.62, 0.54, 0.46, 0.38, 
 const ACCEPTED = /^image\/(jpeg|png|webp)$/i;
 export type CompressedProductImage = { image: string; thumbnail: string };
 
+/** Convertit uniquement nos chemins photo produit exacts vers le relais privé API. */
+export function productImageRequestUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const match = /^\/manus-storage\/(company\/\d+\/products\/\d+\/(?:image|thumb)_[a-f0-9]{8}\.(?:webp|jpg|png))$/.exec(value);
+  return match ? `/api/product-images/${match[1]}` : value;
+}
+
 export function isSupportedProductImageContentType(contentType: string) {
   return /^image\/(jpeg|png|webp)(?:;|$)/i.test(contentType.trim());
 }

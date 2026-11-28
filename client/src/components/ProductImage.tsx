@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOffline } from "@/contexts/OfflineContext";
-import { compressProductImage, isSupportedProductImageContentType, type CompressedProductImage } from "@/lib/productImage";
+import { compressProductImage, isSupportedProductImageContentType, productImageRequestUrl, type CompressedProductImage } from "@/lib/productImage";
 import { trpc } from "@/lib/trpc";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Camera, Download, ImagePlus, Loader2, Trash2 } from "lucide-react";
@@ -65,7 +65,7 @@ function useAuthenticatedFallback(src: string | null | undefined) {
 export function ProductImage({ product, full = false, className = "h-10 w-10", rounded = "rounded-lg", zoomable = false }: { product: ImageSource; full?: boolean; className?: string; rounded?: string; zoomable?: boolean }) {
   // Variante préférée d’abord ; si elle est introuvable (miniature absente du stockage), l’autre variante est essayée.
   const preferred = full ? [product.imageUrl, product.imageThumbUrl] : [product.imageThumbUrl, product.imageUrl];
-  const candidates = preferred.filter((value, index, list): value is string => Boolean(value) && list.indexOf(value) === index);
+  const candidates = preferred.map(value => productImageRequestUrl(value)).filter((value, index, list): value is string => Boolean(value) && list.indexOf(value) === index);
   const [variant, setVariant] = useState(0);
   const candidateKey = candidates.join("|");
   useEffect(() => setVariant(0), [candidateKey]);
@@ -117,7 +117,7 @@ async function photoAsJpeg(url: string): Promise<Blob> {
 }
 
 export function ProductImageViewer({ product, open, onOpenChange }: { product: ImageSource; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const src = product.imageUrl ?? product.imageThumbUrl;
+  const src = productImageRequestUrl(product.imageUrl ?? product.imageThumbUrl);
   const viewerImage = useAuthenticatedFallback(src);
   const [saving, setSaving] = useState(false);
   const save = async () => {

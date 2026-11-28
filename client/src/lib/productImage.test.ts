@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dataUrlBytes, fitWithin, isSupportedProductImageContentType, PRODUCT_IMAGE_INPUT_MAX_BYTES, PRODUCT_IMAGE_MAX_BYTES, PRODUCT_THUMB_MAX_BYTES } from "./productImage";
+import { dataUrlBytes, fitWithin, isSupportedProductImageContentType, productImageRequestUrl, PRODUCT_IMAGE_INPUT_MAX_BYTES, PRODUCT_IMAGE_MAX_BYTES, PRODUCT_THUMB_MAX_BYTES } from "./productImage";
 
 describe("compression des photos de produits", () => {
   it("ramène le plus grand côté à la cible sans agrandir", () => {
@@ -24,5 +24,11 @@ describe("compression des photos de produits", () => {
     expect(PRODUCT_IMAGE_INPUT_MAX_BYTES).toBe(25 * 1024 * 1024);
     expect(PRODUCT_IMAGE_MAX_BYTES).toBeLessThanOrEqual(600 * 1024);
     expect(PRODUCT_THUMB_MAX_BYTES).toBeLessThanOrEqual(120 * 1024);
+  });
+  it("redirige seulement une URL interne de photo produit vers le relais API", () => {
+    expect(productImageRequestUrl("/manus-storage/company/41/products/7/thumb_1234abcd.webp")).toBe("/api/product-images/company/41/products/7/thumb_1234abcd.webp");
+    expect(productImageRequestUrl("data:image/webp;base64,AAAA")).toBe("data:image/webp;base64,AAAA");
+    expect(productImageRequestUrl("/manus-storage/company/41/products/../secret")).toBe("/manus-storage/company/41/products/../secret");
+    expect(productImageRequestUrl(null)).toBeNull();
   });
 });
