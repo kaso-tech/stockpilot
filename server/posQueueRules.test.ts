@@ -17,3 +17,17 @@ describe("circuit vendeur → caisse", () => {
     expect(formatQueueNumber(12)).toBe("012");
   });
 });
+
+describe("statistiques d’attente en caisse", () => {
+  it("calcule l’attente moyenne, la plus longue, la file et les articles à remettre", async () => {
+    const { waitStats } = await import("./posQueueRules");
+    const at = (minutes: number) => new Date(Date.UTC(2026, 10, 28, 10, minutes));
+    const stats = waitStats([
+      { status: "paid", posStage: null, queuedAt: at(0), collectedAt: at(4), handedOverAt: null },
+      { status: "paid", posStage: null, queuedAt: at(10), collectedAt: at(20), handedOverAt: at(21) },
+      { status: "draft", posStage: "queued", queuedAt: at(25), collectedAt: null, handedOverAt: null },
+      { status: "paid", posStage: null, queuedAt: null, collectedAt: null, handedOverAt: at(3) },
+    ], at(31));
+    expect(stats).toEqual({ servedCount: 2, averageWaitMinutes: 7, longestWaitMinutes: 10, waitingCount: 1, oldestWaitingMinutes: 6, toHandOverCount: 1 });
+  });
+});

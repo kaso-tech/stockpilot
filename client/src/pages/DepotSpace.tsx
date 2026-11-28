@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { formatCurrency } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
-import { ArrowLeftRight, ClipboardCheck, FilePlus2, Lock, UserPlus, ReceiptText, ShoppingCart, TriangleAlert, Users } from "lucide-react";
+import { ArrowLeftRight, ClipboardCheck, Clock, FilePlus2, Lock, UserPlus, ReceiptText, ShoppingCart, TriangleAlert, Users } from "lucide-react";
 import { useLocation } from "wouter";
 
 const methodLabels: Record<string, string> = { cash: "Espèces", mobile_money: "Mobile money", card: "Carte", bank_transfer: "Virement", credit: "Crédit client" };
@@ -19,6 +19,7 @@ export default function DepotSpace() {
   const { activeWarehouseId, setActiveWarehouseId } = useActiveWarehouse();
   const { data: managed = [], isLoading: loadingManaged } = trpc.depotSpace.managedWarehouses.useQuery();
   const warehouseId = managed.some(item => item.id === activeWarehouseId) ? activeWarehouseId! : managed[0]?.id;
+  const { data: wait } = trpc.posTickets.stats.useQuery({ warehouseId: warehouseId ?? 0 }, { enabled: Boolean(warehouseId), refetchInterval: 60_000 });
   const { data, isLoading, error } = trpc.depotSpace.overview.useQuery({ warehouseId: warehouseId ?? 0 }, { enabled: Boolean(warehouseId), refetchInterval: 60_000 });
   if (loadingManaged || (warehouseId && isLoading)) return <div className="py-20 text-center text-sm text-faint">Chargement de votre dépôt…</div>;
   if (!warehouseId) return <section className="mx-auto max-w-xl rounded-xl border border-border bg-card p-6"><h1 className="text-lg font-semibold">Mon dépôt</h1><p className="mt-2 text-sm text-muted-foreground">Vous n’êtes gérant d’aucun dépôt. Votre administrateur peut vous nommer gérant depuis la page Entrepôts.</p></section>;
@@ -41,6 +42,7 @@ export default function DepotSpace() {
       <div className="divide-y divide-border">
         {[
           { label: "Tickets à encaisser", value: pending.ticketCount, detail: formatCurrency(pending.ticketBalanceCents), path: "/tickets", show: true },
+          { label: "Payés · articles à remettre", value: wait?.toHandOverCount ?? 0, detail: "", path: "/pos", show: Boolean(wait?.toHandOverCount) },
           { label: "Factures non soldées", value: pending.invoiceCount, detail: formatCurrency(pending.invoiceBalanceCents), path: "/factures", show: true },
           { label: "Devis en attente", value: pending.quoteCount, detail: "", path: "/devis", show: true },
           { label: "Transferts à réceptionner", value: data.transfers.incoming, detail: data.transfers.outgoing ? `${data.transfers.outgoing} au départ` : "", path: "/transferts-stock", show: true },
@@ -52,6 +54,10 @@ export default function DepotSpace() {
     <div className="grid gap-5 lg:grid-cols-2">
       <Panel title="Stock sous le seuil" icon={TriangleAlert} action={<Button size="sm" variant="ghost" onClick={() => setLocation("/alertes")}>Tout voir</Button>}>
         {stock.lowItems.length ? <div className="divide-y divide-border">{stock.lowItems.map(item => <div key={item.productId} className="flex items-center justify-between px-5 py-2.5 text-sm"><span className="min-w-0 truncate">{item.name}</span><span className={item.quantity <= 0 ? "font-semibold text-destructive" : "font-semibold text-warning"}>{item.quantity} / {item.threshold} {item.unit}</span></div>)}</div> : <p className="px-5 py-6 text-center text-sm text-faint">Aucun produit sous le seuil.</p>}
+      </Panel>
+      <Panel title="Attente en caisse · aujourd’hui" icon={Clock}>
+        {wait && (wait.servedCount > 0 || wait.waitingCount > 0) ? <div className="grid grid-cols-3 divide-x divide-border text-center">{[{ label: "Attente moyenne", value: wait.averageWaitMinutes !== null ? `${wait.averageWaitMinutes} min` : "—" }, { label: "Plus longue", value: wait.longestWaitMinutes !== null ? `${wait.longestWaitMinutes} min` : "—" }, { label: "Clients servis", value: String(wait.servedCount) }].map(item => <div key={item.label} className="px-3 py-4"><p className="text-lg font-bold text-foreground">{item.value}</p><p className="text-xs text-muted-foreground">{item.label}</p></div>)}</div> : <p className="px-5 py-6 text-center text-sm text-faint">Aucun ticket envoyé en caisse aujourd’hui.</p>}
+        {wait && wait.waitingCount > 0 && <p className={`border-t border-border px-5 py-2.5 text-xs ${(wait.oldestWaitingMinutes ?? 0) >= 10 ? "text-warning" : "text-muted-foreground"}`}>{wait.waitingCount} client(s) en attente · le plus ancien depuis {wait.oldestWaitingMinutes} min</p>}
       </Panel>
       <Panel title="Caisse du jour" icon={cash.closure ? Lock : ReceiptText}>
         <div className="space-y-2 px-5 py-4 text-sm">{Object.entries(cash.totals).filter(([, cents]) => cents > 0).map(([method, cents]) => <div key={method} className="flex justify-between"><span className="text-muted-foreground">{methodLabels[method] ?? method}</span><span className="font-medium">{formatCurrency(cents)}</span></div>)}{!cash.totalCents && <p className="text-faint">Aucun encaissement aujourd’hui.</p>}{cash.closure && <p className="border-t border-border pt-2 text-xs text-muted-foreground">Clôturée : attendu {formatCurrency(cash.closure.expectedCashCents)}, compté {formatCurrency(cash.closure.countedCashCents)}, écart <span className={cash.closure.differenceCents === 0 ? "text-success" : "text-warning"}>{formatCurrency(cash.closure.differenceCents)}</span></p>}</div>

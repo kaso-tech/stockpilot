@@ -6,7 +6,7 @@ import { permissionProcedure, router } from "../_core/trpc";
 import { companyScope } from "../companyScope";
 import { companyTimezone, dayKey } from "../companyTime";
 import { getDb } from "../db";
-import { lockedByOther } from "../posQueueRules";
+import { lockedByOther, waitStats } from "../posQueueRules";
 import { assertSellerWarehouseAccess, warehouseHasDedicatedCashier } from "../sellerWarehouseAccess";
 
 async function dbOrThrow() { const db = await getDb(); if (!db) throw new Error("Base de données indisponible."); return db; }
@@ -45,7 +45,7 @@ export const posTicketsRouter = router({
     return rows.filter(row => row.status === "draft" || row.status === "partial" || row.queueNumber).map(row => {
       const lines = items.filter(item => item.saleId === row.id);
       const state = row.status === "paid" ? "paid" : row.status === "void" ? "cancelled" : row.posStage === "queued" ? "queued" : "parked";
-      return { id: row.id, invoiceNumber: row.invoiceNumber, state, status: row.status, queueNumber: row.queueNumber, holdLabel: row.holdLabel, returnedReason: row.returnedReason, voidReason: row.voidReason, totalCents: row.totalCents, createdAt: row.createdAt, queuedAt: row.queuedAt, lineCount: lines.length, itemsCount: lines.reduce((sum, line) => sum + line.quantity, 0), summary: lines.map(line => `${line.productName} × ${line.quantity}`).join(" · "), beingCollected: lockedByOther(row.checkoutLockedBy, row.checkoutLockedAt, ctx.user.id, now) };
+      return { id: row.id, invoiceNumber: row.invoiceNumber, state, status: row.status, queueNumber: row.queueNumber, holdLabel: row.holdLabel, returnedReason: row.returnedReason, voidReason: row.voidReason, handedOverAt: row.handedOverAt, collectedAt: row.collectedAt, totalCents: row.totalCents, createdAt: row.createdAt, queuedAt: row.queuedAt, lineCount: lines.length, itemsCount: lines.reduce((sum, line) => sum + line.quantity, 0), summary: lines.map(line => `${line.productName} × ${line.quantity}`).join(" · "), beingCollected: lockedByOther(row.checkoutLockedBy, row.checkoutLockedAt, ctx.user.id, now) };
     });
   }),
 
@@ -85,6 +85,27 @@ export const posTicketsRouter = router({
     const db = await dbOrThrow();
     await db.update(sales).set({ checkoutLockedBy: null, checkoutLockedAt: null }).where(and(eq(sales.id, input.saleId), companyScope(sales.companyId, ctx.user.companyId), eq(sales.checkoutLockedBy, ctx.user.id)));
     return { success: true };
+  }),
+
+  /** Articles remis au client après paiement : par le vendeur du ticket ou un poste qui encaisse dans l’entrepôt. */
+  markHandedOver: permissionProcedure("sales.create").input(z.object({ saleId: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+    const db = await dbOrThrow();
+    const sale = (await db.select().from(sales).where(and(eq(sales.id, input.saleId), companyScope(sales.companyId, ctx.user.companyId))).limit(1))[0];
+    if (!sale || sale.channel !== "pos") throw new TRPCError({ code: "NOT_FOUND", message: "Ticket introuvable." });
+    if (sale.status !== "paid") throw new TRPCError({ code: "BAD_REQUEST", message: "Ce ticket n’est pas encore payé : les articles ne peuvent pas être remis." });
+    if (sale.sellerUserId !== ctx.user.id && !(sale.warehouseId && await canCheckoutIn(db, ctx.user, sale.warehouseId))) throw new TRPCError({ code: "FORBIDDEN", message: "Ce ticket appartient à un autre vendeur." });
+    if (sale.handedOverAt) return { success: true };
+    await db.update(sales).set({ handedOverAt: new Date(), handedOverBy: ctx.user.id }).where(eq(sales.id, sale.id));
+    return { success: true };
+  }),
+
+  /** Temps d’attente du jour dans l’entrepôt (tickets envoyés en caisse) et articles restant à remettre. */
+  stats: permissionProcedure("sales.create").input(z.object({ warehouseId: z.number().int().positive() })).query(async ({ ctx, input }) => {
+    const db = await dbOrThrow();
+    await assertSellerWarehouseAccess(db, ctx.user, input.warehouseId);
+    const today = dayKey(new Date(), await companyTimezone(db, ctx.user.companyId));
+    const rows = await db.select({ status: sales.status, posStage: sales.posStage, queuedAt: sales.queuedAt, collectedAt: sales.collectedAt, handedOverAt: sales.handedOverAt }).from(sales).where(and(companyScope(sales.companyId, ctx.user.companyId), eq(sales.channel, "pos"), eq(sales.warehouseId, input.warehouseId), eq(sales.queueDay, today)));
+    return waitStats(rows);
   }),
 
   /** Le caissier renvoie le ticket au vendeur avec un motif (le client veut changer un article). */
