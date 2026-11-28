@@ -15,17 +15,41 @@ type ImageSource = { name: string; reference?: string | null; imageUrl?: string 
  * la balise image échoue ; on la recharge alors avec le jeton de session en en-tête.
  */
 function useAuthenticatedFallback(src: string | null | undefined) {
-  const [state, setState] = useState<{ src: string; url: string | null; failed: boolean } | null>(null);
-  const current = state?.src === src ? state : null;
-  useEffect(() => () => { if (state?.url) URL.revokeObjectURL(state.url); }, [state?.url]);
+  type FallbackState = { src: string | null | undefined; status: "idle" | "loading" | "success" | "failed"; url: string | null };
+  const [state, setState] = useState<FallbackState>({ src, status: "idle", url: null });
+  const requestId = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const current = state.src === src ? state : { src, status: "idle" as const, url: null };
+
+  useEffect(() => {
+    requestId.current += 1;
+    abortRef.current?.abort();
+    setState(previous => {
+      if (previous.url) URL.revokeObjectURL(previous.url);
+      return { src, status: "idle", url: null };
+    });
+    return () => abortRef.current?.abort();
+  }, [src]);
+
   const onError = () => {
-    if (!src || current) { if (src) setState({ src, url: null, failed: true }); return; }
-    setState({ src, url: null, failed: false });
-    void fetch(src, { credentials: "include", headers: sessionAuthHeaders() })
-      .then(async response => { if (!response.ok) throw new Error(String(response.status)); const blob = await response.blob(); setState({ src, url: URL.createObjectURL(blob), failed: false }); })
-      .catch(() => setState({ src, url: null, failed: true }));
+    if (!src || current.status === "loading" || current.status === "success" || current.status === "failed") return;
+    const id = ++requestId.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setState({ src, status: "loading", url: null });
+    void fetch(src, { credentials: "include", headers: sessionAuthHeaders(), signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error(String(response.status));
+        const blob = await response.blob();
+        if (id !== requestId.current) return;
+        setState({ src, status: "success", url: URL.createObjectURL(blob) });
+      })
+      .catch(error => {
+        if (id !== requestId.current || error instanceof DOMException && error.name === "AbortError") return;
+        setState({ src, status: "failed", url: null });
+      });
   };
-  return { displaySrc: current?.url ?? src, failed: Boolean(current?.failed), onError };
+  return { displaySrc: current.status === "success" ? current.url : src, failed: current.status === "failed", onError };
 }
 
 export function ProductImage({ product, full = false, className = "h-10 w-10", rounded = "rounded-lg", zoomable = false }: { product: ImageSource; full?: boolean; className?: string; rounded?: string; zoomable?: boolean }) {

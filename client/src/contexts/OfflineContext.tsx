@@ -15,6 +15,7 @@ import {
 } from "@/lib/offlineStore";
 import { createSingleFlight } from "@/lib/singleFlight";
 import { SERVER_REACHABILITY_EVENT, isServerReachable, probeServer, trackedFetch } from "@/lib/serverReachability";
+import { sessionAuthHeaders } from "@/lib/sessionAuth";
 
 type Discount = { type: "none" | "percent" | "fixed"; value: number };
 export type OfflinePayment = { method: "cash" | "card" | "mobile_money" | "bank_transfer" | "credit"; amountCents: number };
@@ -47,7 +48,7 @@ function operationSummary(item: OfflineSale): string | null {
   return `Primes d’alimentation du ${operation.input.day} · ${operation.input.count} agent(s) · ${money(operation.input.totalCents)}`;
 }
 function summaryFor(item: OfflineSale) { const special = operationSummary(item); if (special) return special; const quantity = item.draft.items.reduce((sum, line) => sum + line.quantity, 0); const title = item.kind === "pos_sale" ? "Vente comptoir" : item.draft.channel === "quote" ? "Devis" : item.checkout?.settlementMode === "partial" ? "Facture · règlement partiel" : "Brouillon de facture"; return `${title} · ${quantity} article${quantity > 1 ? "s" : ""}`; }
-function authHeaders() { try { const raw = sessionStorage.getItem("manus-cookie"); const cookie = raw?.split(";").find(value => value.trim().startsWith("manus_session=")); const token = cookie?.trim().slice("manus_session=".length); return token ? { Authorization: `Bearer ${token}` } : {}; } catch { return {}; } }
+function authHeaders() { return sessionAuthHeaders(); }
 const syncClient = createTRPCProxyClient<AppRouter>({ links: [httpBatchLink({ url: "/api/trpc", transformer: superjson, headers: authHeaders, fetch: trackedFetch })] });
 
 export type PersistenceStatus = "idle" | "saving" | "saved" | "error";
