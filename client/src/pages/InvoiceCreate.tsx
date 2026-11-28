@@ -812,14 +812,12 @@ export default function InvoiceCreate({
                 <Button
                   variant="outline"
                   onClick={() => {
+                    // Annuler abandonne la création : rien n’est enregistré, on revient à la page précédente.
+                    if ((cart.length || customerId) && !window.confirm(`Abandonner ${documentType === "quote" ? "ce devis" : "cette facture"} ? Rien ne sera enregistré.`)) return;
                     setCart([]);
                     setCustomerId("");
-                    setSalesAgentId("");
-                    setCashierId("");
-                    setDeliveryAddress("");
-                    setDeliveryFeeInput("");
-                    setDeliveryEnabled(false);
-                    setInvoiceDiscount(noDiscount);
+                    if (window.history.length > 1) window.history.back();
+                    else setLocation(documentPath);
                   }}
                 >
                   <X className="mr-2 h-4 w-4" />
