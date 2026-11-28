@@ -8,6 +8,8 @@ type ActiveWarehouseContextValue = {
   activeWarehouseId: number | null;
   activeWarehouse: ActiveWarehouse | null;
   warehouses: ActiveWarehouse[];
+  /** Un seul entrepôt actif : les sélecteurs d’entrepôt sont inutiles et masqués. */
+  singleWarehouse: boolean;
   /** Au moins un entrepôt actif pratique la vente en gros : les champs grossiste restent utiles. */
   wholesaleAnywhere: boolean;
   isReady: boolean;
@@ -53,7 +55,7 @@ export function ActiveWarehouseProvider({ children }: { children: React.ReactNod
     onSuccess: result => { if (user) writeStoredWarehouse(user, result.warehouseId); setLocalActiveWarehouseId(result.warehouseId); void utils.warehouses.active.invalidate(); void utils.products.invalidate(); void utils.movements.list.invalidate(); void utils.inventory.list.invalidate(); void utils.dashboard.get.invalidate(); void utils.transactions.list.invalidate(); void utils.expenses.list.invalidate(); void utils.expenses.report.invalidate(); void utils.payroll.overview.invalidate(); void utils.commerce.agents.detail.invalidate(); },
     onError: error => toast.error(error.message),
   });
-  const value = useMemo(() => ({ activeWarehouseId, activeWarehouse: warehouses.find(warehouse => warehouse.id === activeWarehouseId) ?? null, warehouses, wholesaleAnywhere: !warehouses.length || warehouses.some(warehouse => warehouse.wholesaleEnabled), isReady: !user || !isLoading, setActiveWarehouseId: (warehouseId: number) => setActive.mutate({ warehouseId }) }), [activeWarehouseId, isLoading, setActive, user, warehouses]);
+  const value = useMemo(() => ({ activeWarehouseId, activeWarehouse: warehouses.find(warehouse => warehouse.id === activeWarehouseId) ?? null, warehouses, singleWarehouse: warehouses.length <= 1, wholesaleAnywhere: !warehouses.length || warehouses.some(warehouse => warehouse.wholesaleEnabled), isReady: !user || !isLoading, setActiveWarehouseId: (warehouseId: number) => setActive.mutate({ warehouseId }) }), [activeWarehouseId, isLoading, setActive, user, warehouses]);
   return <ActiveWarehouseContext.Provider value={value}>{children}</ActiveWarehouseContext.Provider>;
 }
 
