@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useOffline } from "@/contexts/OfflineContext";
 import { compressProductImage, type CompressedProductImage } from "@/lib/productImage";
 import { trpc } from "@/lib/trpc";
@@ -65,9 +66,16 @@ export function ProductImage({ product, full = false, className = "h-10 w-10", r
   const displaySrc = fallback.displaySrc;
   useEffect(() => { if (fallback.failed && variant < candidates.length - 1) setVariant(variant + 1); }, [fallback.failed, variant, candidates.length]);
   const onError = () => { if (fallback.displaySrc !== src && variant < candidates.length - 1) { setVariant(variant + 1); return; } fallback.onError(); };
+  const imageKey = displaySrc ?? src;
+  const [loadedImageKey, setLoadedImageKey] = useState<string | undefined>();
+  useEffect(() => setLoadedImageKey(undefined), [imageKey]);
+  const imageReady = Boolean(imageKey && loadedImageKey === imageKey);
   const [viewerOpen, setViewerOpen] = useState(false);
   if (src && !failed) {
-    const image = <img src={displaySrc ?? undefined} alt="" loading="lazy" decoding="async" onError={onError} className={`${className} ${rounded} shrink-0 bg-white object-contain ring-1 ring-inset ring-border/60`} />;
+    const image = <span className={`${className} ${rounded} relative inline-block shrink-0 overflow-hidden bg-muted/60`} aria-busy={!imageReady}>
+      {!imageReady && <Skeleton aria-hidden="true" className="absolute inset-0 h-full w-full rounded-none bg-muted" />}
+      <img src={displaySrc ?? undefined} alt="" loading="lazy" decoding="async" onLoad={() => setLoadedImageKey(imageKey)} onError={onError} className={`h-full w-full ${rounded} bg-white object-contain ring-1 ring-inset ring-border/60 transition-opacity duration-150 ${imageReady ? "opacity-100" : "opacity-0"}`} />
+    </span>;
     if (!zoomable) return image;
     // Clic sur la photo : agrandissement (sans déclencher le clic de la ligne ou de la carte parente).
     return <>
