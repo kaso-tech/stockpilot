@@ -1,6 +1,12 @@
 // Compression navigateur avant l'envoi des photos de produit.
+// Les limites sont volontairement partagées avec le proxy serveur : une photo
+// reste légère en réseau, en stockage et en cache hors connexion.
+export const PRODUCT_IMAGE_INPUT_MAX_BYTES = 25 * 1024 * 1024;
 export const PRODUCT_IMAGE_SIZE = 600;
 export const PRODUCT_THUMB_SIZE = 320;
+export const PRODUCT_IMAGE_MAX_BYTES = 600 * 1024;
+export const PRODUCT_THUMB_MAX_BYTES = 120 * 1024;
+export const PRODUCT_IMAGE_QUALITY_STEPS = [0.82, 0.72, 0.62, 0.54, 0.46, 0.38, 0.3] as const;
 const ACCEPTED = /^image\/(jpeg|png|webp)$/i;
 export type CompressedProductImage = { image: string; thumbnail: string };
 
@@ -23,7 +29,9 @@ export function dataUrlBytes(dataUrl: string) {
   return Math.floor((base64.length * 3) / 4) - padding;
 }
 
-async function loadImage(file: File): Promise<CanvasImageSource & { width: number; height: number }> {
+type LoadedImage = CanvasImageSource & { width: number; height: number; close?: () => void };
+
+async function loadImage(file: File): Promise<LoadedImage> {
   if (typeof createImageBitmap === "function") {
     try { return await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { /* fallback */ }
   }
@@ -32,13 +40,13 @@ async function loadImage(file: File): Promise<CanvasImageSource & { width: numbe
   finally { URL.revokeObjectURL(url); }
 }
 
-function encode(source: CanvasImageSource & { width: number; height: number }, max: number, maxBytes: number) {
+function encode(source: LoadedImage, max: number, maxBytes: number) {
   const { width, height } = fitWithin(source.width, source.height, max);
   const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Le navigateur ne peut pas traiter cette image.");
   context.fillStyle = "#ffffff"; context.fillRect(0, 0, width, height); context.imageSmoothingQuality = "high"; context.drawImage(source, 0, 0, width, height);
-  for (const quality of [0.82, 0.72, 0.6, 0.5]) {
+  for (const quality of PRODUCT_IMAGE_QUALITY_STEPS) {
     let dataUrl = canvas.toDataURL("image/webp", quality);
     if (!dataUrl.startsWith("data:image/webp")) dataUrl = canvas.toDataURL("image/jpeg", quality);
     if (dataUrlBytes(dataUrl) <= maxBytes) return dataUrl;
@@ -48,9 +56,15 @@ function encode(source: CanvasImageSource & { width: number; height: number }, m
 
 export async function compressProductImage(file: File): Promise<CompressedProductImage> {
   if (!ACCEPTED.test(file.type)) throw new Error("Choisissez une photo JPEG, PNG ou WEBP.");
-  if (file.size > 25 * 1024 * 1024) throw new Error("La photo dépasse 25 Mo.");
-  let source: CanvasImageSource & { width: number; height: number };
+  if (file.size > PRODUCT_IMAGE_INPUT_MAX_BYTES) throw new Error("La photo dépasse 25 Mo.");
+  let source: LoadedImage;
   try { source = await loadImage(file); }
   catch { throw new Error("Cette photo ne peut pas être lue par le navigateur."); }
-  return { image: encode(source, PRODUCT_IMAGE_SIZE, 600 * 1024), thumbnail: encode(source, PRODUCT_THUMB_SIZE, 120 * 1024) };
+  try {
+    return { image: encode(source, PRODUCT_IMAGE_SIZE, PRODUCT_IMAGE_MAX_BYTES), thumbnail: encode(source, PRODUCT_THUMB_SIZE, PRODUCT_THUMB_MAX_BYTES) };
+  } finally {
+    // ImageBitmap réserve des ressources natives qui doivent être libérées après
+    // l'encodage, surtout lors des imports en masse sur téléphone.
+    source.close?.();
+  }
 }
