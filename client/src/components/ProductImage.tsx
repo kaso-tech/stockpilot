@@ -23,24 +23,24 @@ function useAuthenticatedFallback(src: string | null | undefined) {
   const current = state.src === src ? state : { src, status: "idle" as const, url: null };
 
   useEffect(() => {
-    requestId.current += 1;
-    abortRef.current?.abort();
-    setState(previous => {
-      if (previous.url) URL.revokeObjectURL(previous.url);
-      return { src, status: "idle", url: null };
-    });
-    return () => abortRef.current?.abort();
-  }, [src]);
-
-  const onError = () => {
-    if (!src || current.status === "loading" || current.status === "success" || current.status === "failed") return;
     const id = ++requestId.current;
+    abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setState({ src, status: "loading", url: null });
+    setState(previous => {
+      if (previous.url) URL.revokeObjectURL(previous.url);
+      return { src, status: src ? "loading" : "idle", url: null };
+    });
+    if (!src) return () => controller.abort();
+
+    // Les photos sont privées : on les télécharge avec la même authentification
+    // que l’API, au lieu de dépendre du comportement de la balise <img> vis-à-vis
+    // des cookies dans les WebView et les comptes vendeurs.
     void fetch(src, { credentials: "include", headers: sessionAuthHeaders(), signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error(String(response.status));
+        const contentType = response.headers.get("Content-Type") || "";
+        if (!/^image\/(webp|jpeg|png)(;|$)/i.test(contentType)) throw new Error("Type de photo invalide");
         const blob = await response.blob();
         if (id !== requestId.current) return;
         setState({ src, status: "success", url: URL.createObjectURL(blob) });
@@ -49,8 +49,14 @@ function useAuthenticatedFallback(src: string | null | undefined) {
         if (id !== requestId.current || error instanceof DOMException && error.name === "AbortError") return;
         setState({ src, status: "failed", url: null });
       });
+    return () => controller.abort();
+  }, [src]);
+
+  const onError = () => {
+    if (!src || current.status !== "success") return;
+    setState({ src, status: "failed", url: null });
   };
-  return { displaySrc: current.status === "success" ? current.url : src, failed: current.status === "failed", onError };
+  return { displaySrc: current.status === "success" ? current.url : null, failed: current.status === "failed", onError };
 }
 
 export function ProductImage({ product, full = false, className = "h-10 w-10", rounded = "rounded-lg", zoomable = false }: { product: ImageSource; full?: boolean; className?: string; rounded?: string; zoomable?: boolean }) {
@@ -136,7 +142,7 @@ export function ProductImageViewer({ product, open, onOpenChange }: { product: I
     <DialogContent className="w-[calc(100vw-1rem)] max-w-3xl gap-3 border-border bg-popover p-3 text-foreground sm:p-4" onClick={event => event.stopPropagation()}>
       <DialogTitle className="pr-8 text-base">{product.name}</DialogTitle>
       <DialogDescription className="sr-only">Photo du produit en grand format.</DialogDescription>
-      {src && !viewerImage.failed && <img src={viewerImage.displaySrc ?? undefined} onError={viewerImage.onError} alt={product.name} className="max-h-[70vh] w-full rounded-lg bg-white object-contain" />}
+      {src && !viewerImage.failed && viewerImage.displaySrc && <img src={viewerImage.displaySrc} onError={viewerImage.onError} alt={product.name} className="max-h-[70vh] w-full rounded-lg bg-white object-contain" />}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Fermer</Button>
         <Button type="button" onClick={() => void save()} disabled={saving || !src} className="bg-primary text-primary-foreground hover:bg-primary/90">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}Enregistrer la photo</Button>
