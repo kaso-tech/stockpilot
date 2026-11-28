@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dataUrlBytes, fitWithin } from "./productImage";
+import { dataUrlBytes, fitWithin, isSupportedProductImageContentType } from "./productImage";
 
 describe("compression des photos de produits", () => {
   it("ramène le plus grand côté à la cible sans agrandir", () => {
@@ -14,5 +14,10 @@ describe("compression des photos de produits", () => {
   });
   it("refuse les dimensions non positives", () => {
     expect(() => fitWithin(0, 100, 600)).toThrow(/invalides/);
+  });
+  it("accepte les types image servis par le proxy et refuse les réponses non image", () => {
+    expect(isSupportedProductImageContentType("image/jpeg")).toBe(true);
+    expect(isSupportedProductImageContentType("image/webp; charset=binary")).toBe(true);
+    expect(isSupportedProductImageContentType("text/html")).toBe(false);
   });
 });

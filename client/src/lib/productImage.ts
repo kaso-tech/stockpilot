@@ -4,6 +4,10 @@ export const PRODUCT_THUMB_SIZE = 320;
 const ACCEPTED = /^image\/(jpeg|png|webp)$/i;
 export type CompressedProductImage = { image: string; thumbnail: string };
 
+export function isSupportedProductImageContentType(contentType: string) {
+  return /^image\/(jpeg|png|webp)(?:;|$)/i.test(contentType.trim());
+}
+
 /** Ajuste le plus grand côté sans agrandir l'image. */
 export function fitWithin(width: number, height: number, max: number) {
   if (![width, height, max].every(Number.isFinite) || width <= 0 || height <= 0 || max <= 0) throw new Error("Dimensions d’image invalides.");

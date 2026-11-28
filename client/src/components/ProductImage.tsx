@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOffline } from "@/contexts/OfflineContext";
-import { compressProductImage, type CompressedProductImage } from "@/lib/productImage";
+import { compressProductImage, isSupportedProductImageContentType, type CompressedProductImage } from "@/lib/productImage";
 import { trpc } from "@/lib/trpc";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Camera, Download, ImagePlus, Loader2, Trash2 } from "lucide-react";
@@ -16,31 +16,40 @@ type ImageSource = { name: string; reference?: string | null; imageUrl?: string 
  * la balise image échoue ; on la recharge alors avec le jeton de session en en-tête.
  */
 function useAuthenticatedFallback(src: string | null | undefined) {
-  type FallbackState = { src: string | null | undefined; status: "idle" | "loading" | "success" | "failed"; url: string | null };
-  const [state, setState] = useState<FallbackState>({ src, status: "idle", url: null });
+  type FallbackState = { src: string | null | undefined; status: "native" | "loading" | "success" | "failed"; url: string | null };
+  const [state, setState] = useState<FallbackState>({ src, status: "native", url: null });
   const requestId = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
-  const current = state.src === src ? state : { src, status: "idle" as const, url: null };
+  const current = state.src === src ? state : { src, status: "native" as const, url: null };
 
   useEffect(() => {
+    abortRef.current?.abort();
+    setState(previous => {
+      if (previous.url) URL.revokeObjectURL(previous.url);
+      return { src, status: "native", url: null };
+    });
+    return () => abortRef.current?.abort();
+  }, [src]);
+
+  const onError = () => {
+    if (!src || current.status === "loading" || current.status === "failed") return;
+    if (current.status === "success") {
+      if (current.url) URL.revokeObjectURL(current.url);
+      setState({ src, status: "failed", url: null });
+      return;
+    }
     const id = ++requestId.current;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setState(previous => {
-      if (previous.url) URL.revokeObjectURL(previous.url);
-      return { src, status: src ? "loading" : "idle", url: null };
-    });
-    if (!src) return () => controller.abort();
-
-    // Les photos sont privées : on les télécharge avec la même authentification
-    // que l’API, au lieu de dépendre du comportement de la balise <img> vis-à-vis
-    // des cookies dans les WebView et les comptes vendeurs.
+    setState({ src, status: "loading", url: null });
+    // Le navigateur essaie d'abord l'URL avec le cookie de session. Ce second
+    // essai couvre les WebView et les navigateurs qui bloquent certains cookies.
     void fetch(src, { credentials: "include", headers: sessionAuthHeaders(), signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error(String(response.status));
         const contentType = response.headers.get("Content-Type") || "";
-        if (!/^image\/(webp|jpeg|png)(;|$)/i.test(contentType)) throw new Error("Type de photo invalide");
+        if (!isSupportedProductImageContentType(contentType)) throw new Error("Type de photo invalide");
         const blob = await response.blob();
         if (id !== requestId.current) return;
         setState({ src, status: "success", url: URL.createObjectURL(blob) });
@@ -49,14 +58,8 @@ function useAuthenticatedFallback(src: string | null | undefined) {
         if (id !== requestId.current || error instanceof DOMException && error.name === "AbortError") return;
         setState({ src, status: "failed", url: null });
       });
-    return () => controller.abort();
-  }, [src]);
-
-  const onError = () => {
-    if (!src || current.status !== "success") return;
-    setState({ src, status: "failed", url: null });
   };
-  return { displaySrc: current.status === "success" ? current.url : null, failed: current.status === "failed", onError };
+  return { displaySrc: current.status === "success" ? current.url : src ?? null, failed: current.status === "failed", onError };
 }
 
 export function ProductImage({ product, full = false, className = "h-10 w-10", rounded = "rounded-lg", zoomable = false }: { product: ImageSource; full?: boolean; className?: string; rounded?: string; zoomable?: boolean }) {
