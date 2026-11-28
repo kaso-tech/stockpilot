@@ -19,3 +19,21 @@ export function queueNumberFor(previous: { queueNumber: number | null; queueDay:
 export function formatQueueNumber(value: number | null | undefined) {
   return value ? String(value).padStart(3, "0") : "—";
 }
+
+/**
+ * Temps d’attente en caisse du jour : tickets envoyés en caisse puis encaissés (queuedAt → collectedAt),
+ * tickets encore en file (attente en cours) et tickets payés dont les articles restent à remettre.
+ */
+export function waitStats(rows: Array<{ status: string; posStage: string | null; queuedAt: Date | null; collectedAt: Date | null; handedOverAt: Date | null }>, now = new Date()) {
+  const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
+  const served = rows.filter(row => row.queuedAt && row.collectedAt).map(row => row.collectedAt!.getTime() - row.queuedAt!.getTime());
+  const waiting = rows.filter(row => row.status === "draft" && row.posStage === "queued" && row.queuedAt).map(row => now.getTime() - row.queuedAt!.getTime());
+  return {
+    servedCount: served.length,
+    averageWaitMinutes: served.length ? minutes(served.reduce((sum, ms) => sum + ms, 0) / served.length) : null,
+    longestWaitMinutes: served.length ? minutes(Math.max(...served)) : null,
+    waitingCount: waiting.length,
+    oldestWaitingMinutes: waiting.length ? minutes(Math.max(...waiting)) : null,
+    toHandOverCount: rows.filter(row => row.status === "paid" && row.queuedAt && !row.handedOverAt).length,
+  };
+}

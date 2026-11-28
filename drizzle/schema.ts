@@ -729,6 +729,11 @@ export const sales = mysqlTable("sales", {
   /** Verrou pendant l’encaissement : personne d’autre ne peut modifier ou encaisser le ticket. */
   checkoutLockedBy: int("checkoutLockedBy"),
   checkoutLockedAt: timestamp("checkoutLockedAt"),
+  /** Ticket envoyé en caisse : heure de l’encaissement (temps d’attente = collectedAt − queuedAt). */
+  collectedAt: timestamp("collectedAt"),
+  /** Articles remis au client après paiement, et par qui. */
+  handedOverAt: timestamp("handedOverAt"),
+  handedOverBy: int("handedOverBy"),
 }, table => [index("sales_company_created_idx").on(table.companyId, table.createdAt), index("sales_company_status_idx").on(table.companyId, table.status), index("sales_offline_user_idx").on(table.offlineOperationId, table.sellerUserId)]);
 
 export const expenses = mysqlTable("expenses", {

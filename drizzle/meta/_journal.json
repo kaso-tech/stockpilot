@@ -624,6 +624,13 @@
       "when": 1795762834982,
       "tag": "0088_pos_cashier_flow",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "5",
+      "when": 1795898081877,
+      "tag": "0089_pos_handover",
+      "breakpoints": true
     }
   ]
 }

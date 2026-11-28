@@ -329,7 +329,7 @@ export const transactionsRouter = router({
     });
     return created!;
   }),
-  checkout: permissionProcedure("sales.create").input(z.object({ saleId: z.number().int().positive(), settlementMode: z.enum(["full", "partial"]), payments: z.array(paymentInput).min(1), note: z.string().trim().max(1000).nullable().optional(), offlineOperationId: z.string().trim().min(8).max(80).optional() }).merge(agentSelection)).mutation(async ({ ctx, input }) => {
+  checkout: permissionProcedure("sales.create").input(z.object({ saleId: z.number().int().positive(), settlementMode: z.enum(["full", "partial"]), payments: z.array(paymentInput).min(1), note: z.string().trim().max(1000).nullable().optional(), offlineOperationId: z.string().trim().min(8).max(80).optional(), /** Ticket envoyé en caisse : articles remis au client par le caissier au moment du paiement. */ handedOver: z.boolean().optional() }).merge(agentSelection)).mutation(async ({ ctx, input }) => {
     const db = await dbOrThrow();
     let result: { status: "partial" | "paid"; amountPaidCents: number; balanceCents: number } | null = null;
     await db.transaction(async tx => {
@@ -362,7 +362,7 @@ export const transactionsRouter = router({
       }
       const assigned = await validateAgents(tx, ctx.user.companyId, saleWarehouse.id, checkoutSelection);
       const isFirstCollection = sale.status === "draft";
-      const checkoutLock = await tx.update(sales).set({ ...assigned, ...(sale.channel === "pos" ? { posStage: null, checkoutLockedBy: null, checkoutLockedAt: null, returnedReason: null } : {}), status: settlement.status, amountPaidCents: sale.amountPaidCents + settlement.paidCents, paymentMethod: input.payments[0].method, note: input.note ?? sale.note }).where(and(eq(sales.id, sale.id), companyScope(sales.companyId, ctx.user.companyId), eq(sales.status, sale.status), eq(sales.amountPaidCents, sale.amountPaidCents)));
+      const checkoutLock = await tx.update(sales).set({ ...assigned, ...(sale.channel === "pos" ? { posStage: null, checkoutLockedBy: null, checkoutLockedAt: null, returnedReason: null, ...(settlement.status === "paid" ? (sale.queuedAt ? { collectedAt: new Date(), ...(input.handedOver ? { handedOverAt: new Date(), handedOverBy: ctx.user.id } : {}) } : { handedOverAt: new Date(), handedOverBy: ctx.user.id }) : {}) } : {}), status: settlement.status, amountPaidCents: sale.amountPaidCents + settlement.paidCents, paymentMethod: input.payments[0].method, note: input.note ?? sale.note }).where(and(eq(sales.id, sale.id), companyScope(sales.companyId, ctx.user.companyId), eq(sales.status, sale.status), eq(sales.amountPaidCents, sale.amountPaidCents)));
       if (!didApplyExactlyOneStateTransition(checkoutLock)) throw new TRPCError({ code: "CONFLICT", message: "Cette vente a été modifiée. Actualisez avant de recommencer." });
       if (isFirstCollection) {
         const items = await tx.select().from(saleItems).where(eq(saleItems.saleId, sale.id));

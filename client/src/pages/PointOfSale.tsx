@@ -1,4 +1,5 @@
 import { ProductImage } from "@/components/ProductImage";
+import { printTicketStub } from "@/lib/posTicketStub";
 import { matchesSearch } from "@/lib/search";
 import { BarcodeCameraDialog } from "@/components/BarcodeCameraDialog";
 import { computeVatBreakdown, vatRatesLabel } from "@shared/pricing";
@@ -51,6 +52,8 @@ import {
   TicketCheck,
   Trash2,
   XCircle,
+  PackageCheck,
+  Printer,
 } from "lucide-react";
 import { formatQueueNumber, playAlert } from "@/lib/notifySound";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -104,7 +107,7 @@ export default function PointOfSale() {
   const hasSeparateCashier = capabilities.data?.hasCashier ?? false;
   const myTickets = trpc.posTickets.mine.useQuery({ warehouseId: selectedWarehouseId ?? 0 }, { enabled: Boolean(selectedWarehouseId), refetchInterval: 5_000 });
   const [holdLabel, setHoldLabel] = useState("");
-  const [sentTicket, setSentTicket] = useState<{ queueNumber: number | null; invoiceNumber: string; label: string; totalCents: number } | null>(null);
+  const [sentTicket, setSentTicket] = useState<{ saleId: number; queueNumber: number | null; invoiceNumber: string; label: string; totalCents: number; items: Array<{ name: string; quantity: number }> } | null>(null);
   const { data: sellerDiscountPermissions } =
     trpc.sellerDiscountPermissions.get.useQuery(undefined, {
       enabled: user?.role === "seller",
@@ -134,6 +137,14 @@ export default function PointOfSale() {
   const myOpenTickets = useMemo(() => (myTickets.data ?? []).filter(ticket => ticket.id !== recalled?.id && (ticket.state === "parked" || ticket.state === "queued")), [myTickets.data, recalled?.id]);
   const parkedTickets = myOpenTickets.filter(ticket => ticket.state === "parked");
   const queuedTickets = myOpenTickets.filter(ticket => ticket.state === "queued");
+  // Payés en caisse, articles pas encore remis au client.
+  const toHandOver = useMemo(() => (myTickets.data ?? []).filter(ticket => ticket.state === "paid" && ticket.queueNumber && !ticket.handedOverAt), [myTickets.data]);
+  const markHandedOver = trpc.posTickets.markHandedOver.useMutation({ onSuccess: () => { void utils.posTickets.mine.invalidate(); toast.success("Articles remis au client."); }, onError: error => toast.error(error.message) });
+  const printStub = (ticket: NonNullable<typeof sentTicket>) => {
+    const popup = window.open("", "stockpilot-ticket-stub", "width=420,height=640");
+    if (!popup) return toast.error("Autorisez les fenêtres contextuelles pour imprimer le bon.");
+    void printTicketStub({ ...ticket, sellerName: user?.name ?? null, companyName: settings?.companyName ?? null, widthMm: settings?.ticketWidthMm ?? "80" }, popup);
+  };
   // Notification au vendeur quand la caisse a encaissé, renvoyé ou annulé un de ses tickets.
   const previousStates = useRef<Map<number, string> | null>(null);
   useEffect(() => {
@@ -469,7 +480,7 @@ export default function PointOfSale() {
     onSuccess: result => {
       utils.transactions.list.invalidate();
       void utils.posTickets.mine.invalidate();
-      setSentTicket({ queueNumber: result.queueNumber ?? null, invoiceNumber: result.invoiceNumber, label: holdLabel.trim(), totalCents: result.totalCents });
+      setSentTicket({ saleId: result.id, queueNumber: result.queueNumber ?? null, invoiceNumber: result.invoiceNumber, label: holdLabel.trim(), totalCents: result.totalCents, items: lines.map(line => ({ name: line.product.name, quantity: line.quantity })) });
       clearCart();
     },
     onError: error => toast.error(error.message),
@@ -621,10 +632,12 @@ export default function PointOfSale() {
             {/* Un seul entrepôt disponible : pas de choix à faire, le sélecteur est masqué. */}
             {warehouses.filter(warehouse => warehouse.active).length > 1 &&             <label className="flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground">Entrepôt<select value={selectedWarehouseId ? String(selectedWarehouseId) : ""} onChange={event => { const nextId = Number(event.target.value); if (nextId && nextId !== selectedWarehouseId && cart.length && !window.confirm("Changer d’entrepôt videra le panier en cours. Continuer ?")) return; if (nextId !== selectedWarehouseId) clearCart(); if (isAdmin && nextId) setActiveWarehouseId(nextId); setSelectedWarehouseId(nextId || null); }} className="min-w-0 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary" disabled={!warehouses.length}>{warehouses.filter(warehouse => warehouse.active).map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}{warehouse.isDefault ? " · Principal" : ""}</option>)}</select></label>}
           </header>
-          {(parkedTickets.length > 0 || queuedTickets.length > 0) && (
+          {(parkedTickets.length > 0 || queuedTickets.length > 0 || toHandOver.length > 0) && (
             <section aria-label="Mes paniers et tickets" className="surface space-y-3 rounded-xl border border-border bg-card px-4 py-3">
               {parkedTickets.length > 0 && <div><p className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground"><PauseCircle className="h-4 w-4 text-primary" />Paniers mis de côté <span className="text-xs font-normal text-muted-foreground">· invisibles en caisse</span></p>
                 <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">{parkedTickets.map(ticket => { const ageMinutes = Math.round((Date.now() - new Date(ticket.createdAt).getTime()) / 60_000); const forgotten = ageMinutes >= 120; return <button key={ticket.id} type="button" onClick={() => void recallTicket(ticket)} className={`lift shrink-0 rounded-lg border px-3 py-2 text-left hover:border-primary/40 ${ticket.returnedReason ? "border-warning/50 bg-warning-soft/40" : forgotten ? "border-warning/40 bg-background" : "border-border bg-background"}`}><span className="block text-sm font-semibold text-foreground">{ticket.holdLabel || "Client sans repère"}</span><span className="block text-xs text-muted-foreground">{ticket.itemsCount} article(s) · {formatCurrency(ticket.totalCents)}</span>{ticket.returnedReason ? <span className="mt-0.5 block max-w-52 truncate text-xs font-medium text-warning">Renvoyé : {ticket.returnedReason}</span> : <span className={`mt-0.5 block text-xs ${forgotten ? "font-medium text-warning" : "text-faint"}`}>{forgotten ? `Oublié ? depuis ${Math.floor(ageMinutes / 60)} h` : `depuis ${ageMinutes} min`}</span>}</button>; })}</div></div>}
+              {toHandOver.length > 0 && <div><p className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground"><PackageCheck className="h-4 w-4 text-success" />Payés · articles à remettre</p>
+                <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">{toHandOver.map(ticket => <div key={ticket.id} className="shrink-0 rounded-lg border border-success/40 bg-success-soft/40 px-3 py-2"><span className="block text-sm font-semibold text-foreground">N° {formatQueueNumber(ticket.queueNumber)}{ticket.holdLabel ? ` · ${ticket.holdLabel}` : ""}</span><span className="block max-w-56 truncate text-xs text-muted-foreground">{ticket.summary || `${ticket.itemsCount} article(s)`}</span><Button type="button" size="sm" disabled={markHandedOver.isPending} onClick={() => markHandedOver.mutate({ saleId: ticket.id })} className="mt-1.5 h-8 w-full">Articles remis</Button></div>)}</div></div>}
               {queuedTickets.length > 0 && <div><p className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground"><Send className="h-4 w-4 text-warning" />Envoyés en caisse</p>
                 <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">{queuedTickets.map(ticket => <div key={ticket.id} className="shrink-0 rounded-lg border border-border bg-background px-3 py-2"><span className="block text-sm font-semibold text-foreground">N° {formatQueueNumber(ticket.queueNumber)}{ticket.holdLabel ? ` · ${ticket.holdLabel}` : ""}</span><span className="block text-xs text-muted-foreground">{formatCurrency(ticket.totalCents)} · {ticket.beingCollected ? "en cours d’encaissement" : "en attente"}</span><button type="button" disabled={ticket.beingCollected || recallFromCashier.isPending} onClick={() => void recallQueuedTicket(ticket)} className="mt-1 text-xs font-medium text-primary hover:underline disabled:text-faint disabled:no-underline">Reprendre pour modifier</button></div>)}</div></div>}
             </section>
@@ -696,7 +709,7 @@ export default function PointOfSale() {
         </div>
       )}
       <BarcodeCameraDialog open={cameraOpen} onOpenChange={setCameraOpen} onDetected={handleCode} />
-      <Dialog open={Boolean(sentTicket)} onOpenChange={open => !open && setSentTicket(null)}><DialogContent className="border-border bg-popover text-center text-foreground sm:max-w-sm"><DialogHeader><DialogTitle className="text-center">Envoyé en caisse</DialogTitle></DialogHeader><p className="text-sm text-muted-foreground">Ticket à présenter à la caisse{sentTicket?.label ? ` · ${sentTicket.label}` : ""}</p><p className="font-mono text-6xl font-bold tracking-wider text-primary">N° {formatQueueNumber(sentTicket?.queueNumber)}</p><p className="text-lg font-semibold">{formatCurrency(sentTicket?.totalCents ?? 0)}</p><p className="text-xs text-faint">Vous serez prévenu quand le client aura payé.</p><DialogFooter className="sm:justify-center"><Button onClick={() => setSentTicket(null)} className="h-11 w-full">Client suivant</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(sentTicket)} onOpenChange={open => !open && setSentTicket(null)}><DialogContent className="border-border bg-popover text-center text-foreground sm:max-w-sm"><DialogHeader><DialogTitle className="text-center">Envoyé en caisse</DialogTitle></DialogHeader><p className="text-sm text-muted-foreground">Ticket à présenter à la caisse{sentTicket?.label ? ` · ${sentTicket.label}` : ""}</p><p className="font-mono text-6xl font-bold tracking-wider text-primary">N° {formatQueueNumber(sentTicket?.queueNumber)}</p><p className="text-lg font-semibold">{formatCurrency(sentTicket?.totalCents ?? 0)}</p><p className="text-xs text-faint">Vous serez prévenu quand le client aura payé.</p><DialogFooter className="flex-col gap-2 sm:flex-col sm:justify-center"><Button variant="outline" onClick={() => sentTicket && printStub(sentTicket)} className="h-11 w-full"><Printer className="h-4 w-4" />Imprimer le bon (avec QR code)</Button><Button onClick={() => setSentTicket(null)} className="h-11 w-full">Client suivant</Button></DialogFooter></DialogContent></Dialog>
       <CheckoutSheet
         open={Boolean(checkoutSale)}
         onOpenChange={open => !open && closeCheckout(false)}
