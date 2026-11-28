@@ -34,8 +34,8 @@ describe("relais privé de photos produit", () => {
     expect(res.headers["X-Content-Type-Options"]).toBe("nosniff");
     expect(mocks.read).toHaveBeenCalledWith(validKey); expect(mocks.sign).not.toHaveBeenCalled();
   });
-  it("autorise un compte secondaire du même tenant, sans exiger le rôle administrateur principal", async () => {
-    mocks.auth.mockResolvedValueOnce({ id: 17, companyId: 41, role: "seller", isCron: false });
+  it.each(["admin", "seller", "cashier", "custom"])("autorise le rôle %s du même tenant sans exiger le compte principal", async role => {
+    mocks.auth.mockResolvedValueOnce({ id: 17, companyId: 41, role, isCron: false });
     expect((await request()).statusCode).toBe(200);
     expect(mocks.auth).toHaveBeenCalledTimes(1);
     expect(mocks.read).toHaveBeenCalledWith(validKey);
@@ -57,5 +57,6 @@ describe("relais privé de photos produit", () => {
     expect((await request(legacyRoute)).statusCode).toBe(200);
     expect(mocks.read).toHaveBeenCalledWith(validKey);
     expect(mocks.sign).not.toHaveBeenCalled();
+    expect(mocks.auth).toHaveBeenCalledTimes(1);
   });
 });

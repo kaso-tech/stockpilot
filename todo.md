@@ -1063,3 +1063,20 @@ Source récupérée et revérifiée : `52dd44a010c4e8a53cefac40395dc0935523024c`
 - [x] Valider TypeScript frais/standard, 356 tests, build PWA, audit/release, diff et 9 E2E, dont le rapport mobile/offline et la conservation des dépenses dans les priorités sans divulgation au vendeur.
 - [x] Actualiser la note de synchronisation et le dossier de continuité en distinguant aperçu, checkpoint et publication.
 - [x] Préparer la livraison source sans secrets, contrôler le ZIP et les SHA-256, puis figer l’état validé dans le checkpoint de remise.
+
+## Correctif photos des comptes secondaires — 28 novembre 2026
+
+Les tâches ouvertes du lot I ci-dessus restent volontairement en pause conformément à la décision utilisateur du 13 octobre. Elles ne font pas partie de cette correction et ne doivent pas déclencher d'intégration ni de paiement.
+
+- [x] Confirmer le conflit de route : /manus-storage est intercepté sur le domaine public, contrairement au relais privé Express.
+- [x] Ajouter le relais /api/product-images avec authentification, refus cron/inter-entreprises, validation stricte de clé et rattachement exact à la photo produit.
+- [x] Adapter ProductImage, son aperçu et le téléchargement sans changer les URL stockées en base.
+- [x] Conserver le skeleton et la compression existants sans modifier la donnée métier ni ajouter de migration.
+- [x] Adapter le cache réseau/offline au nouvel endpoint, conserver les clés historiques hors connexion et l'isolation entreprise/utilisateur/entrepôt.
+- [x] Tester les rôles admin, seller, cashier, custom du même tenant, les refus d'accès et les cas de cache offline.
+- [x] Exécuter les validations : 414 tests dans 149 fichiers, TypeScript, build PWA et git diff --check réussis.
+- [x] Faire une revue indépendante du code en lecture seule, sans bug concret identifié dans le relais et le cache.
+- [x] Relancer l'aperçu après un timeout de base temporaire et constater les photos dans le catalogue /produits authentifié.
+- [x] Recevoir la notification de publication puis vérifier le 28 novembre à 22:30 UTC que les deux domaines publics refusent sans session la nouvelle route avec 401, no-store et aucune redirection signée.
+
+Limites explicites : la recette d'un vrai compte secondaire sur le domaine public n'a pas été réalisée; les rôles secondaires sont couverts par tests automatisés. Les photos sont des attributs produit au niveau entreprise; l'entrepôt isole le cache et les listes métier. Le préfixe historique /manus-storage reste intercepté par la plateforme publique avant Express : le nouveau relais sécurise le nouveau chemin d'affichage mais ne désactive pas ces anciennes URL directes. Ce risque d'hébergement préexistant reste à traiter séparément; aucune migration, déplacement ni suppression de fichier n'est exécuté pour ce correctif.
