@@ -1,3 +1,4 @@
+import { ROLE_LABELS, type Role } from "@shared/permissions";
 import { formatCurrency } from "@/lib/format";
 import { initialCompanyCode, normalizeCompanyCodeInput, storeCompanyCode } from "@/lib/companyCode";
 import { OfflineBanner } from "@/components/OfflineBanner";
@@ -213,11 +214,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const { data: documentVatSettings } = trpc.commerce.settings.get.useQuery(undefined, { enabled: Boolean(user) && isDocumentCreation });
   const { data: vatRatePresets = [] } = trpc.vatRates.list.useQuery(undefined, { enabled: Boolean(user) && isDocumentCreation });
   // Le vendeur consulte toujours le catalogue (photos, prix, stock) ; les prix d’achat restent masqués sauf autorisation.
-  const sellerAllowedPaths = new Set(["/", "/pos", "/tickets", "/factures", "/devis", "/clients", "/produits", "/mouvements", "/synchronisation"]);
+  const sellerAllowedPaths = new Set(["/", "/pos", "/tickets", "/factures", "/devis", "/clients", "/produits", "/synchronisation"]);
+  // Mouvements de stock : réservés au gérant de dépôt et aux vendeurs autorisés à corriger le stock.
+  const { data: sellerRules } = trpc.commerce.settings.get.useQuery(undefined, { enabled: user?.role === "seller", staleTime: 60_000 });
   // Vendeur gérant d’au moins un dépôt : accueil « Mon dépôt », alertes et transferts.
   const { data: managedDepots = [] } = trpc.depotSpace.managedWarehouses.useQuery(undefined, { enabled: user?.role === "seller" });
   const isDepotManager = user?.role === "seller" && managedDepots.length > 0;
   if (isDepotManager) { sellerAllowedPaths.add("/alertes"); sellerAllowedPaths.add("/transferts-stock"); }
+  if (isDepotManager || sellerRules?.sellerCanCorrectStock) sellerAllowedPaths.add("/mouvements");
   const sellerMenuSections: MenuSection[] = [
     ...menuSections.map(section => ({ ...section, items: section.items.filter(item => sellerAllowedPaths.has(item.path)).map(item => isDepotManager && item.path === "/" ? { ...item, label: "Mon dépôt" } : item) })).filter(section => section.items.length > 0),
     { label: "Mon compte", items: [{ icon: Settings2, label: "Apparence", path: "/parametres/apparence" }, { icon: LayoutDashboard, label: "Mon tableau de bord", path: "/parametres/tableau-de-bord" }, { icon: ShieldCheck, label: "Sécurité", path: "/parametres/securite" }] },
@@ -245,6 +249,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   };
   const activeMenuItem = visibleMenuItems.find(item => item.path === location || (item.path === "/produits" && location.startsWith("/produits/")) || (item.path === "/clients" && location.startsWith("/clients/")) || (item.path === "/fournisseurs" && location.startsWith("/fournisseurs/")) || (item.path === "/bons-commande" && location.startsWith("/bons-commande/")) || (item.path === "/devis" && location.startsWith("/devis/")) || (item.path === "/tickets" && location.startsWith("/tickets/"))) ?? visibleMenuItems[0];
   const initials = (user?.name || user?.email || "U").slice(0, 2).toUpperCase();
+  // Même appellation que dans Équipe et paie et dans Utilisateurs et rôles.
+  const accountRoleLabel = isDepotManager ? "Gérant de dépôt" : user?.role === "custom" ? ((user as { customRoleName?: string | null }).customRoleName || "Rôle personnalisé") : user?.role ? ROLE_LABELS[user.role as Role] ?? "Utilisateur" : "Utilisateur";
   const isAdmin = can(user?.role, "finance.notifications", user?.permissions);
   const canRunBackup = user?.role === "admin" || user?.role === "seller";
   const { data: dashboard } = trpc.dashboard.get.useQuery(activeWarehouseId ? { warehouseId: activeWarehouseId } : undefined, { enabled: isAdmin, refetchInterval: 60_000 });
@@ -320,15 +326,15 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               </DropdownMenuLabel>
               <DropdownMenuSeparator className="bg-border" />
               <DropdownMenuItem className="cursor-default focus:bg-transparent">
-                <Badge className="border-0 bg-primary-soft text-primary hover:bg-primary-soft">{user?.role === "admin" ? "Administrateur" : "Opérateur"}</Badge>
+                <Badge className="border-0 bg-primary-soft text-primary hover:bg-primary-soft">{accountRoleLabel}</Badge>
               </DropdownMenuItem>
-              <DropdownMenuSeparator className="bg-border" />
-              <DropdownMenuItem onClick={() => navigateFromPalette("/aide")} className="cursor-pointer focus:bg-accent"><CircleHelp className="mr-2 h-4 w-4" />Aide</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigateFromPalette("/tarifs")} className="cursor-pointer focus:bg-accent"><WalletCards className="mr-2 h-4 w-4" />Tarification</DropdownMenuItem>
+              {isAdmin && <DropdownMenuSeparator className="bg-border" />}
+              {isAdmin && <DropdownMenuItem onClick={() => navigateFromPalette("/aide")} className="cursor-pointer focus:bg-accent"><CircleHelp className="mr-2 h-4 w-4" />Aide</DropdownMenuItem>}
+              {isAdmin && <DropdownMenuItem onClick={() => navigateFromPalette("/tarifs")} className="cursor-pointer focus:bg-accent"><WalletCards className="mr-2 h-4 w-4" />Tarification</DropdownMenuItem>}
               {isAdmin && <DropdownMenuItem onClick={() => navigateFromPalette("/abonnement")} className="cursor-pointer focus:bg-accent"><CreditCard className="mr-2 h-4 w-4" />Mon abonnement</DropdownMenuItem>}
-              <DropdownMenuItem onClick={() => navigateFromPalette("/politique-securite")} className="cursor-pointer focus:bg-accent"><ShieldCheck className="mr-2 h-4 w-4" />Politique de sécurité</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigateFromPalette("/contactez-nous")} className="cursor-pointer focus:bg-accent"><Mail className="mr-2 h-4 w-4" />Contactez-nous</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigateFromPalette("/conditions-utilisation")} className="cursor-pointer focus:bg-accent"><FileText className="mr-2 h-4 w-4" />Conditions d’utilisation</DropdownMenuItem>
+              {isAdmin && <DropdownMenuItem onClick={() => navigateFromPalette("/politique-securite")} className="cursor-pointer focus:bg-accent"><ShieldCheck className="mr-2 h-4 w-4" />Politique de sécurité</DropdownMenuItem>}
+              {isAdmin && <DropdownMenuItem onClick={() => navigateFromPalette("/contactez-nous")} className="cursor-pointer focus:bg-accent"><Mail className="mr-2 h-4 w-4" />Contactez-nous</DropdownMenuItem>}
+              {isAdmin && <DropdownMenuItem onClick={() => navigateFromPalette("/conditions-utilisation")} className="cursor-pointer focus:bg-accent"><FileText className="mr-2 h-4 w-4" />Conditions d’utilisation</DropdownMenuItem>}
               {platformAccess.data?.platformRole && <DropdownMenuItem onClick={() => navigateFromPalette("/plateforme")} className="cursor-pointer focus:bg-accent"><MonitorCog className="mr-2 h-4 w-4" />Console plateforme</DropdownMenuItem>}
               <DropdownMenuSeparator className="bg-border" />
               <DropdownMenuItem onClick={logout} className="cursor-pointer text-destructive focus:bg-destructive-soft focus:text-destructive">

@@ -1,3 +1,4 @@
+import { DraftNumberInput } from "@/components/DraftNumberInput";
 import { ProductImage } from "@/components/ProductImage";
 import { BarcodeCameraDialog } from "@/components/BarcodeCameraDialog";
 import { matchesSearch } from "@/lib/search";
@@ -666,16 +667,10 @@ export default function InvoiceCreate({
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </Button>
-                          <Input
-                            aria-label={`Quantité de ${line.product.name}`}
-                            type="number"
-                            inputMode="numeric"
-                            min="1"
-                            max={line.product.quantity}
+                          <DraftNumberInput
+                            label={`Quantité de ${line.product.name}`}
                             value={line.quantity}
-                            onChange={event =>
-                              setQuantity(line.productId, event.target.value)
-                            }
+                            onCommit={next => setQuantity(line.productId, String(Math.floor(next)))}
                             className="h-7 w-12 rounded-none border-y-0 px-1 text-center text-xs font-semibold"
                           />
                           <Button
@@ -691,23 +686,17 @@ export default function InvoiceCreate({
                           </Button>
                         </div>
                         <span>×</span>
-                        <Input
-                          aria-label={`Prix unitaire de ${line.product.name}`}
-                          type="number"
-                          min="1"
-                          step="1"
+                        <DraftNumberInput
+                          label={`Prix unitaire de ${line.product.name}`}
+                          min={0}
+                          commitOnBlur
                           value={Math.round(line.unitPriceCents / 100)}
+                          onCommit={next => setManualUnitPrice(line.productId, String(next))}
                           className="h-7 w-28 bg-background text-xs font-medium text-foreground"
                           disabled={
                             user?.role === "seller" &&
                             !settings?.sellerCanOverridePrice &&
                             !settings?.sellerCanSellBelowPrice
-                          }
-                          onChange={event =>
-                            setManualUnitPrice(
-                              line.productId,
-                              event.target.value
-                            )
                           }
                         />
                         <span>FCFA</span>

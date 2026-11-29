@@ -1155,6 +1155,35 @@ export const appRouter = router({
         fiche: ficheRows.find(item => item.userId === row.id && item.active) ?? null,
       }));
     }),
+    /** Modifie le nom et l’adresse e-mail d’un compte de l’entreprise. */
+    update: adminProcedure.input(z.object({ id: z.number().int().positive(), name: z.string().trim().min(2).max(160), email: z.preprocess(value => typeof value === "string" && !value.trim() ? null : value, z.string().trim().email("Adresse e-mail invalide.").max(320).nullable()) })).mutation(async ({ ctx, input }) => {
+      const db = await requireDb();
+      const target = (await db.select({ id: users.id, role: users.role }).from(users).where(and(eq(users.id, input.id), companyScope(users.companyId, ctx.user.companyId))).limit(1))[0];
+      if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "Utilisateur introuvable dans cette entreprise." });
+      const normalized = normalizeAuthEmail(input.email);
+      if (normalized) { const taken = (await db.select({ id: users.id }).from(users).where(and(companyScope(users.companyId, ctx.user.companyId), eq(users.emailNormalized, normalized))).limit(2)).find(row => row.id !== target.id); if (taken) throw new TRPCError({ code: "CONFLICT", message: "Cette adresse e-mail est déjà utilisée par un autre compte de l’entreprise." }); }
+      if (target.role !== "admin" && target.role !== "manager" && !normalized && !(await db.select({ id: sellerCredentials.id }).from(sellerCredentials).where(eq(sellerCredentials.userId, target.id)).limit(1))[0]) throw new TRPCError({ code: "BAD_REQUEST", message: "Ce compte n’a pas d’identifiant : gardez une adresse e-mail pour qu’il puisse se connecter." });
+      if ((target.role === "admin" || target.role === "manager") && !normalized) throw new TRPCError({ code: "BAD_REQUEST", message: "Un administrateur ou un gérant d’entreprise se connecte avec son adresse e-mail : elle est obligatoire." });
+      await db.update(users).set({ name: input.name, email: input.email, emailNormalized: normalized }).where(eq(users.id, target.id));
+      await db.update(agents).set({ name: input.name }).where(and(companyScope(agents.companyId, ctx.user.companyId), eq(agents.userId, target.id)));
+      await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Compte modifié", entityType: "Utilisateur", entityId: String(target.id), detail: `Nom ou e-mail de ${input.name} modifié` });
+      return { success: true };
+    }),
+    /** Retire l’accès d’un compte : il ne peut plus se connecter ; son historique est conservé (réactivable). */
+    deactivate: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+      if (input.id === ctx.user.id) throw new TRPCError({ code: "BAD_REQUEST", message: "Vous ne pouvez pas retirer votre propre compte." });
+      const db = await requireDb();
+      const target = (await db.select({ id: users.id, name: users.name, role: users.role }).from(users).where(and(eq(users.id, input.id), companyScope(users.companyId, ctx.user.companyId))).limit(1))[0];
+      if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "Utilisateur introuvable dans cette entreprise." });
+      const owner = (await db.select({ ownerUserId: companies.ownerUserId }).from(companies).where(eq(companies.id, ctx.user.companyId)).limit(1))[0];
+      if (owner?.ownerUserId === target.id) throw new TRPCError({ code: "BAD_REQUEST", message: "Le propriétaire de l’entreprise ne peut pas être retiré." });
+      if (target.role === "admin") { const admins = (await db.select({ id: users.id }).from(users).where(and(companyScope(users.companyId, ctx.user.companyId), eq(users.role, "admin"), eq(users.active, true)))).length; if (admins <= 1) throw new TRPCError({ code: "BAD_REQUEST", message: "Le dernier administrateur actif ne peut pas être retiré." }); }
+      await db.update(users).set({ active: false }).where(eq(users.id, target.id));
+      await db.update(userSessions).set({ revokedAt: new Date() }).where(and(eq(userSessions.userId, target.id), isNull(userSessions.revokedAt)));
+      await db.update(agents).set({ active: false }).where(and(companyScope(agents.companyId, ctx.user.companyId), eq(agents.userId, target.id)));
+      await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Compte retiré", entityType: "Utilisateur", entityId: String(target.id), detail: `${target.name ?? "Compte"} ne peut plus se connecter (historique conservé)` });
+      return { success: true };
+    }),
     /** Réactive un compte désactivé (ex. ancien vendeur) ; il réapparaît dans Équipe et paie selon son rôle. */
     reactivate: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
