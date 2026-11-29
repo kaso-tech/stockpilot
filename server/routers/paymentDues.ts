@@ -393,6 +393,22 @@ export const paymentDuesRouter = router({
     const db = await dbOrThrow();
     return db.transaction(async tx => settleOccurrenceInTx(tx, ctx, input));
   }),
+  /** Paiement groupé : chaque échéance sélectionnée est réglée pour son solde, tout ou rien (rejouable sans double paiement). */
+  settleMany: permissionProcedure("payroll.manage").input(z.object({ operationId: z.string().trim().min(16).max(60), settledAt: z.coerce.date(), occurrenceIds: z.array(z.number().int().positive()).min(1).max(100) })).mutation(async ({ ctx, input }) => {
+    const db = await dbOrThrow();
+    return db.transaction(async tx => {
+      let settled = 0; let totalCents = 0;
+      for (const occurrenceId of Array.from(new Set(input.occurrenceIds))) {
+        const row = (await tx.select({ amountCents: paymentDueOccurrences.amountCents, paidCents: paymentDueOccurrences.paidCents, status: paymentDueOccurrences.status }).from(paymentDueOccurrences).where(and(eq(paymentDueOccurrences.id, occurrenceId), companyScope(paymentDueOccurrences.companyId, ctx.user.companyId))).limit(1))[0];
+        if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Une échéance sélectionnée est introuvable." });
+        const remaining = row.amountCents - row.paidCents;
+        if (remaining <= 0 || ["paid", "cancelled"].includes(row.status)) continue;
+        await settleOccurrenceInTx(tx, ctx, { occurrenceId, operationId: `${input.operationId}-${occurrenceId}`, amountCents: remaining, settledAt: input.settledAt, note: "Paiement groupé" });
+        settled += 1; totalCents += remaining;
+      }
+      return { settled, totalCents };
+    });
+  }),
   /**
    * Règle en une fois toutes les primes d'alimentation non soldées d'une journée (entrepôt actif),
    * chacune pour son solde. Tout ou rien : une erreur annule l'ensemble. Rejouable sans double paiement.
