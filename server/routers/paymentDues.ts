@@ -5,7 +5,7 @@ import { z } from "zod";
 import { agentPayments, agents, auditLogs, expenses, paymentDueBeneficiaryGroupMembers, paymentDueBeneficiaryGroups, paymentDueOccurrences, paymentDueReminderEvents, paymentDueSchedules, paymentDueSettlements, paymentDueTemplates, sellerWarehouseAssignments, users, warehouses } from "../../drizzle/schema";
 import { companyScope } from "../companyScope";
 import { getDb } from "../db";
-import { defaultReminderDays, initialMonthlyDueAt, initialRecurringDueAt, materializationHorizonDays, nextDueAt, normalizeReminderDays, resolvePaymentDueStatus } from "../paymentDueRules";
+import { defaultReminderDays, initialMonthlyDueAt, initialRecurringDueAt, materializationHorizonDays, nextDueAt, normalizeReminderDays, projectScheduleDueDates, resolvePaymentDueStatus } from "../paymentDueRules";
 import { buildPaymentDueForecast, paymentDueForecastMonths } from "../paymentDueForecast";
 import { isPaymentDueReceiptKeyInScope } from "../paymentReceiptRules";
 import { getDefaultWarehouse, getScopedWarehouse } from "../warehouseStock";
@@ -146,13 +146,30 @@ async function settleOccurrenceInTx(tx: any, ctx: { user: { id: number; companyI
   return { success: true, expenseId, agentPaymentId, status, paidCents };
 }
 
+/**
+ * Échéances futures pas encore préparées (au-delà de l’horizon de préparation) entre `from` et `until`,
+ * calculées à partir des échéanciers actifs : le calendrier et la prévision couvrent ainsi toute la période choisie.
+ */
+async function projectedOccurrences(db: any, companyId: number | null, warehouseId: number | undefined, from: Date, until: Date) {
+  const schedules = await db.select().from(paymentDueSchedules).where(and(companyScope(paymentDueSchedules.companyId, companyId), eq(paymentDueSchedules.status, "active"), ...(warehouseId ? [eq(paymentDueSchedules.warehouseId, warehouseId)] : [])));
+  if (!schedules.length) return [];
+  const existing = await db.select({ scheduleId: paymentDueOccurrences.scheduleId, dueAt: paymentDueOccurrences.dueAt }).from(paymentDueOccurrences).where(and(companyScope(paymentDueOccurrences.companyId, companyId), inArray(paymentDueOccurrences.scheduleId, schedules.map((schedule: any) => schedule.id)), gte(paymentDueOccurrences.dueAt, from), lt(paymentDueOccurrences.dueAt, until)));
+  const known = new Set(existing.map((row: any) => `${row.scheduleId}|${new Date(row.dueAt).toISOString().slice(0, 10)}`));
+  const rows: Array<{ schedule: typeof paymentDueSchedules.$inferSelect; dueAt: Date }> = [];
+  for (const schedule of schedules) for (const dueAt of projectScheduleDueDates(schedule, from, until)) if (!known.has(`${schedule.id}|${dueAt.toISOString().slice(0, 10)}`)) rows.push({ schedule, dueAt });
+  return rows.sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
+}
+
 export const paymentDuesRouter = router({
   forecast: permissionProcedure("payroll.manage").input(z.object({ warehouseId: z.number().int().positive().optional(), fromYearMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(), months: z.number().int().min(1).max(12).default(6) }).optional()).query(async ({ ctx, input }) => {
     const db = await dbOrThrow(); const fromYearMonth = input?.fromYearMonth ?? new Date().toISOString().slice(0, 7); const months = input?.months ?? 6;
     if (input?.warehouseId) await getScopedWarehouse(db, ctx.user.companyId, input.warehouseId, { requireActive: true });
     const periodKeys = paymentDueForecastMonths(fromYearMonth, months); const start = new Date(`${periodKeys[0]}-01T00:00:00.000Z`); const [lastYear, lastMonth] = periodKeys.at(-1)!.split("-").map(Number); const end = new Date(Date.UTC(lastYear, lastMonth, 1));
     const rows = await db.select({ dueAt: paymentDueOccurrences.dueAt, amountCents: paymentDueOccurrences.amountCents, paidCents: paymentDueOccurrences.paidCents, status: paymentDueOccurrences.status, scheduleType: paymentDueSchedules.scheduleType }).from(paymentDueOccurrences).innerJoin(paymentDueSchedules, eq(paymentDueOccurrences.scheduleId, paymentDueSchedules.id)).where(and(companyScope(paymentDueOccurrences.companyId, ctx.user.companyId), gte(paymentDueOccurrences.dueAt, start), lt(paymentDueOccurrences.dueAt, end), ...(input?.warehouseId ? [eq(paymentDueOccurrences.warehouseId, input.warehouseId)] : [])));
-    const monthsData = buildPaymentDueForecast(rows, fromYearMonth, months); return { fromYearMonth, months: monthsData, totalCommittedCents: monthsData.reduce((total, month) => total + month.expenseCommittedCents + month.salaryCommittedCents, 0), totalOutstandingCents: monthsData.reduce((total, month) => total + month.outstandingCents, 0) };
+    // Mois éloignés : on ajoute les échéances calculées qui ne sont pas encore préparées.
+    const projected = await projectedOccurrences(db, ctx.user.companyId, input?.warehouseId, start, end);
+    const allRows = [...rows, ...projected.map(row => ({ dueAt: row.dueAt, amountCents: row.schedule.amountCents, paidCents: 0, status: "upcoming" as const, scheduleType: row.schedule.scheduleType }))];
+    const monthsData = buildPaymentDueForecast(allRows, fromYearMonth, months); return { fromYearMonth, months: monthsData, totalCommittedCents: monthsData.reduce((total, month) => total + month.expenseCommittedCents + month.salaryCommittedCents, 0), totalOutstandingCents: monthsData.reduce((total, month) => total + month.outstandingCents, 0) };
   }),
   list: permissionProcedure("payroll.manage").input(z.object({ warehouseId: z.number().int().positive().optional(), status: z.enum(occurrenceStatuses).optional() }).optional()).query(async ({ ctx, input }) => {
     const db = await dbOrThrow();
@@ -171,6 +188,22 @@ export const paymentDuesRouter = router({
     ]);
     const names = new Map<string, string>([...agentNames.map(item => [`agent:${item.id}`, item.name] as [string, string]), ...userNames.map(item => [`user:${item.id}`, item.name ?? "Vendeur"] as [string, string])]);
     return rows.map(row => ({ ...row.occurrence, title: row.schedule.title, beneficiaryName: row.schedule.beneficiaryId ? names.get(`${row.schedule.beneficiaryType}:${row.schedule.beneficiaryId}`) ?? null : null, scheduleType: row.schedule.scheduleType, recurrence: row.schedule.recurrence, dueDay: row.schedule.dueDay, expenseCategory: row.schedule.expenseCategory, beneficiaryType: row.schedule.beneficiaryType, beneficiaryId: row.schedule.beneficiaryId, beneficiaryGroupId: row.schedule.beneficiaryGroupId, templateId: row.schedule.templateId, responsibleUserId: row.schedule.responsibleUserId, warehouseName: row.warehouseName, computedStatus: resolvePaymentDueStatus({ dueAt: row.occurrence.dueAt, amountCents: row.occurrence.amountCents, paidCents: row.occurrence.paidCents, cancelled: row.occurrence.status === "cancelled" }, now) }));
+  }),
+  /** Échéances à venir calculées (non encore préparées) jusqu’à `until`, affichées en « à venir » dans le calendrier. */
+  projected: permissionProcedure("payroll.manage").input(z.object({ warehouseId: z.number().int().positive().optional(), until: z.date() })).query(async ({ ctx, input }) => {
+    const db = await dbOrThrow();
+    if (input.warehouseId) await getScopedWarehouse(db, ctx.user.companyId, input.warehouseId, { requireActive: true });
+    const now = new Date(); const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const maxUntil = new Date(from); maxUntil.setUTCMonth(maxUntil.getUTCMonth() + 13);
+    const rows = await projectedOccurrences(db, ctx.user.companyId, input.warehouseId, from, input.until < maxUntil ? input.until : maxUntil);
+    const agentIds = Array.from(new Set(rows.filter(row => row.schedule.beneficiaryType === "agent" && row.schedule.beneficiaryId).map(row => row.schedule.beneficiaryId!)));
+    const userIds = Array.from(new Set(rows.filter(row => row.schedule.beneficiaryType === "user" && row.schedule.beneficiaryId).map(row => row.schedule.beneficiaryId!)));
+    const [agentNames, userNames] = await Promise.all([
+      agentIds.length ? db.select({ id: agents.id, name: agents.name }).from(agents).where(and(companyScope(agents.companyId, ctx.user.companyId), inArray(agents.id, agentIds))) : Promise.resolve([]),
+      userIds.length ? db.select({ id: users.id, name: users.name }).from(users).where(and(companyScope(users.companyId, ctx.user.companyId), inArray(users.id, userIds))) : Promise.resolve([]),
+    ]);
+    const names = new Map<string, string>([...agentNames.map((item: any) => [`agent:${item.id}`, item.name] as [string, string]), ...userNames.map((item: any) => [`user:${item.id}`, item.name ?? "Vendeur"] as [string, string])]);
+    return rows.slice(0, 1500).map((row, index) => ({ key: `${row.schedule.id}-${row.dueAt.toISOString().slice(0, 10)}-${index}`, scheduleId: row.schedule.id, dueAt: row.dueAt, amountCents: row.schedule.amountCents, title: row.schedule.title, scheduleType: row.schedule.scheduleType, recurrence: row.schedule.recurrence, beneficiaryName: row.schedule.beneficiaryId ? names.get(`${row.schedule.beneficiaryType}:${row.schedule.beneficiaryId}`) ?? null : null }));
   }),
   schedules: router({
     list: permissionProcedure("payroll.manage").input(z.object({ warehouseId: z.number().int().positive().optional() }).optional()).query(async ({ ctx, input }) => {
