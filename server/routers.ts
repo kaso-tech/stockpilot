@@ -58,6 +58,7 @@ import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 import { commerceRouter } from "./routers/commerce";
 import { inventoryRouter } from "./routers/inventory";
 import { loadPayrollOverview, payrollRouter } from "./routers/payroll";
+import { supplierBillsRouter, syncBillForPurchaseOrder } from "./routers/supplierBills";
 import { printingSettingsRouter } from "./routers/printingSettings";
 import { vatRatesRouter } from "./routers/vatRates";
 import { sellerDiscountPermissionsRouter } from "./routers/sellerDiscountPermissions";
@@ -165,6 +166,8 @@ const supplierInput = z.object({
   phone: z.string().trim().max(50).nullable(),
   taxNumber: z.string().trim().max(100).nullable(),
   notes: z.string().trim().max(2000).nullable(),
+  /** Délai de paiement habituel en jours (0 = comptant). */
+  paymentTermsDays: z.number().int().min(0).max(365).optional(),
 });
 const categoryInput = z.object({ name: z.string().trim().min(2).max(100) });
 const unitInput = z.object({ name: z.string().trim().min(1).max(30).regex(/^[A-Za-zÀ-ÖØ-öø-ÿ0-9\s'-]+$/, "Caractères non autorisés") });
@@ -319,6 +322,7 @@ export const appRouter = router({
   commerce: commerceRouter,
   inventory: inventoryRouter,
   payroll: payrollRouter,
+  supplierBills: supplierBillsRouter,
   backups: backupRouter,
   transactions: transactionsRouter,
   expenses: expensesRouter,
@@ -1041,6 +1045,8 @@ export const appRouter = router({
         return { status, complete };
       });
       await createAudit(ctx.user.id, "Réception", "Bon de commande", input.id, `${result.complete ? "Réception complète" : "Réception partielle"} du bon ${order.orderNumber}`);
+      // Dette fournisseur : créée à la première réception, ajustée aux réceptions suivantes.
+      await syncBillForPurchaseOrder(db, ctx.user.companyId!, input.id, ctx.user.id);
       return { success: true, alreadyReceived: false, status: result.status, complete: result.complete };
     }),
   }),

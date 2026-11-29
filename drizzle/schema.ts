@@ -324,6 +324,8 @@ export const suppliers = mysqlTable("suppliers", {
   phone: varchar("phone", { length: 50 }),
   taxNumber: varchar("taxNumber", { length: 100 }),
   notes: text("notes"),
+  /** Délai de paiement habituel (jours après la réception) : 0 = comptant. */
+  paymentTermsDays: int("paymentTermsDays").notNull().default(0),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -1170,3 +1172,38 @@ export const payrollLines = mysqlTable("payrollLines", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [uniqueIndex("payroll_lines_run_beneficiary_unique").on(table.runId, table.beneficiaryType, table.beneficiaryId), index("payroll_lines_company_idx").on(table.companyId)]);
+
+/** Facture fournisseur : dette créée à la réception d’un bon de commande (ou saisie à la main), payée en une ou plusieurs fois. */
+export const supplierBills = mysqlTable("supplierBills", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  warehouseId: int("warehouseId"),
+  supplierId: int("supplierId").notNull(),
+  purchaseOrderId: int("purchaseOrderId"),
+  /** Numéro de la facture du fournisseur (facultatif). */
+  reference: varchar("reference", { length: 80 }),
+  label: varchar("label", { length: 200 }).notNull(),
+  amountCents: int("amountCents").notNull(),
+  paidCents: int("paidCents").notNull().default(0),
+  issuedAt: timestamp("issuedAt").notNull(),
+  dueAt: timestamp("dueAt").notNull(),
+  status: mysqlEnum("status", ["open", "paid", "cancelled"]).notNull().default("open"),
+  note: varchar("note", { length: 500 }),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("supplier_bills_purchase_order_unique").on(table.purchaseOrderId), index("supplier_bills_company_status_due_idx").on(table.companyId, table.status, table.dueAt), index("supplier_bills_company_supplier_idx").on(table.companyId, table.supplierId)]);
+
+/** Règlement (partiel ou total) d’une facture fournisseur. */
+export const supplierBillPayments = mysqlTable("supplierBillPayments", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  billId: int("billId").notNull(),
+  operationId: varchar("operationId", { length: 80 }).notNull(),
+  amountCents: int("amountCents").notNull(),
+  method: mysqlEnum("method", ["cash", "mobile_money", "bank_transfer", "card"]).notNull().default("cash"),
+  paidAt: timestamp("paidAt").notNull(),
+  note: varchar("note", { length: 300 }),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [uniqueIndex("supplier_bill_payments_company_operation_unique").on(table.companyId, table.operationId), index("supplier_bill_payments_bill_idx").on(table.billId), index("supplier_bill_payments_company_paid_idx").on(table.companyId, table.paidAt)]);

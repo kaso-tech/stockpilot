@@ -13,7 +13,7 @@ import {
   agentPayments, agents, auditLogs, cashClosures, expenseBudgets, expenses, inventoryItems, inventorySessions,
   paymentDueBeneficiaryGroupMembers, paymentDueBeneficiaryGroups, paymentDueOccurrences, paymentDueReminderEvents, paymentDueSchedules, paymentDueSettlements, paymentDueTemplates,
   products, purchaseOrderItems, purchaseOrders, remunerationProfiles, saleCommissions, saleItems, salePayments, saleReturnItems, saleReturns, sales,
-  salesAgentWarehouseAssignments, sellerWarehouseAssignments, stockAlerts, stockLots, stockMovements, stockTransferItems, stockTransfers, supportRequests,
+  salesAgentWarehouseAssignments, sellerWarehouseAssignments, supplierBillPayments, supplierBills, stockAlerts, stockLots, stockMovements, stockTransferItems, stockTransfers, supportRequests,
   userWarehousePreferences, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks, warehouses,
 } from "../drizzle/schema";
 import { companyScope } from "./companyScope";
@@ -144,6 +144,9 @@ export async function resetWarehouseData(tx: Tx, companyId: number | null, wareh
   await tx.delete(agentPayments).where(and(companyScope(agentPayments.companyId, companyId), eq(agentPayments.warehouseId, id)));
   await tx.delete(cashClosures).where(and(companyScope(cashClosures.companyId, companyId), eq(cashClosures.warehouseId, id)));
   const orderIds = ids(await tx.select({ id: purchaseOrders.id }).from(purchaseOrders).where(and(companyScope(purchaseOrders.companyId, companyId), eq(purchaseOrders.warehouseId, id))));
+  // Factures fournisseurs de l’entrepôt (et de ses bons de commande) avec leurs règlements.
+  const billIds = ids(await tx.select({ id: supplierBills.id }).from(supplierBills).where(and(companyScope(supplierBills.companyId, companyId), or(eq(supplierBills.warehouseId, id), orderIds.length ? inArray(supplierBills.purchaseOrderId, orderIds) : sql`false`))));
+  if (billIds.length) { await tx.delete(supplierBillPayments).where(inArray(supplierBillPayments.billId, billIds)); await tx.delete(supplierBills).where(inArray(supplierBills.id, billIds)); }
   if (orderIds.length) { await tx.delete(purchaseOrderItems).where(inArray(purchaseOrderItems.purchaseOrderId, orderIds)); await tx.delete(purchaseOrders).where(and(companyScope(purchaseOrders.companyId, companyId), inArray(purchaseOrders.id, orderIds))); }
 
   // 4. Agents rattachés uniquement à cet entrepôt (avec leur rémunération et leurs paiements restants).
