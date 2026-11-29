@@ -1,0 +1,1 @@
+ALTER TABLE `saleSettings` ADD `receiptPrintMode` enum('ask','auto','never') DEFAULT 'ask' NOT NULL;

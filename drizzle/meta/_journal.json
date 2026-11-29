@@ -631,6 +631,13 @@
       "when": 1795898081877,
       "tag": "0089_pos_handover",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "5",
+      "when": 1795950270332,
+      "tag": "0090_receipt_print_mode",
+      "breakpoints": true
     }
   ]
 }

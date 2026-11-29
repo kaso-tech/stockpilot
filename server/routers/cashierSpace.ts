@@ -29,7 +29,7 @@ export const cashierSpaceRouter = router({
       db.select({ id: agents.id, name: agents.name, type: agents.type, active: agents.active }).from(agents).where(and(companyScope(agents.companyId, ctx.user.companyId), eq(agents.active, true))).orderBy(agents.name),
     ]);
     const pick = settings as Record<string, unknown>;
-    const keys = ["defaultSalesAgentId", "paymentCashEnabled", "paymentCardEnabled", "paymentMobileMoneyEnabled", "paymentBankTransferEnabled", "paymentCreditEnabled", "requireSalesAgent", "companyName", "companyLogoUrl", "companyAddress", "companyPhone", "companyEmail", "companyFooter", "ticketHeader", "ticketFooter", "ticketWidthMm", "currency"];
+    const keys = ["defaultSalesAgentId", "paymentCashEnabled", "paymentCardEnabled", "paymentMobileMoneyEnabled", "paymentBankTransferEnabled", "paymentCreditEnabled", "requireSalesAgent", "companyName", "companyLogoUrl", "companyAddress", "companyPhone", "companyEmail", "companyFooter", "ticketHeader", "ticketFooter", "ticketWidthMm", "currency", "receiptPrintMode"];
     return { cashier: { id: cashier.id, name: cashier.name }, agents: agentRows, settings: { ...Object.fromEntries(keys.map(key => [key, pick[key] ?? null])), defaultCashierId: cashier.id } };
   }),
   /** Tickets de caisse en attente de paiement (complet ou partiel) dans l'entrepôt. */

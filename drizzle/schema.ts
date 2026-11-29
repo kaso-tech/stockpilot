@@ -630,6 +630,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   ticketHeader: varchar("ticketHeader", { length: 160 }).notNull().default("Merci de votre achat"),
   ticketFooter: varchar("ticketFooter", { length: 240 }).notNull().default("À bientôt"),
   ticketWidthMm: mysqlEnum("ticketWidthMm", ["58", "80"]).notNull().default("80"),
+  /** Reçu après encaissement : demander (par défaut), imprimer automatiquement ou ne jamais imprimer. */
+  receiptPrintMode: mysqlEnum("receiptPrintMode", ["ask", "auto", "never"]).notNull().default("ask"),
   printerName: varchar("printerName", { length: 120 }).notNull().default("Imprimante système"),
   printerType: mysqlEnum("printerType", ["browser", "thermal"]).notNull().default("browser"),
   invoiceTemplate: mysqlEnum("invoiceTemplate", ["classic", "modern", "minimal"]).notNull().default("classic"),
