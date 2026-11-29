@@ -83,3 +83,18 @@ export function materializationHorizonDays(recurrence: PaymentDueRecurrence): nu
 export function defaultReminderDays(recurrence: PaymentDueRecurrence): number[] {
   return recurrence === "daily" ? [0] : recurrence === "weekly" ? [1, 0] : [7, 3, 1];
 }
+
+/**
+ * Dates d’échéance d’un échéancier actif entre `from` (inclus) et `until` (exclu), calculées sans les enregistrer :
+ * utilisées pour compléter le calendrier et la prévision au-delà des échéances déjà préparées.
+ */
+export function projectScheduleDueDates(schedule: { startsAt: Date; endsAt: Date | null; recurrence: PaymentDueRecurrence; dueDay: number | null }, from: Date, until: Date, maxCount = 400): Date[] {
+  const dates: Date[] = [];
+  let dueAt = new Date(schedule.startsAt);
+  for (let guard = 0; guard < 5000 && dueAt < until && (!schedule.endsAt || dueAt <= schedule.endsAt); guard += 1) {
+    if (dueAt >= from) { dates.push(new Date(dueAt)); if (dates.length >= maxCount) break; }
+    if (schedule.recurrence === "once") break;
+    dueAt = nextDueAt(schedule.recurrence, dueAt, schedule.dueDay);
+  }
+  return dates;
+}

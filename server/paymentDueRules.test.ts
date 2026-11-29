@@ -72,3 +72,15 @@ describe("échéances journalières à jours personnalisés", () => {
     expect(initialRecurringDueAt("daily", lundiMercrediVendredi, new Date(Date.UTC(2026, 10, 24, 8))).toISOString().slice(0, 10)).toBe("2026-11-25");
   });
 });
+
+describe("projection des échéances futures", () => {
+  it("calcule les dates d’un échéancier sur la période, sans dépasser la fin", async () => {
+    const { projectScheduleDueDates } = await import("./paymentDueRules");
+    const monthly = projectScheduleDueDates({ startsAt: new Date(Date.UTC(2026, 0, 5, 12)), endsAt: null, recurrence: "monthly", dueDay: 5 }, new Date(Date.UTC(2026, 10, 1)), new Date(Date.UTC(2027, 2, 1)));
+    expect(monthly.map(date => date.toISOString().slice(0, 10))).toEqual(["2026-11-05", "2026-12-05", "2027-01-05", "2027-02-05"]);
+    const ended = projectScheduleDueDates({ startsAt: new Date(Date.UTC(2026, 10, 2, 12)), endsAt: new Date(Date.UTC(2026, 10, 20)), recurrence: "weekly", dueDay: 1 }, new Date(Date.UTC(2026, 10, 1)), new Date(Date.UTC(2027, 0, 1)));
+    expect(ended).toHaveLength(3);
+    const once = projectScheduleDueDates({ startsAt: new Date(Date.UTC(2026, 11, 24, 12)), endsAt: null, recurrence: "once", dueDay: null }, new Date(Date.UTC(2026, 10, 1)), new Date(Date.UTC(2027, 0, 1)));
+    expect(once).toHaveLength(1);
+  });
+});

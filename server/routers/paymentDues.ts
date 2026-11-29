@@ -5,7 +5,7 @@ import { z } from "zod";
 import { agentPayments, agents, auditLogs, expenses, paymentDueBeneficiaryGroupMembers, paymentDueBeneficiaryGroups, paymentDueOccurrences, paymentDueReminderEvents, paymentDueSchedules, paymentDueSettlements, paymentDueTemplates, sellerWarehouseAssignments, users, warehouses } from "../../drizzle/schema";
 import { companyScope } from "../companyScope";
 import { getDb } from "../db";
-import { defaultReminderDays, initialMonthlyDueAt, initialRecurringDueAt, materializationHorizonDays, nextDueAt, normalizeReminderDays, resolvePaymentDueStatus } from "../paymentDueRules";
+import { defaultReminderDays, initialMonthlyDueAt, initialRecurringDueAt, materializationHorizonDays, nextDueAt, normalizeReminderDays, projectScheduleDueDates, resolvePaymentDueStatus } from "../paymentDueRules";
 import { buildPaymentDueForecast, paymentDueForecastMonths } from "../paymentDueForecast";
 import { isPaymentDueReceiptKeyInScope } from "../paymentReceiptRules";
 import { getDefaultWarehouse, getScopedWarehouse } from "../warehouseStock";
@@ -146,13 +146,84 @@ async function settleOccurrenceInTx(tx: any, ctx: { user: { id: number; companyI
   return { success: true, expenseId, agentPaymentId, status, paidCents };
 }
 
+/**
+ * Échéances futures pas encore préparées (au-delà de l’horizon de préparation) entre `from` et `until`,
+ * calculées à partir des échéanciers actifs : le calendrier et la prévision couvrent ainsi toute la période choisie.
+ */
+async function projectedOccurrences(db: any, companyId: number | null, warehouseId: number | undefined, from: Date, until: Date) {
+  const schedules = await db.select().from(paymentDueSchedules).where(and(companyScope(paymentDueSchedules.companyId, companyId), eq(paymentDueSchedules.status, "active"), ...(warehouseId ? [eq(paymentDueSchedules.warehouseId, warehouseId)] : [])));
+  if (!schedules.length) return [];
+  const existing = await db.select({ scheduleId: paymentDueOccurrences.scheduleId, dueAt: paymentDueOccurrences.dueAt }).from(paymentDueOccurrences).where(and(companyScope(paymentDueOccurrences.companyId, companyId), inArray(paymentDueOccurrences.scheduleId, schedules.map((schedule: any) => schedule.id)), gte(paymentDueOccurrences.dueAt, from), lt(paymentDueOccurrences.dueAt, until)));
+  const known = new Set(existing.map((row: any) => `${row.scheduleId}|${new Date(row.dueAt).toISOString().slice(0, 10)}`));
+  const rows: Array<{ schedule: typeof paymentDueSchedules.$inferSelect; dueAt: Date }> = [];
+  for (const schedule of schedules) for (const dueAt of projectScheduleDueDates(schedule, from, until)) if (!known.has(`${schedule.id}|${dueAt.toISOString().slice(0, 10)}`)) rows.push({ schedule, dueAt });
+  return rows.sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
+}
+
+/** Supprime les échéances d’un échéancier à partir d’aujourd’hui qui n’ont reçu aucun règlement (rappels compris). */
+export async function removeFutureUnpaidOccurrences(db: any, scheduleId: number) {
+  const now = new Date(); const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const rows = await db.select({ id: paymentDueOccurrences.id }).from(paymentDueOccurrences).where(and(eq(paymentDueOccurrences.scheduleId, scheduleId), gte(paymentDueOccurrences.dueAt, today), eq(paymentDueOccurrences.paidCents, 0)));
+  const ids = rows.map((row: { id: number }) => row.id);
+  if (!ids.length) return 0;
+  const settled = await db.select({ occurrenceId: paymentDueSettlements.occurrenceId }).from(paymentDueSettlements).where(inArray(paymentDueSettlements.occurrenceId, ids));
+  const removable = ids.filter((id: number) => !settled.some((row: { occurrenceId: number }) => row.occurrenceId === id));
+  if (!removable.length) return 0;
+  await db.delete(paymentDueReminderEvents).where(inArray(paymentDueReminderEvents.occurrenceId, removable));
+  await db.delete(paymentDueOccurrences).where(inArray(paymentDueOccurrences.id, removable));
+  return removable.length;
+}
+
+async function scopedOccurrence(db: any, companyId: number | null, id: number) {
+  const row = (await db.select({ occurrence: paymentDueOccurrences, schedule: paymentDueSchedules }).from(paymentDueOccurrences).innerJoin(paymentDueSchedules, eq(paymentDueOccurrences.scheduleId, paymentDueSchedules.id)).where(and(eq(paymentDueOccurrences.id, id), companyScope(paymentDueOccurrences.companyId, companyId))).limit(1))[0];
+  if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Échéance introuvable." });
+  return row;
+}
+
 export const paymentDuesRouter = router({
+  occurrences: router({
+    /** Modifie une seule date : montant et/ou date (prime exceptionnelle, loyer reporté…). Les autres dates ne bougent pas. */
+    update: permissionProcedure("payroll.manage").input(z.object({ id: z.number().int().positive(), amountCents: z.number().int().positive().max(1_000_000_000), dueAt: z.coerce.date() })).mutation(async ({ ctx, input }) => {
+      const db = await dbOrThrow();
+      const row = await scopedOccurrence(db, ctx.user.companyId, input.id);
+      if (["paid", "cancelled"].includes(row.occurrence.status)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Une échéance réglée ou annulée ne peut plus être modifiée." });
+      if (input.amountCents < row.occurrence.paidCents) throw new TRPCError({ code: "BAD_REQUEST", message: `Le montant ne peut pas être inférieur à ce qui est déjà réglé (${moneyLabel(row.occurrence.paidCents)}).` });
+      const dueAt = new Date(Date.UTC(input.dueAt.getUTCFullYear(), input.dueAt.getUTCMonth(), input.dueAt.getUTCDate(), 12));
+      const sameDay = (await db.select({ id: paymentDueOccurrences.id, dueAt: paymentDueOccurrences.dueAt }).from(paymentDueOccurrences).where(eq(paymentDueOccurrences.scheduleId, row.schedule.id))).find((other: any) => other.id !== row.occurrence.id && new Date(other.dueAt).toISOString().slice(0, 10) === dueAt.toISOString().slice(0, 10));
+      if (sameDay) throw new TRPCError({ code: "CONFLICT", message: "Cet échéancier a déjà une échéance à cette date." });
+      const status = resolvePaymentDueStatus({ dueAt, amountCents: input.amountCents, paidCents: row.occurrence.paidCents }, new Date());
+      const moved = dueAt.toISOString().slice(0, 10) !== row.occurrence.dueAt.toISOString().slice(0, 10);
+      if (moved && row.occurrence.paidCents > 0) throw new TRPCError({ code: "BAD_REQUEST", message: "Une échéance partiellement réglée ne peut pas changer de date ; modifiez seulement son montant." });
+      if (moved) {
+        // Report : l’ancienne date est gardée « annulée » (sinon la préparation automatique la recréerait) et l’échéance est recréée à la nouvelle date.
+        await db.transaction(async tx => {
+          await tx.update(paymentDueOccurrences).set({ status: "cancelled", resolvedAt: new Date() }).where(eq(paymentDueOccurrences.id, row.occurrence.id));
+          await tx.insert(paymentDueOccurrences).values({ scheduleId: row.schedule.id, companyId: row.occurrence.companyId, warehouseId: row.occurrence.warehouseId, dueAt, periodLabel: dueAt.toISOString().slice(0, 7), amountCents: input.amountCents, status });
+        });
+      } else await db.update(paymentDueOccurrences).set({ amountCents: input.amountCents, status }).where(eq(paymentDueOccurrences.id, row.occurrence.id));
+      await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéance modifiée", entityType: "Échéance", entityId: String(row.occurrence.id), detail: `« ${row.schedule.title} » : ${moneyLabel(row.occurrence.amountCents)} le ${row.occurrence.dueAt.toISOString().slice(0, 10)} → ${moneyLabel(input.amountCents)} le ${dueAt.toISOString().slice(0, 10)}` });
+      return { success: true };
+    }),
+    /** Annule une seule date, avec un motif ; impossible si elle a déjà reçu un règlement. */
+    cancel: permissionProcedure("payroll.manage").input(z.object({ id: z.number().int().positive(), reason: z.string().trim().min(2, "Indiquez le motif.").max(300) })).mutation(async ({ ctx, input }) => {
+      const db = await dbOrThrow();
+      const row = await scopedOccurrence(db, ctx.user.companyId, input.id);
+      if (row.occurrence.status === "cancelled") return { success: true };
+      if (row.occurrence.paidCents > 0) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Cette échéance a déjà reçu un règlement : elle ne peut pas être annulée." });
+      await db.update(paymentDueOccurrences).set({ status: "cancelled", resolvedAt: new Date() }).where(eq(paymentDueOccurrences.id, row.occurrence.id));
+      await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéance annulée", entityType: "Échéance", entityId: String(row.occurrence.id), detail: `« ${row.schedule.title} » du ${row.occurrence.dueAt.toISOString().slice(0, 10)} (${moneyLabel(row.occurrence.amountCents)}) : ${input.reason}` });
+      return { success: true };
+    }),
+  }),
   forecast: permissionProcedure("payroll.manage").input(z.object({ warehouseId: z.number().int().positive().optional(), fromYearMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(), months: z.number().int().min(1).max(12).default(6) }).optional()).query(async ({ ctx, input }) => {
     const db = await dbOrThrow(); const fromYearMonth = input?.fromYearMonth ?? new Date().toISOString().slice(0, 7); const months = input?.months ?? 6;
     if (input?.warehouseId) await getScopedWarehouse(db, ctx.user.companyId, input.warehouseId, { requireActive: true });
     const periodKeys = paymentDueForecastMonths(fromYearMonth, months); const start = new Date(`${periodKeys[0]}-01T00:00:00.000Z`); const [lastYear, lastMonth] = periodKeys.at(-1)!.split("-").map(Number); const end = new Date(Date.UTC(lastYear, lastMonth, 1));
     const rows = await db.select({ dueAt: paymentDueOccurrences.dueAt, amountCents: paymentDueOccurrences.amountCents, paidCents: paymentDueOccurrences.paidCents, status: paymentDueOccurrences.status, scheduleType: paymentDueSchedules.scheduleType }).from(paymentDueOccurrences).innerJoin(paymentDueSchedules, eq(paymentDueOccurrences.scheduleId, paymentDueSchedules.id)).where(and(companyScope(paymentDueOccurrences.companyId, ctx.user.companyId), gte(paymentDueOccurrences.dueAt, start), lt(paymentDueOccurrences.dueAt, end), ...(input?.warehouseId ? [eq(paymentDueOccurrences.warehouseId, input.warehouseId)] : [])));
-    const monthsData = buildPaymentDueForecast(rows, fromYearMonth, months); return { fromYearMonth, months: monthsData, totalCommittedCents: monthsData.reduce((total, month) => total + month.expenseCommittedCents + month.salaryCommittedCents, 0), totalOutstandingCents: monthsData.reduce((total, month) => total + month.outstandingCents, 0) };
+    // Mois éloignés : on ajoute les échéances calculées qui ne sont pas encore préparées.
+    const projected = await projectedOccurrences(db, ctx.user.companyId, input?.warehouseId, start, end);
+    const allRows = [...rows, ...projected.map(row => ({ dueAt: row.dueAt, amountCents: row.schedule.amountCents, paidCents: 0, status: "upcoming" as const, scheduleType: row.schedule.scheduleType }))];
+    const monthsData = buildPaymentDueForecast(allRows, fromYearMonth, months); return { fromYearMonth, months: monthsData, totalCommittedCents: monthsData.reduce((total, month) => total + month.expenseCommittedCents + month.salaryCommittedCents, 0), totalOutstandingCents: monthsData.reduce((total, month) => total + month.outstandingCents, 0) };
   }),
   list: permissionProcedure("payroll.manage").input(z.object({ warehouseId: z.number().int().positive().optional(), status: z.enum(occurrenceStatuses).optional() }).optional()).query(async ({ ctx, input }) => {
     const db = await dbOrThrow();
@@ -172,6 +243,22 @@ export const paymentDuesRouter = router({
     const names = new Map<string, string>([...agentNames.map(item => [`agent:${item.id}`, item.name] as [string, string]), ...userNames.map(item => [`user:${item.id}`, item.name ?? "Vendeur"] as [string, string])]);
     return rows.map(row => ({ ...row.occurrence, title: row.schedule.title, beneficiaryName: row.schedule.beneficiaryId ? names.get(`${row.schedule.beneficiaryType}:${row.schedule.beneficiaryId}`) ?? null : null, scheduleType: row.schedule.scheduleType, recurrence: row.schedule.recurrence, dueDay: row.schedule.dueDay, expenseCategory: row.schedule.expenseCategory, beneficiaryType: row.schedule.beneficiaryType, beneficiaryId: row.schedule.beneficiaryId, beneficiaryGroupId: row.schedule.beneficiaryGroupId, templateId: row.schedule.templateId, responsibleUserId: row.schedule.responsibleUserId, warehouseName: row.warehouseName, computedStatus: resolvePaymentDueStatus({ dueAt: row.occurrence.dueAt, amountCents: row.occurrence.amountCents, paidCents: row.occurrence.paidCents, cancelled: row.occurrence.status === "cancelled" }, now) }));
   }),
+  /** Échéances à venir calculées (non encore préparées) jusqu’à `until`, affichées en « à venir » dans le calendrier. */
+  projected: permissionProcedure("payroll.manage").input(z.object({ warehouseId: z.number().int().positive().optional(), until: z.date() })).query(async ({ ctx, input }) => {
+    const db = await dbOrThrow();
+    if (input.warehouseId) await getScopedWarehouse(db, ctx.user.companyId, input.warehouseId, { requireActive: true });
+    const now = new Date(); const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const maxUntil = new Date(from); maxUntil.setUTCMonth(maxUntil.getUTCMonth() + 13);
+    const rows = await projectedOccurrences(db, ctx.user.companyId, input.warehouseId, from, input.until < maxUntil ? input.until : maxUntil);
+    const agentIds = Array.from(new Set(rows.filter(row => row.schedule.beneficiaryType === "agent" && row.schedule.beneficiaryId).map(row => row.schedule.beneficiaryId!)));
+    const userIds = Array.from(new Set(rows.filter(row => row.schedule.beneficiaryType === "user" && row.schedule.beneficiaryId).map(row => row.schedule.beneficiaryId!)));
+    const [agentNames, userNames] = await Promise.all([
+      agentIds.length ? db.select({ id: agents.id, name: agents.name }).from(agents).where(and(companyScope(agents.companyId, ctx.user.companyId), inArray(agents.id, agentIds))) : Promise.resolve([]),
+      userIds.length ? db.select({ id: users.id, name: users.name }).from(users).where(and(companyScope(users.companyId, ctx.user.companyId), inArray(users.id, userIds))) : Promise.resolve([]),
+    ]);
+    const names = new Map<string, string>([...agentNames.map((item: any) => [`agent:${item.id}`, item.name] as [string, string]), ...userNames.map((item: any) => [`user:${item.id}`, item.name ?? "Vendeur"] as [string, string])]);
+    return rows.slice(0, 1500).map((row, index) => ({ key: `${row.schedule.id}-${row.dueAt.toISOString().slice(0, 10)}-${index}`, scheduleId: row.schedule.id, dueAt: row.dueAt, amountCents: row.schedule.amountCents, title: row.schedule.title, scheduleType: row.schedule.scheduleType, recurrence: row.schedule.recurrence, beneficiaryName: row.schedule.beneficiaryId ? names.get(`${row.schedule.beneficiaryType}:${row.schedule.beneficiaryId}`) ?? null : null }));
+  }),
   schedules: router({
     list: permissionProcedure("payroll.manage").input(z.object({ warehouseId: z.number().int().positive().optional() }).optional()).query(async ({ ctx, input }) => {
       const db = await dbOrThrow();
@@ -186,6 +273,8 @@ export const paymentDuesRouter = router({
         const existing = (await db.select().from(paymentDueSchedules).where(and(eq(paymentDueSchedules.id, input.id), companyScope(paymentDueSchedules.companyId, ctx.user.companyId))).limit(1))[0];
         if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "Échéancier introuvable." });
         await db.update(paymentDueSchedules).set(values).where(eq(paymentDueSchedules.id, existing.id));
+        // Les échéances à venir non réglées sont recalculées selon la nouvelle règle ; les réglées et les retards restent intacts.
+        await removeFutureUnpaidOccurrences(db, existing.id);
         const schedule = { ...existing, ...values } as typeof paymentDueSchedules.$inferSelect;
         await materializePaymentDueOccurrences(db, schedule);
         await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéancier modifié", entityType: "Échéance", entityId: String(existing.id), detail: `Échéancier « ${input.title} » mis à jour.` });
@@ -211,6 +300,34 @@ export const paymentDuesRouter = router({
       if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Échéancier introuvable." });
       await db.update(paymentDueSchedules).set({ status: input.status }).where(eq(paymentDueSchedules.id, current.id));
       await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéancier modifié", entityType: "Échéance", entityId: String(current.id), detail: `Statut défini sur ${input.status}.` });
+      return { success: true };
+    }),
+    /** Arrête l’échéancier : archivé, échéances futures non réglées annulées ; l’historique des règlements est conservé. */
+    stop: permissionProcedure("payroll.manage").input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+      const db = await dbOrThrow();
+      const current = (await db.select({ id: paymentDueSchedules.id, title: paymentDueSchedules.title }).from(paymentDueSchedules).where(and(eq(paymentDueSchedules.id, input.id), companyScope(paymentDueSchedules.companyId, ctx.user.companyId))).limit(1))[0];
+      if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Échéancier introuvable." });
+      const now = new Date(); const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      await db.update(paymentDueSchedules).set({ status: "archived", endsAt: now }).where(eq(paymentDueSchedules.id, current.id));
+      const future = await db.select({ id: paymentDueOccurrences.id }).from(paymentDueOccurrences).where(and(eq(paymentDueOccurrences.scheduleId, current.id), gte(paymentDueOccurrences.dueAt, today), eq(paymentDueOccurrences.paidCents, 0)));
+      if (future.length) await db.update(paymentDueOccurrences).set({ status: "cancelled", resolvedAt: now }).where(inArray(paymentDueOccurrences.id, future.map(row => row.id)));
+      await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéancier arrêté", entityType: "Échéance", entityId: String(current.id), detail: `« ${current.title} » arrêté ; ${future.length} échéance(s) à venir annulée(s).` });
+      return { success: true, cancelled: future.length };
+    }),
+    /** Supprime entièrement un échéancier créé par erreur : seulement si rien n’a été réglé. */
+    remove: permissionProcedure("payroll.manage").input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+      const db = await dbOrThrow();
+      const current = (await db.select({ id: paymentDueSchedules.id, title: paymentDueSchedules.title }).from(paymentDueSchedules).where(and(eq(paymentDueSchedules.id, input.id), companyScope(paymentDueSchedules.companyId, ctx.user.companyId))).limit(1))[0];
+      if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Échéancier introuvable." });
+      const occurrences = await db.select({ id: paymentDueOccurrences.id, paidCents: paymentDueOccurrences.paidCents }).from(paymentDueOccurrences).where(eq(paymentDueOccurrences.scheduleId, current.id));
+      const ids = occurrences.map(row => row.id);
+      const settled = ids.length ? await db.select({ id: paymentDueSettlements.id }).from(paymentDueSettlements).where(inArray(paymentDueSettlements.occurrenceId, ids)).limit(1) : [];
+      if (occurrences.some(row => row.paidCents > 0) || settled.length) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Des règlements existent déjà : arrêtez l’échéancier au lieu de le supprimer, pour garder l’historique." });
+      await db.transaction(async tx => {
+        if (ids.length) { await tx.delete(paymentDueReminderEvents).where(inArray(paymentDueReminderEvents.occurrenceId, ids)); await tx.delete(paymentDueOccurrences).where(inArray(paymentDueOccurrences.id, ids)); }
+        await tx.delete(paymentDueSchedules).where(eq(paymentDueSchedules.id, current.id));
+        await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéancier supprimé", entityType: "Échéance", entityId: String(current.id), detail: `« ${current.title} » supprimé (aucun règlement).` });
+      });
       return { success: true };
     }),
   }),
@@ -275,6 +392,22 @@ export const paymentDuesRouter = router({
   settle: permissionProcedure("payroll.manage").input(paymentDueSettlementInput).mutation(async ({ ctx, input }) => {
     const db = await dbOrThrow();
     return db.transaction(async tx => settleOccurrenceInTx(tx, ctx, input));
+  }),
+  /** Paiement groupé : chaque échéance sélectionnée est réglée pour son solde, tout ou rien (rejouable sans double paiement). */
+  settleMany: permissionProcedure("payroll.manage").input(z.object({ operationId: z.string().trim().min(16).max(60), settledAt: z.coerce.date(), occurrenceIds: z.array(z.number().int().positive()).min(1).max(100) })).mutation(async ({ ctx, input }) => {
+    const db = await dbOrThrow();
+    return db.transaction(async tx => {
+      let settled = 0; let totalCents = 0;
+      for (const occurrenceId of Array.from(new Set(input.occurrenceIds))) {
+        const row = (await tx.select({ amountCents: paymentDueOccurrences.amountCents, paidCents: paymentDueOccurrences.paidCents, status: paymentDueOccurrences.status }).from(paymentDueOccurrences).where(and(eq(paymentDueOccurrences.id, occurrenceId), companyScope(paymentDueOccurrences.companyId, ctx.user.companyId))).limit(1))[0];
+        if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Une échéance sélectionnée est introuvable." });
+        const remaining = row.amountCents - row.paidCents;
+        if (remaining <= 0 || ["paid", "cancelled"].includes(row.status)) continue;
+        await settleOccurrenceInTx(tx, ctx, { occurrenceId, operationId: `${input.operationId}-${occurrenceId}`, amountCents: remaining, settledAt: input.settledAt, note: "Paiement groupé" });
+        settled += 1; totalCents += remaining;
+      }
+      return { settled, totalCents };
+    });
   }),
   /**
    * Règle en une fois toutes les primes d'alimentation non soldées d'une journée (entrepôt actif),
