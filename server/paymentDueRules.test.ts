@@ -55,3 +55,20 @@ describe("échéances journalières et hebdomadaires", () => {
     expect(defaultReminderDays("monthly")).toEqual([7, 3, 1]);
   });
 });
+
+describe("échéances journalières à jours personnalisés", () => {
+  it("encode les jours choisis et saute les jours non retenus", async () => {
+    const { dailyDueDayFromWeekdays, dailyWeekdays, nextDueAt, initialRecurringDueAt } = await import("./paymentDueRules");
+    const lundiMercrediVendredi = dailyDueDayFromWeekdays([1, 3, 5]);
+    expect(dailyWeekdays(lundiMercrediVendredi)).toEqual([1, 3, 5]);
+    expect(dailyWeekdays(6)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(dailyDueDayFromWeekdays([1, 2, 3, 4, 5, 6, 7])).toBe(7);
+    // Mercredi 25/11/2026 → vendredi 27/11, puis lundi 30/11.
+    const wednesday = new Date(Date.UTC(2026, 10, 25, 12));
+    const friday = nextDueAt("daily", wednesday, lundiMercrediVendredi);
+    expect(friday.toISOString().slice(0, 10)).toBe("2026-11-27");
+    expect(nextDueAt("daily", friday, lundiMercrediVendredi).toISOString().slice(0, 10)).toBe("2026-11-30");
+    // Départ un mardi : première échéance le mercredi.
+    expect(initialRecurringDueAt("daily", lundiMercrediVendredi, new Date(Date.UTC(2026, 10, 24, 8))).toISOString().slice(0, 10)).toBe("2026-11-25");
+  });
+});
