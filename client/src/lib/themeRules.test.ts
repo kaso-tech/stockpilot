@@ -14,3 +14,18 @@ describe("règles de thème", () => {
     expect(resolveTheme("schedule", "light", false, 22, 19, 7)).toBe("dark");
   });
 });
+
+import { initialThemePreference } from "./themeRules";
+describe("initialThemePreference", () => {
+  it("première ouverture : suit l'appareil", () => {
+    expect(initialThemePreference({})).toEqual({ mode: "system", theme: "light", chosen: false });
+  });
+  it("l'ancien « sombre » enregistré d'office repasse en mode appareil", () => {
+    expect(initialThemePreference({ theme: "dark", mode: "manual" })).toEqual({ mode: "system", theme: "light", chosen: false });
+  });
+  it("garde un vrai choix de l'utilisateur", () => {
+    expect(initialThemePreference({ theme: "dark", mode: "manual", chosen: "1" })).toEqual({ mode: "manual", theme: "dark", chosen: true });
+    expect(initialThemePreference({ theme: "light", mode: "manual" })).toEqual({ mode: "manual", theme: "light", chosen: true });
+    expect(initialThemePreference({ theme: "dark", mode: "schedule" })).toEqual({ mode: "schedule", theme: "dark", chosen: true });
+  });
+});

@@ -183,7 +183,7 @@ function Router() {
 function App() {
   return (
     <ErrorBoundary>
-      <ThemeProvider defaultTheme="dark" switchable>
+      <ThemeProvider defaultTheme="light" switchable>
         <TooltipProvider>
           <PreferencesProvider><ActiveWarehouseProvider><OfflineProvider><OfflineQueryCacheBridge /><ProductPhotoCacheBridge /><Toaster richColors closeButton position="top-right" /><PwaUpdateNotice /><InstallPrompt /><Router /></OfflineProvider></ActiveWarehouseProvider></PreferencesProvider>
         </TooltipProvider>

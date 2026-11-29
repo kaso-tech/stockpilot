@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useRef } from "react";
 import { readPreference, writePreference } from "@/lib/preferenceStorage";
-import { resolveTheme, type Theme, type ThemeMode } from "@/lib/themeRules";
+import { initialThemePreference, resolveTheme, type Theme, type ThemeMode } from "@/lib/themeRules";
 
 type ThemeSchedule = { darkStartHour: number; lightStartHour: number };
 
@@ -16,8 +16,6 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
-const modeValues: readonly ThemeMode[] = ["manual", "system", "schedule"];
-const themeValues: readonly Theme[] = ["light", "dark"];
 const hourValues = Array.from({ length: 24 }, (_, hour) => String(hour));
 
 function readHour(key: string, fallback: number) {
@@ -28,8 +26,15 @@ function readHour(key: string, fallback: number) {
 interface ThemeProviderProps { children: React.ReactNode; defaultTheme?: Theme; switchable?: boolean; }
 
 export function ThemeProvider({ children, defaultTheme = "light", switchable = false }: ThemeProviderProps) {
-  const [manualTheme, setManualTheme] = useState<Theme>(() => switchable ? readPreference(typeof window === "undefined" ? undefined : localStorage, "theme", themeValues, defaultTheme) : defaultTheme);
-  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => switchable ? readPreference(typeof window === "undefined" ? undefined : localStorage, "theme-mode", modeValues, "manual") : "manual");
+  // Première ouverture (aucun choix enregistré) : on suit le thème clair/sombre de l'appareil.
+  const [initial] = useState(() => {
+    if (!switchable || typeof window === "undefined") return { mode: "manual" as ThemeMode, theme: defaultTheme, chosen: false };
+    try { return initialThemePreference({ theme: localStorage.getItem("theme"), mode: localStorage.getItem("theme-mode"), chosen: localStorage.getItem("theme-chosen") }); }
+    catch { return { mode: "system" as ThemeMode, theme: defaultTheme, chosen: false }; }
+  });
+  const [manualTheme, setManualTheme] = useState<Theme>(initial.theme);
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(initial.mode);
+  const [chosen, setChosen] = useState(initial.chosen);
   const [schedule, setScheduleState] = useState<ThemeSchedule>(() => ({ darkStartHour: readHour("theme-dark-start-hour", 19), lightStartHour: readHour("theme-light-start-hour", 7) }));
   const [systemPrefersDark, setSystemPrefersDark] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   const [hour, setHour] = useState(() => new Date().getHours());
@@ -59,14 +64,17 @@ export function ThemeProvider({ children, defaultTheme = "light", switchable = f
     else apply();
     if (!switchable) return;
     const storage = typeof window === "undefined" ? undefined : localStorage;
+    try {
+    if (chosen) writePreference(storage, "theme-chosen", "1");
     writePreference(storage, "theme", manualTheme);
     writePreference(storage, "theme-mode", themeMode);
     writePreference(storage, "theme-dark-start-hour", String(schedule.darkStartHour));
     writePreference(storage, "theme-light-start-hour", String(schedule.lightStartHour));
-  }, [theme, switchable, manualTheme, themeMode, schedule]);
+    } catch { /* stockage indisponible (navigation privée) : le thème s'applique quand même */ }
+  }, [theme, switchable, manualTheme, themeMode, schedule, chosen]);
 
-  const setTheme = (next: Theme) => { setManualTheme(next); setThemeModeState("manual"); };
-  const setThemeMode = (mode: ThemeMode) => setThemeModeState(mode);
+  const setTheme = (next: Theme) => { setChosen(true); setManualTheme(next); setThemeModeState("manual"); };
+  const setThemeMode = (mode: ThemeMode) => { setChosen(true); setThemeModeState(mode); };
   const setSchedule = (next: ThemeSchedule) => setScheduleState({ darkStartHour: Math.min(23, Math.max(0, next.darkStartHour)), lightStartHour: Math.min(23, Math.max(0, next.lightStartHour)) });
   const toggleTheme = switchable ? () => setTheme(theme === "light" ? "dark" : "light") : undefined;
 

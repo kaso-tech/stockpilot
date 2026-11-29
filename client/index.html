@@ -16,6 +16,25 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="StockPilot" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <script>
+      // Thème appliqué avant l'affichage (évite un éclair clair/sombre). Même règle que ThemeContext :
+      // sans choix de l'utilisateur, on suit le thème de l'appareil.
+      (function () {
+        try {
+          var s = localStorage, theme = s.getItem("theme"), mode = s.getItem("theme-mode"), chosen = s.getItem("theme-chosen") === "1";
+          if (!chosen && mode !== "system" && mode !== "schedule" && theme !== "light") mode = "system";
+          var dark;
+          if (mode === "system") dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          else if (mode === "schedule") {
+            var h = new Date().getHours(), d = Number(s.getItem("theme-dark-start-hour") || 19), l = Number(s.getItem("theme-light-start-hour") || 7);
+            dark = d === l ? false : d < l ? h >= d && h < l : h >= d || h < l;
+          } else dark = theme === "dark";
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (e) {
+          if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.classList.add("dark");
+        }
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
