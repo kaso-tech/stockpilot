@@ -718,12 +718,12 @@ export const appRouter = router({
 
   products: router({
     ...productImagesRouter._def.record,
-    list: permissionProcedure("catalog.view").input(z.object({ warehouseId: z.number().int().positive().optional() }).optional()).query(async ({ ctx, input }) => {
+    list: permissionProcedure("catalog.view").input(z.object({ warehouseId: z.number().int().positive().optional(), /** Tout le catalogue, même hors des produits choisis du dépôt (entrées de stock). */ includeUnlisted: z.boolean().optional() }).optional()).query(async ({ ctx, input }) => {
       const db = await requireDb();
       if (input?.warehouseId) {
         await assertSellerWarehouseAccess(db, ctx.user, input.warehouseId, { requireActive: true });
       }
-      const rows = await listProducts(ctx.user.companyId, input?.warehouseId);
+      const rows = await listProducts(ctx.user.companyId, input?.warehouseId, { includeUnlisted: input?.includeUnlisted });
       // Agent commercial : pas de prix d'achat.
       return (await hidesPurchaseCosts(db, ctx.user)) ? rows.map(row => ({ ...row, purchasePriceCents: 0 })) : rows;
     }),

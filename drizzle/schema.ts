@@ -407,6 +407,8 @@ export const warehouses = mysqlTable("warehouses", {
   isDefault: boolean("isDefault").notNull().default(false),
   /** Vente en gros autorisée : tarifs grossiste appliqués aux clients grossistes de cet entrepôt. */
   wholesaleEnabled: boolean("wholesaleEnabled").notNull().default(true),
+  /** Produits proposés : tout le catalogue, ou seulement les produits choisis (= lignes de stock du dépôt, même à 0). */
+  productScope: mysqlEnum("productScope", ["all", "selected"]).notNull().default("all"),
   createdByUserId: int("createdByUserId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),

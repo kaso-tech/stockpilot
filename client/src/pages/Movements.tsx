@@ -28,7 +28,7 @@ export default function Movements() {
   useEffect(() => { if (warehouseId === "unselected" && warehouses.length) setWarehouseId(String(warehouses.find(warehouse => warehouse.isDefault)?.id ?? warehouses.find(warehouse => warehouse.active)?.id ?? "unselected")); }, [warehouseId, warehouses]);
   useEffect(() => { if (canManage && activeWarehouseId) { setWarehouseId(String(activeWarehouseId)); setProductId(""); } }, [activeWarehouseId, canManage]);
   const effectiveWarehouseId = canManage ? activeWarehouseId : warehouseId !== "unselected" ? Number(warehouseId) : null;
-  const { data: products = [] } = trpc.products.list.useQuery(effectiveWarehouseId ? { warehouseId: effectiveWarehouseId } : undefined, { enabled: canRecordMovement });
+  const { data: products = [] } = trpc.products.list.useQuery(effectiveWarehouseId ? { warehouseId: effectiveWarehouseId, includeUnlisted: true } : undefined, { enabled: canRecordMovement });
   const { data: suppliers = [] } = trpc.suppliers.list.useQuery(undefined, { enabled: canManage });
   const { data: movements = [], isLoading } = trpc.movements.list.useQuery(effectiveWarehouseId ? { warehouseId: effectiveWarehouseId } : undefined);
   const [productId, setProductId] = useState("");

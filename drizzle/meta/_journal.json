@@ -673,6 +673,13 @@
       "when": 1795995744718,
       "tag": "0095_team_avatars",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "5",
+      "when": 1795996281488,
+      "tag": "0096_warehouse_product_scope",
+      "breakpoints": true
     }
   ]
 }

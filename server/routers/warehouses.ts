@@ -5,7 +5,7 @@ import { auditLogs, products, sellerCredentials, sellerWarehouseAssignments, sto
 import { getDb } from "../db";
 import { adminProcedure, permissionProcedure, protectedProcedure, router } from "../_core/trpc";
 import { companyScope } from "../companyScope";
-import { getScopedWarehouse, warehouseLowStock } from "../warehouseStock";
+import { getScopedWarehouse, saveWarehouseAssortment, warehouseLowStock } from "../warehouseStock";
 import { resolveActiveWarehouse } from "../activeWarehouseRules";
 import { assignedWarehouseIds, assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
 import { warehouseAlertNotificationId, warehouseAlertNotificationTitle } from "../warehouseNotificationRules";
@@ -19,6 +19,7 @@ const warehouseInput = z.object({
   isDefault: z.boolean().optional().default(false),
   wholesaleEnabled: z.boolean().optional(),
 });
+const productScopeInput = z.object({ productScope: z.enum(["all", "selected"]), productIds: z.array(z.number().int().positive()).max(50_000).default([]) });
 
 async function dbOrThrow() {
   const db = await getDb();
@@ -78,6 +79,7 @@ export const warehousesRouter = router({
       active: warehouses.active,
       isDefault: warehouses.isDefault,
       wholesaleEnabled: warehouses.wholesaleEnabled,
+      productScope: warehouses.productScope,
       createdAt: warehouses.createdAt,
       updatedAt: warehouses.updatedAt,
       productCount: sql<number>`count(distinct ${warehouseStocks.productId})`,
@@ -235,7 +237,7 @@ export const warehousesRouter = router({
     }),
   }),
 
-  create: adminProcedure.input(warehouseInput).mutation(async ({ ctx, input }) => {
+  create: adminProcedure.input(warehouseInput.extend({ /** Produits proposés par le nouveau dépôt (par défaut : tout le catalogue). */ products: productScopeInput.optional() })).mutation(async ({ ctx, input }) => {
     const db = await dbOrThrow();
     try {
       const id = await db.transaction(async tx => {
@@ -245,13 +247,35 @@ export const warehousesRouter = router({
         if (shouldBeDefault) await tx.update(warehouses).set({ isDefault: false }).where(companyScope(warehouses.companyId, ctx.user.companyId));
         const result = await tx.insert(warehouses).values({ companyId: ctx.user.companyId, name: input.name, code: input.code.toUpperCase(), address: input.address?.trim() || null, isDefault: shouldBeDefault, wholesaleEnabled: input.wholesaleEnabled ?? true, createdByUserId: ctx.user.id });
         const warehouseId = Number(result[0].insertId);
-        await audit(tx, ctx.user.companyId, ctx.user.id, "Création", warehouseId, `Entrepôt ${input.name} créé${shouldBeDefault ? " comme dépôt principal" : ""}.`);
+        const assortment = input.products ? await saveWarehouseAssortment(tx, ctx.user.companyId, warehouseId, input.products.productScope, input.products.productIds) : null;
+        await audit(tx, ctx.user.companyId, ctx.user.id, "Création", warehouseId, `Entrepôt ${input.name} créé${shouldBeDefault ? " comme dépôt principal" : ""}${input.products?.productScope === "selected" ? ` avec ${assortment?.added ?? 0} produit(s) choisi(s)` : ""}.`);
         return warehouseId;
       });
       return { success: true, id };
     } catch (error) {
+      if (error instanceof TRPCError) throw error;
       throw new TRPCError({ code: "CONFLICT", message: "Ce code entrepôt est déjà utilisé dans votre entreprise.", cause: error });
     }
+  }),
+
+  /** Produits proposés par un dépôt : mode et liste (lignes de stock), avec les produits qui ont encore du stock. */
+  assortment: router({
+    get: adminProcedure.input(z.object({ warehouseId: z.number().int().positive() })).query(async ({ ctx, input }) => {
+      const db = await dbOrThrow();
+      const warehouse = await getScopedWarehouse(db, ctx.user.companyId, input.warehouseId);
+      const rows = await db.select({ productId: warehouseStocks.productId, quantity: warehouseStocks.quantity }).from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, ctx.user.companyId), eq(warehouseStocks.warehouseId, warehouse.id)));
+      return { productScope: (warehouse.productScope ?? "all") as "all" | "selected", productIds: rows.map(row => row.productId), stockedIds: rows.filter(row => row.quantity !== 0).map(row => row.productId) };
+    }),
+    save: adminProcedure.input(productScopeInput.extend({ warehouseId: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+      const db = await dbOrThrow();
+      const result = await db.transaction(async tx => {
+        const warehouse = await getScopedWarehouse(tx, ctx.user.companyId, input.warehouseId);
+        const changes = await saveWarehouseAssortment(tx, ctx.user.companyId, warehouse.id, input.productScope, input.productIds);
+        await audit(tx, ctx.user.companyId, ctx.user.id, "Produits du dépôt", warehouse.id, input.productScope === "all" ? `${warehouse.name} propose tout le catalogue.` : `${warehouse.name} : ${input.productIds.length} produit(s) choisi(s), ${changes.added} ajouté(s), ${changes.removed} retiré(s).`);
+        return changes;
+      });
+      return { success: true, ...result };
+    }),
   }),
 
   update: adminProcedure.input(warehouseInput.extend({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {

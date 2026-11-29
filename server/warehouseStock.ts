@@ -120,3 +120,48 @@ export async function warehouseLowStock(db: DbTransaction, companyId: number | n
   }
   return { low, thresholds };
 }
+
+/** Produits listés d’un dépôt en mode « produits choisis » : ses lignes de stock, même à 0. */
+export function assortmentProductIds(stockRows: Array<{ productId: number }>) {
+  return new Set(stockRows.map(row => row.productId));
+}
+
+/** Retire de la sélection : seulement les lignes à 0 ; un produit qui a encore du stock reste listé. */
+export function assortmentChanges(current: Array<{ productId: number; quantity: number }>, selectedIds: readonly number[]) {
+  const selected = new Set(selectedIds);
+  const existing = new Set(current.map(row => row.productId));
+  const toAdd = Array.from(selected).filter(id => !existing.has(id));
+  const toRemove = current.filter(row => !selected.has(row.productId) && row.quantity === 0).map(row => row.productId);
+  const keptWithStock = current.filter(row => !selected.has(row.productId) && row.quantity !== 0).map(row => row.productId);
+  return { toAdd, toRemove, keptWithStock };
+}
+
+/**
+ * Enregistre les produits proposés par un dépôt. En mode « selected », les produits cochés reçoivent une ligne
+ * de stock à 0 et les produits décochés sans stock sont retirés (avec leurs seuils et alertes locaux).
+ */
+export async function saveWarehouseAssortment(tx: DbTransaction, companyId: number | null, warehouseId: number, scope: "all" | "selected", productIds: readonly number[]) {
+  await tx.update(warehouses).set({ productScope: scope }).where(and(eq(warehouses.id, warehouseId), companyScope(warehouses.companyId, companyId)));
+  if (scope === "all") return { added: 0, removed: 0, keptWithStock: 0 };
+  const unique = Array.from(new Set(productIds));
+  const valid = new Set<number>();
+  for (let index = 0; index < unique.length; index += 1000) {
+    const chunk = unique.slice(index, index + 1000);
+    const rows = await tx.select({ id: products.id }).from(products).where(and(inArray(products.id, chunk), companyScope(products.companyId, companyId)));
+    rows.forEach((row: { id: number }) => valid.add(row.id));
+  }
+  if (valid.size !== unique.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Certains produits sélectionnés sont introuvables." });
+  const current = await tx.select({ productId: warehouseStocks.productId, quantity: warehouseStocks.quantity }).from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, warehouseId)));
+  const { toAdd, toRemove, keptWithStock } = assortmentChanges(current, unique);
+  for (let index = 0; index < toAdd.length; index += 500) {
+    await tx.insert(warehouseStocks).values(toAdd.slice(index, index + 500).map(productId => ({ companyId: companyId!, warehouseId, productId, quantity: 0 }))).onDuplicateKeyUpdate({ set: { productId: sql`${warehouseStocks.productId}` } });
+  }
+  for (let index = 0; index < toRemove.length; index += 1000) {
+    const chunk = toRemove.slice(index, index + 1000);
+    const where = (table: typeof warehouseStocks | typeof warehouseReorderThresholds | typeof warehouseStockAlerts) => and(companyScope(table.companyId, companyId), eq(table.warehouseId, warehouseId), inArray(table.productId, chunk));
+    await tx.delete(warehouseStocks).where(and(where(warehouseStocks), eq(warehouseStocks.quantity, 0)));
+    await tx.delete(warehouseReorderThresholds).where(where(warehouseReorderThresholds));
+    await tx.delete(warehouseStockAlerts).where(where(warehouseStockAlerts));
+  }
+  return { added: toAdd.length, removed: toRemove.length, keptWithStock: keptWithStock.length };
+}

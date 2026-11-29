@@ -107,7 +107,9 @@ export async function resetWarehouseData(tx: Tx, companyId: number | null, wareh
     // Pas de mouvement de trace : il bloquerait la suppression du produit ; la réinitialisation figure au journal d'audit.
     if (resulting <= product.minimumQuantity) await tx.insert(stockAlerts).values({ companyId, productId: product.id, threshold: product.minimumQuantity, observedQuantity: resulting, status: "active" }).onDuplicateKeyUpdate({ set: { observedQuantity: resulting, threshold: product.minimumQuantity, status: "active", resolvedAt: null } });
   }
-  await tx.delete(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, id)));
+  // Dépôt en « produits choisis » : la liste des produits est conservée, seul le stock repart de zéro.
+  if (warehouse.productScope === "selected") await tx.update(warehouseStocks).set({ quantity: 0, averageCostCents: 0 }).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, id)));
+  else await tx.delete(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, id)));
   await tx.delete(stockLots).where(and(companyScope(stockLots.companyId, companyId), eq(stockLots.warehouseId, id)));
   await tx.delete(warehouseReorderThresholds).where(and(companyScope(warehouseReorderThresholds.companyId, companyId), eq(warehouseReorderThresholds.warehouseId, id)));
   await tx.delete(warehouseStockAlerts).where(and(companyScope(warehouseStockAlerts.companyId, companyId), eq(warehouseStockAlerts.warehouseId, id)));
