@@ -29,6 +29,8 @@ export const users = mysqlTable("users", {
   /** Rôle personnalisé de l’entreprise (quand role = « custom »). */
   customRoleId: int("customRoleId"),
   active: boolean("active").notNull().default(true),
+  /** Photo de profil (carrée, compressée), affichée dans l’équipe et le menu utilisateur. */
+  avatarUrl: varchar("avatarUrl", { length: 1024 }),
   companyId: int("companyId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -578,6 +580,8 @@ export const agents = mysqlTable("agents", {
   email: varchar("email", { length: 320 }),
   phone: varchar("phone", { length: 50 }),
   active: boolean("active").notNull().default(true),
+  /** Photo de profil du membre (recopiée sur son compte de connexion s’il en a un). */
+  avatarUrl: varchar("avatarUrl", { length: 1024 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });

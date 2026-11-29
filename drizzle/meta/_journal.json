@@ -666,6 +666,13 @@
       "when": 1795964063092,
       "tag": "0094_finance_advanced",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "5",
+      "when": 1795995744718,
+      "tag": "0095_team_avatars",
+      "breakpoints": true
     }
   ]
 }

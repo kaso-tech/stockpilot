@@ -21,6 +21,7 @@ function userFor(companyId: number, id: number, role: "admin" | "seller", slug: 
     loginMethod: "password",
     role,
     customRoleId: null,
+    avatarUrl: null,
     active: true,
     companyId,
     createdAt: now,

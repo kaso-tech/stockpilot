@@ -61,6 +61,7 @@ import { loadPayrollOverview, payrollRouter } from "./routers/payroll";
 import { supplierBillsRouter, syncBillForPurchaseOrder } from "./routers/supplierBills";
 import { treasuryRouter } from "./routers/treasury";
 import { financeRouter } from "./routers/finance";
+import { teamPhotosRouter } from "./routers/teamPhotos";
 import { printingSettingsRouter } from "./routers/printingSettings";
 import { vatRatesRouter } from "./routers/vatRates";
 import { sellerDiscountPermissionsRouter } from "./routers/sellerDiscountPermissions";
@@ -327,6 +328,7 @@ export const appRouter = router({
   supplierBills: supplierBillsRouter,
   treasury: treasuryRouter,
   finance: financeRouter,
+  teamPhotos: teamPhotosRouter,
   backups: backupRouter,
   transactions: transactionsRouter,
   expenses: expensesRouter,

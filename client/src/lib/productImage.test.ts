@@ -16,3 +16,12 @@ describe("compression des photos de produits", () => {
     expect(() => fitWithin(0, 100, 600)).toThrow(/invalides/);
   });
 });
+
+import { centerSquare } from "./productImage";
+describe("centerSquare", () => {
+  it("garde le carré central d’une photo en portrait ou en paysage", () => {
+    expect(centerSquare(1200, 1600)).toEqual({ sx: 0, sy: 200, side: 1200 });
+    expect(centerSquare(1600, 900)).toEqual({ sx: 350, sy: 0, side: 900 });
+    expect(centerSquare(500, 500)).toEqual({ sx: 0, sy: 0, side: 500 });
+  });
+});

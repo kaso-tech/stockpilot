@@ -50,3 +50,35 @@ export async function compressProductImage(file: File): Promise<CompressedProduc
   catch { throw new Error("Cette photo ne peut pas être lue par le navigateur."); }
   return { image: encode(source, PRODUCT_IMAGE_SIZE, 600 * 1024), thumbnail: encode(source, PRODUCT_THUMB_SIZE, 120 * 1024) };
 }
+
+export const AVATAR_SIZE = 320;
+export const AVATAR_MAX_BYTES = 120 * 1024;
+
+/** Recadre au centre en carré pour une photo de profil (dimensions source → zone à copier). */
+export function centerSquare(width: number, height: number) {
+  if (![width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new Error("Dimensions d’image invalides.");
+  const side = Math.min(width, height);
+  return { sx: Math.round((width - side) / 2), sy: Math.round((height - side) / 2), side };
+}
+
+/** Photo de profil : carré centré de 320 px maximum, compressé sous 120 Ko. */
+export async function compressAvatarImage(file: File): Promise<string> {
+  if (!ACCEPTED.test(file.type)) throw new Error("Choisissez une photo JPEG, PNG ou WEBP.");
+  if (file.size > 25 * 1024 * 1024) throw new Error("La photo dépasse 25 Mo.");
+  let source: CanvasImageSource & { width: number; height: number };
+  try { source = await loadImage(file); }
+  catch { throw new Error("Cette photo ne peut pas être lue par le navigateur."); }
+  const { sx, sy, side } = centerSquare(source.width, source.height);
+  const size = Math.min(AVATAR_SIZE, side);
+  const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Le navigateur ne peut pas traiter cette image.");
+  context.fillStyle = "#ffffff"; context.fillRect(0, 0, size, size); context.imageSmoothingQuality = "high";
+  context.drawImage(source, sx, sy, side, side, 0, 0, size, size);
+  for (const quality of [0.85, 0.75, 0.6, 0.5]) {
+    let dataUrl = canvas.toDataURL("image/webp", quality);
+    if (!dataUrl.startsWith("data:image/webp")) dataUrl = canvas.toDataURL("image/jpeg", quality);
+    if (dataUrlBytes(dataUrl) <= AVATAR_MAX_BYTES) return dataUrl;
+  }
+  throw new Error("La photo reste trop lourde après compression.");
+}
