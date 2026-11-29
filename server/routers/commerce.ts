@@ -194,9 +194,11 @@ export const commerceRouter = router({
       const agentSource = isSeller ? null : (source as typeof agents.$inferSelect);
       // Vendeur : son rôle dans les dépôts (gérant, caissier) est affiché, comme dans Équipe et paie.
       const depotRoles = isSeller ? await db.select({ role: sellerWarehouseAssignments.warehouseRole, warehouseName: warehouses.name }).from(sellerWarehouseAssignments).leftJoin(warehouses, eq(warehouses.id, sellerWarehouseAssignments.warehouseId)).where(and(companyScope(sellerWarehouseAssignments.companyId, ctx.user.companyId), eq(sellerWarehouseAssignments.sellerUserId, source.id))) : [];
-      const depotLabels: Record<string, string> = { manager: "Gérant de dépôt", cashier: "Caissier de dépôt", seller: "Vendeur" };
+      const depotLabels: Record<string, string> = { manager: "Gérant", cashier: "Caissier", seller: "Vendeur" };
       const mainDepot = depotRoles.find(item => item.role === "manager") ?? depotRoles.find(item => item.role === "cashier") ?? depotRoles[0];
-      const sellerRole = mainDepot ? `${depotLabels[mainDepot.role] ?? "Vendeur"} · ${mainDepot.warehouseName ?? "Entrepôt"}` : "Vendeur";
+      // Le nom du dépôt n’est utile que si l’entreprise en a plusieurs.
+      const activeWarehouseCount = isSeller ? (await db.select({ id: warehouses.id }).from(warehouses).where(and(companyScope(warehouses.companyId, ctx.user.companyId), eq(warehouses.active, true)))).length : 0;
+      const sellerRole = mainDepot ? (activeWarehouseCount > 1 ? `${depotLabels[mainDepot.role] ?? "Vendeur"} · ${mainDepot.warehouseName ?? "Entrepôt"}` : depotLabels[mainDepot.role] ?? "Vendeur") : "Vendeur";
       const role = isSeller ? sellerRole : agentSource!.type === "cashier" ? "Caissier" : agentSource!.type === "staff" ? (agentSource!.jobTitle || "Autre fonction") : "Agent commercial";
       return {
         agent: { id: source.id, beneficiaryType: input.beneficiaryType, name: source.name || "Agent", role, kind: isSeller ? "seller" as const : agentSource!.type, jobTitle: agentSource?.jobTitle ?? null, email: source.email, phone: isSeller ? source.phone : source.phone, username: credential?.username ?? null, active: source.active, createdAt: source.createdAt },

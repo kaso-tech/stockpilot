@@ -12,7 +12,7 @@ import { daySummary } from "./accounting";
 
 async function dbOrThrow() { const db = await getDb(); if (!db) throw new Error("Base de données indisponible."); return db; }
 
-const ROLE_LABELS: Record<string, string> = { manager: "Gérant de dépôt", cashier: "Caissier", seller: "Vendeur" };
+const ROLE_LABELS: Record<string, string> = { manager: "Gérant", cashier: "Caissier", seller: "Vendeur" };
 
 /** Le tableau de bord d'un dépôt est ouvert à ses gérants (et aux administrateurs et gérants d'entreprise). */
 async function assertDepotManager(db: Awaited<ReturnType<typeof dbOrThrow>>, user: { id: number; role: any; companyId: number | null }, warehouseId: number) {

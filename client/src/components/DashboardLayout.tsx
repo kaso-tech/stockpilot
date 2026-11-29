@@ -250,7 +250,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const activeMenuItem = visibleMenuItems.find(item => item.path === location || (item.path === "/produits" && location.startsWith("/produits/")) || (item.path === "/clients" && location.startsWith("/clients/")) || (item.path === "/fournisseurs" && location.startsWith("/fournisseurs/")) || (item.path === "/bons-commande" && location.startsWith("/bons-commande/")) || (item.path === "/devis" && location.startsWith("/devis/")) || (item.path === "/tickets" && location.startsWith("/tickets/"))) ?? visibleMenuItems[0];
   const initials = (user?.name || user?.email || "U").slice(0, 2).toUpperCase();
   // Même appellation que dans Équipe et paie et dans Utilisateurs et rôles.
-  const accountRoleLabel = isDepotManager ? "Gérant de dépôt" : user?.role === "custom" ? ((user as { customRoleName?: string | null }).customRoleName || "Rôle personnalisé") : user?.role ? ROLE_LABELS[user.role as Role] ?? "Utilisateur" : "Utilisateur";
+  const accountRoleLabel = isDepotManager ? "Gérant" : user?.role === "custom" ? ((user as { customRoleName?: string | null }).customRoleName || "Rôle personnalisé") : user?.role ? ROLE_LABELS[user.role as Role] ?? "Utilisateur" : "Utilisateur";
   const isAdmin = can(user?.role, "finance.notifications", user?.permissions);
   const canRunBackup = user?.role === "admin" || user?.role === "seller";
   const { data: dashboard } = trpc.dashboard.get.useQuery(activeWarehouseId ? { warehouseId: activeWarehouseId } : undefined, { enabled: isAdmin, refetchInterval: 60_000 });
