@@ -1,8 +1,9 @@
 import { and, desc, eq } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { agentPayments, agents, auditLogs, remunerationProfiles, saleCommissions, sales, users, warehouses as warehouseTable } from "../../drizzle/schema";
+import { agentPayments, agents, auditLogs, payrollLines, payrollRuns, remunerationProfiles, saleCommissions, sales, users, warehouses as warehouseTable } from "../../drizzle/schema";
 import { fixedRemunerationCents } from "../commerceRules";
+import { payrollLineNet } from "../payrollRules";
 import { getDb } from "../db";
 import { permissionProcedure, router } from "../_core/trpc";
 import { TRPCError } from "@trpc/server";
@@ -22,12 +23,18 @@ export const payrollPaymentInput = z.object({ beneficiaryType: z.enum(["user", "
 export async function loadPayrollOverview(db: Awaited<ReturnType<typeof dbOrThrow>>, companyId: number | null, periodLabel: string, warehouseId?: number) {
     const [agentRows, userRows, profiles, commissions, payments] = await Promise.all([db.select().from(agents).where(companyScope(agents.companyId, companyId)).orderBy(agents.name), db.select({ id: users.id, name: users.name, email: users.email, role: users.role }).from(users).where(companyScope(users.companyId, companyId)).orderBy(users.name), db.select().from(remunerationProfiles).where(companyScope(remunerationProfiles.companyId, companyId)), db.select().from(saleCommissions).innerJoin(sales, eq(saleCommissions.saleId, sales.id)).where(warehouseId ? and(companyScope(sales.companyId, companyId), eq(sales.warehouseId, warehouseId)) : companyScope(sales.companyId, companyId)).orderBy(desc(saleCommissions.createdAt)), db.select().from(agentPayments).where(warehouseId ? and(companyScope(agentPayments.companyId, companyId), eq(agentPayments.warehouseId, warehouseId)) : companyScope(agentPayments.companyId, companyId)).orderBy(desc(agentPayments.paidAt))]);
     const scopedCommissions = commissions.map(row => row.saleCommissions);
+    // Paie du mois préparée : le dû suit la ligne de paie (primes, retenues, indemnités comprises).
+    const run = (await db.select({ id: payrollRuns.id }).from(payrollRuns).where(and(companyScope(payrollRuns.companyId, companyId), eq(payrollRuns.periodLabel, periodLabel))).limit(1))[0];
+    const runLines = run ? await db.select().from(payrollLines).where(eq(payrollLines.runId, run.id)) : [];
     const beneficiaries = [...userRows.filter(user => user.role === "seller").map(user => ({ beneficiaryType: "user" as const, beneficiaryId: user.id })), ...agentRows.map(agent => ({ beneficiaryType: "agent" as const, beneficiaryId: agent.id }))];
-    const balances = beneficiaries.map(beneficiary => { const profile = profiles.find(item => item.beneficiaryType === beneficiary.beneficiaryType && item.beneficiaryId === beneficiary.beneficiaryId); const commissionCents = scopedCommissions.filter(item => item.beneficiaryType === beneficiary.beneficiaryType && item.beneficiaryId === beneficiary.beneficiaryId && item.createdAt.toISOString().slice(0, 7) === periodLabel).reduce((sum, item) => sum + item.commissionCents, 0); const fixedCents = !warehouseId && profile ? fixedRemunerationCents(profile.remunerationMode, profile.fixedMonthlyCents) : 0; const paidCents = payments.filter(item => item.beneficiaryType === beneficiary.beneficiaryType && item.beneficiaryId === beneficiary.beneficiaryId && item.periodLabel === periodLabel).reduce((sum, item) => sum + item.amountCents, 0); return { ...beneficiary, fixedCents, commissionCents, paidCents, dueCents: fixedCents + commissionCents - paidCents }; });
+    const balances = beneficiaries.map(beneficiary => { const profile = profiles.find(item => item.beneficiaryType === beneficiary.beneficiaryType && item.beneficiaryId === beneficiary.beneficiaryId); const commissionCents = scopedCommissions.filter(item => item.beneficiaryType === beneficiary.beneficiaryType && item.beneficiaryId === beneficiary.beneficiaryId && item.createdAt.toISOString().slice(0, 7) === periodLabel).reduce((sum, item) => sum + item.commissionCents, 0); const fixedCents = !warehouseId && profile ? fixedRemunerationCents(profile.remunerationMode, profile.fixedMonthlyCents) : 0; const paidCents = payments.filter(item => item.beneficiaryType === beneficiary.beneficiaryType && item.beneficiaryId === beneficiary.beneficiaryId && item.periodLabel === periodLabel && item.paymentKind !== "food_allowance").reduce((sum, item) => sum + item.amountCents, 0); const runLine = !warehouseId ? runLines.find(line => line.beneficiaryType === beneficiary.beneficiaryType && line.beneficiaryId === beneficiary.beneficiaryId) : undefined; const owedCents = runLine ? payrollLineNet(runLine) : fixedCents + commissionCents; return { ...beneficiary, fixedCents, commissionCents, paidCents, dueCents: owedCents - paidCents }; });
     return { periodLabel, agents: agentRows, users: userRows.filter(user => user.role === "seller"), profiles, commissions: scopedCommissions, payments, balances };
 }
 
+import { payrollRunsRouter } from "./payrollRuns";
+
 export const payrollRouter = router({
+  runs: payrollRunsRouter,
   overview: permissionProcedure("payroll.manage").input(z.object({ periodLabel: z.string().regex(/^\d{4}-\d{2}$/).optional(), warehouseId: z.number().int().positive().optional() }).optional()).query(async ({ ctx, input }) => {
     const db = await dbOrThrow(); const periodLabel = input?.periodLabel ?? currentPeriodLabel();
     if (input?.warehouseId) await getScopedWarehouse(db, ctx.user.companyId, input.warehouseId, { requireActive: true });

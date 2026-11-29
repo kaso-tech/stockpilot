@@ -602,6 +602,10 @@ export const remunerationProfiles = mysqlTable("remunerationProfiles", {
   fixedMonthlyCents: int("fixedMonthlyCents").notNull().default(0),
   commissionBasis: mysqlEnum("commissionBasis", ["revenue", "net_profit"]).notNull().default("revenue"),
   rateBasisPoints: int("rateBasisPoints").notNull().default(0),
+  /** Indemnité journalière (repas, transport…) : montant par jour travaillé, jours (même codage que les échéances journalières), versement. */
+  dailyAllowanceCents: int("dailyAllowanceCents").notNull().default(0),
+  allowanceWeekdays: int("allowanceWeekdays").notNull().default(6),
+  allowancePayout: mysqlEnum("allowancePayout", ["daily", "monthly"]).notNull().default("daily"),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -1135,3 +1139,34 @@ export type Sale = typeof sales.$inferSelect;
 export type SaleItem = typeof saleItems.$inferSelect;
 export type Supplier = typeof suppliers.$inferSelect;
 export type StockMovement = typeof stockMovements.$inferSelect;
+
+/** Paie du mois : préparée depuis les fiches (salaire, commissions, indemnités), ajustée, validée puis payée. */
+export const payrollRuns = mysqlTable("payrollRuns", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  periodLabel: varchar("periodLabel", { length: 7 }).notNull(),
+  status: mysqlEnum("status", ["draft", "validated"]).notNull().default("draft"),
+  validatedAt: timestamp("validatedAt"),
+  validatedByUserId: int("validatedByUserId"),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("payroll_runs_company_period_unique").on(table.companyId, table.periodLabel)]);
+
+/** Ligne de paie d’un membre : net = fixe + commissions + indemnités + prime − retenue ; payé = paiements de la période. */
+export const payrollLines = mysqlTable("payrollLines", {
+  id: int("id").autoincrement().primaryKey(),
+  runId: int("runId").notNull(),
+  companyId: int("companyId").notNull(),
+  beneficiaryType: mysqlEnum("beneficiaryType", ["user", "agent"]).notNull(),
+  beneficiaryId: int("beneficiaryId").notNull(),
+  name: varchar("name", { length: 160 }).notNull(),
+  fixedCents: int("fixedCents").notNull().default(0),
+  commissionCents: int("commissionCents").notNull().default(0),
+  allowanceCents: int("allowanceCents").notNull().default(0),
+  bonusCents: int("bonusCents").notNull().default(0),
+  deductionCents: int("deductionCents").notNull().default(0),
+  note: varchar("note", { length: 300 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("payroll_lines_run_beneficiary_unique").on(table.runId, table.beneficiaryType, table.beneficiaryId), index("payroll_lines_company_idx").on(table.companyId)]);

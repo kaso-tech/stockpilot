@@ -638,6 +638,13 @@
       "when": 1795950270332,
       "tag": "0090_receipt_print_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "5",
+      "when": 1795954597774,
+      "tag": "0091_payroll_runs",
+      "breakpoints": true
     }
   ]
 }

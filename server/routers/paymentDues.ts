@@ -161,7 +161,7 @@ async function projectedOccurrences(db: any, companyId: number | null, warehouse
 }
 
 /** Supprime les échéances d’un échéancier à partir d’aujourd’hui qui n’ont reçu aucun règlement (rappels compris). */
-async function removeFutureUnpaidOccurrences(db: any, scheduleId: number) {
+export async function removeFutureUnpaidOccurrences(db: any, scheduleId: number) {
   const now = new Date(); const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const rows = await db.select({ id: paymentDueOccurrences.id }).from(paymentDueOccurrences).where(and(eq(paymentDueOccurrences.scheduleId, scheduleId), gte(paymentDueOccurrences.dueAt, today), eq(paymentDueOccurrences.paidCents, 0)));
   const ids = rows.map((row: { id: number }) => row.id);
