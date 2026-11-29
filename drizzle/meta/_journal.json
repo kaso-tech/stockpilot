@@ -652,6 +652,13 @@
       "when": 1795955874774,
       "tag": "0092_supplier_bills",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "5",
+      "when": 1795956440352,
+      "tag": "0093_treasury",
+      "breakpoints": true
     }
   ]
 }

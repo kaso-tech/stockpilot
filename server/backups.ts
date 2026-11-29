@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  agentPayments, agents, payrollLines, payrollRuns, supplierBillPayments, supplierBills, auditLogs, backupArchives, customers, expenseBudgets, expenses,
+  agentPayments, agents, payrollLines, payrollRuns, supplierBillPayments, supplierBills, treasurySettings, auditLogs, backupArchives, customers, expenseBudgets, expenses,
   inventoryItems, inventorySessions, paymentDueBeneficiaryGroupMembers,
   paymentDueBeneficiaryGroups, paymentDueOccurrences, paymentDueReminderEvents,
   paymentDueSchedules, paymentDueSettlements, paymentDueTemplates, productCategories,
@@ -34,7 +34,7 @@ const snapshotSources: SnapshotSource[] = [
   { name: "purchaseOrders", table: purchaseOrders }, { name: "purchaseOrderItems", table: purchaseOrderItems },
   { name: "sales", table: sales }, { name: "salePayments", table: salePayments }, { name: "saleItems", table: saleItems }, { name: "saleCommissions", table: saleCommissions }, { name: "saleReturns", table: saleReturns }, { name: "saleReturnItems", table: saleReturnItems }, { name: "documentSequences", table: documentSequences }, { name: "cashClosures", table: cashClosures },
   { name: "expenses", table: expenses }, { name: "expenseBudgets", table: expenseBudgets }, { name: "agentPayments", table: agentPayments },
-  { name: "payrollRuns", table: payrollRuns }, { name: "payrollLines", table: payrollLines }, { name: "supplierBills", table: supplierBills }, { name: "supplierBillPayments", table: supplierBillPayments },
+  { name: "payrollRuns", table: payrollRuns }, { name: "payrollLines", table: payrollLines }, { name: "supplierBills", table: supplierBills }, { name: "supplierBillPayments", table: supplierBillPayments }, { name: "treasurySettings", table: treasurySettings },
   { name: "paymentDueTemplates", table: paymentDueTemplates }, { name: "paymentDueBeneficiaryGroups", table: paymentDueBeneficiaryGroups }, { name: "paymentDueBeneficiaryGroupMembers", table: paymentDueBeneficiaryGroupMembers },
   { name: "paymentDueSchedules", table: paymentDueSchedules }, { name: "paymentDueOccurrences", table: paymentDueOccurrences },
   { name: "paymentDueSettlements", table: paymentDueSettlements }, { name: "paymentDueReminderEvents", table: paymentDueReminderEvents },

@@ -74,6 +74,7 @@ const WarehouseComparison = lazy(() => import("./pages/WarehouseComparison"));
 const Pricing = lazy(() => import("./pages/Pricing"));
 const PlatformAdmin = lazy(() => import("./pages/PlatformAdmin"));
 const PaymentDues = lazy(() => import("./pages/PaymentDues"));
+const Treasury = lazy(() => import("./pages/Treasury"));
 const SubscriptionBilling = lazy(() => import("./pages/SubscriptionBilling"));
 const ForgotPassword = lazy(() => import("./pages/AccountRecovery").then(module => ({ default: module.ForgotPassword })));
 const ResetPassword = lazy(() => import("./pages/AccountRecovery").then(module => ({ default: module.ResetPassword })));
@@ -141,6 +142,7 @@ function DashboardRouter() {
         <Route path={"/sauvegardes"} component={Backups} />
         <Route path={"/depenses"} component={Expenses} />
         <Route path={"/echeances"} component={PaymentDues} />
+        <Route path={"/tresorerie"} component={Treasury} />
         <Route path={"/comptabilite"} component={Accounting} />
         <Route path={"/produits/:id"} component={ProductDetail} />
         <Route path={"/produits"} component={Products} />

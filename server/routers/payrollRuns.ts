@@ -17,7 +17,7 @@ const period = z.string().regex(/^\d{4}-\d{2}$/);
 const key = (type: string, id: number) => `${type}:${id}`;
 
 /** Membres actifs à payer : vendeurs actifs et fiches d’équipe actives, avec leur profil et leurs commissions du mois. */
-async function computedLines(db: Db, companyId: number | null, periodLabel: string) {
+export async function computedLines(db: Db, companyId: number | null, periodLabel: string) {
   const [sellerRows, agentRows, profiles, commissions] = await Promise.all([
     db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(and(companyScope(users.companyId, companyId), eq(users.role, "seller"), eq(users.active, true))),
     db.select({ id: agents.id, name: agents.name }).from(agents).where(and(companyScope(agents.companyId, companyId), eq(agents.active, true))),
@@ -33,7 +33,7 @@ async function computedLines(db: Db, companyId: number | null, periodLabel: stri
 }
 
 /** Paiements de paie de la période par membre (les indemnités versées chaque jour ne réduisent pas la paie du mois). */
-async function paidByBeneficiary(db: Db, companyId: number | null, periodLabel: string) {
+export async function paidByBeneficiary(db: Db, companyId: number | null, periodLabel: string) {
   const rows = await db.select({ beneficiaryType: agentPayments.beneficiaryType, beneficiaryId: agentPayments.beneficiaryId, amountCents: agentPayments.amountCents }).from(agentPayments).where(and(companyScope(agentPayments.companyId, companyId), eq(agentPayments.periodLabel, periodLabel), ne(agentPayments.paymentKind, "food_allowance")));
   const map = new Map<string, number>();
   for (const row of rows) map.set(key(row.beneficiaryType, row.beneficiaryId), (map.get(key(row.beneficiaryType, row.beneficiaryId)) ?? 0) + row.amountCents);

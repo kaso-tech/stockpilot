@@ -150,7 +150,7 @@ async function settleOccurrenceInTx(tx: any, ctx: { user: { id: number; companyI
  * Échéances futures pas encore préparées (au-delà de l’horizon de préparation) entre `from` et `until`,
  * calculées à partir des échéanciers actifs : le calendrier et la prévision couvrent ainsi toute la période choisie.
  */
-async function projectedOccurrences(db: any, companyId: number | null, warehouseId: number | undefined, from: Date, until: Date) {
+export async function projectedOccurrences(db: any, companyId: number | null, warehouseId: number | undefined, from: Date, until: Date) {
   const schedules = await db.select().from(paymentDueSchedules).where(and(companyScope(paymentDueSchedules.companyId, companyId), eq(paymentDueSchedules.status, "active"), ...(warehouseId ? [eq(paymentDueSchedules.warehouseId, warehouseId)] : [])));
   if (!schedules.length) return [];
   const existing = await db.select({ scheduleId: paymentDueOccurrences.scheduleId, dueAt: paymentDueOccurrences.dueAt }).from(paymentDueOccurrences).where(and(companyScope(paymentDueOccurrences.companyId, companyId), inArray(paymentDueOccurrences.scheduleId, schedules.map((schedule: any) => schedule.id)), gte(paymentDueOccurrences.dueAt, from), lt(paymentDueOccurrences.dueAt, until)));

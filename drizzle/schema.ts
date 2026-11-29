@@ -1207,3 +1207,17 @@ export const supplierBillPayments = mysqlTable("supplierBillPayments", {
   createdByUserId: int("createdByUserId").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => [uniqueIndex("supplier_bill_payments_company_operation_unique").on(table.companyId, table.operationId), index("supplier_bill_payments_bill_idx").on(table.billId), index("supplier_bill_payments_company_paid_idx").on(table.companyId, table.paidAt)]);
+
+/** Trésorerie : soldes de départ déclarés (caisse, mobile money, banque) à une date, et seuil d’alerte. */
+export const treasurySettings = mysqlTable("treasurySettings", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  openingDate: timestamp("openingDate").notNull(),
+  openingCashCents: int("openingCashCents").notNull().default(0),
+  openingMobileCents: int("openingMobileCents").notNull().default(0),
+  openingBankCents: int("openingBankCents").notNull().default(0),
+  lowBalanceAlertCents: int("lowBalanceAlertCents").notNull().default(0),
+  updatedByUserId: int("updatedByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("treasury_settings_company_unique").on(table.companyId)]);
