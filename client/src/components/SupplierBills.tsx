@@ -1,3 +1,4 @@
+import { useApprovalRule, useRequestApproval } from "@/components/PaymentApprovals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -38,13 +39,15 @@ export function BillPayDialog({ bill, onClose }: { bill: BillRow | null; onClose
   const remaining = bill ? bill.amountCents - bill.paidCents : 0;
   useEffect(() => { if (bill) { setAmount(String(remaining / 100)); setMethod("cash"); setDate(todayInput()); setNote(""); setOperationId(newOperationId("bill")); } }, [bill?.id]);
   const pay = trpc.supplierBills.pay.useMutation({ onSuccess: () => { invalidate(); toast.success("Règlement fournisseur enregistré."); onClose(); }, onError: error => toast.error(error.message) });
-  const submit = () => { const cents = toCents(amount); if (!bill || !Number.isFinite(cents) || cents <= 0) return toast.error("Saisissez un montant valide."); if (cents > remaining) return toast.error(`Le reste à payer est de ${formatCurrency(remaining)}.`); pay.mutate({ billId: bill.id, amountCents: cents, method, paidAt: new Date(`${date}T12:00:00Z`), operationId, note: note.trim() || null }); };
+  const approval = useApprovalRule(); const requestApproval = useRequestApproval(onClose);
+  const submit = () => { const cents = toCents(amount); if (!bill || !Number.isFinite(cents) || cents <= 0) return toast.error("Saisissez un montant valide."); if (cents > remaining) return toast.error(`Le reste à payer est de ${formatCurrency(remaining)}.`); if (approval.needs(cents)) return requestApproval.mutate({ kind: "bill", targetId: bill.id, amountCents: cents, method, paidAt: new Date(`${date}T12:00:00Z`), note: note.trim() || null }); pay.mutate({ billId: bill.id, amountCents: cents, method, paidAt: new Date(`${date}T12:00:00Z`), operationId, note: note.trim() || null }); };
   return <Dialog open={Boolean(bill)} onOpenChange={value => !value && onClose()}><DialogContent className="border-border bg-popover text-foreground"><DialogHeader><DialogTitle>Payer le fournisseur</DialogTitle></DialogHeader>
     <p className="text-sm text-muted-foreground">{bill?.supplierName ? `${bill.supplierName} · ` : ""}{bill?.label}{bill?.reference ? ` · facture ${bill.reference}` : ""} — reste {formatCurrency(remaining)}</p>
     <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1.5 text-sm"><span className="font-medium">Montant (FCFA)</span><Input inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label><label className="grid gap-1.5 text-sm"><span className="font-medium">Date</span><Input type="date" value={date} onChange={event => setDate(event.target.value)} /></label></div>
     <div className="grid gap-1.5 text-sm"><span className="font-medium">Moyen de paiement</span><div className="flex flex-wrap gap-1.5">{(Object.keys(billMethodLabels) as BillMethod[]).map(value => <button key={value} type="button" aria-pressed={method === value} onClick={() => setMethod(value)} className={`h-9 rounded-lg border px-3 text-sm ${method === value ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:bg-accent"}`}>{billMethodLabels[value]}</button>)}</div></div>
     <label className="grid gap-1.5 text-sm"><span className="font-medium">Note</span><Input value={note} onChange={event => setNote(event.target.value)} placeholder="Ex. reçu n° 245" /></label>
-    <DialogFooter><Button variant="ghost" onClick={onClose}>Annuler</Button><Button disabled={pay.isPending} onClick={submit} className="bg-primary text-primary-foreground hover:bg-primary/90">Enregistrer le paiement</Button></DialogFooter>
+    {approval.needs(toCents(amount)) && <p className="rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">À partir de {formatCurrency(approval.thresholdCents)}, un administrateur doit approuver ce paiement : il sera enregistré dès son accord.</p>}
+    <DialogFooter><Button variant="ghost" onClick={onClose}>Annuler</Button><Button disabled={pay.isPending || requestApproval.isPending} onClick={submit} className="bg-primary text-primary-foreground hover:bg-primary/90">{approval.needs(toCents(amount)) ? "Demander l’approbation" : "Enregistrer le paiement"}</Button></DialogFooter>
   </DialogContent></Dialog>;
 }
 

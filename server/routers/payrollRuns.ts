@@ -9,6 +9,7 @@ import { initialRecurringDueAt } from "../paymentDueRules";
 import { computedPayrollAmounts, payrollLineNet } from "../payrollRules";
 import { getDefaultWarehouse } from "../warehouseStock";
 import { permissionProcedure, router } from "../_core/trpc";
+import { assertPaymentAllowed } from "./finance";
 import { materializePaymentDueOccurrences, removeFutureUnpaidOccurrences } from "./paymentDues";
 
 async function dbOrThrow() { const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Base de données indisponible." }); return db; }
@@ -153,6 +154,8 @@ export const payrollRunsRouter = router({
     const run = await loadRun(db, ctx.user.companyId, input.runId);
     if (run.status !== "validated") throw new TRPCError({ code: "BAD_REQUEST", message: "Validez la paie avant de la payer." });
     const [lines, paid] = await Promise.all([db.select().from(payrollLines).where(eq(payrollLines.runId, run.id)), paidByBeneficiary(db, ctx.user.companyId, run.periodLabel)]);
+    const toPay = lines.filter(row => !input.lineIds || input.lineIds.includes(row.id)).map(line => payrollLineNet(line) - (paid.get(key(line.beneficiaryType, line.beneficiaryId)) ?? 0)).filter(cents => cents > 0);
+    await assertPaymentAllowed(db, ctx.user, toPay);
     const warehouse = await getDefaultWarehouse(db, ctx.user.companyId);
     let count = 0; let totalCents = 0;
     await db.transaction(async tx => {
@@ -204,3 +207,19 @@ export const payrollRunsRouter = router({
     return { salaries, allowances };
   }),
 });
+
+/** Paie une ligne de paie validée pour un montant (≤ reste), idempotent par operationId. Utilisé par l’approbation des paiements. */
+export async function payPayrollLineInTx(tx: any, ctx: { user: { id: number; companyId: number | null } }, input: { lineId: number; amountCents: number; paidAt: Date; operationId: string }) {
+  const line = (await tx.select().from(payrollLines).where(and(eq(payrollLines.id, input.lineId), companyScope(payrollLines.companyId, ctx.user.companyId))).limit(1))[0];
+  if (!line) throw new TRPCError({ code: "NOT_FOUND", message: "Ligne de paie introuvable." });
+  const run = (await tx.select().from(payrollRuns).where(eq(payrollRuns.id, line.runId)).limit(1))[0];
+  if (!run || run.status !== "validated") throw new TRPCError({ code: "BAD_REQUEST", message: "La paie doit être validée avant d’être payée." });
+  const already = (await tx.select({ id: agentPayments.id }).from(agentPayments).where(and(companyScope(agentPayments.companyId, ctx.user.companyId), eq(agentPayments.operationId, input.operationId))).limit(1))[0];
+  if (already) return { alreadyPaid: true };
+  const paid = await paidByBeneficiary(tx, ctx.user.companyId, run.periodLabel);
+  const remaining = payrollLineNet(line) - (paid.get(key(line.beneficiaryType, line.beneficiaryId)) ?? 0);
+  if (input.amountCents > remaining) throw new TRPCError({ code: "BAD_REQUEST", message: `Le reste à payer est de ${moneyLabel(Math.max(0, remaining))}.` });
+  const warehouse = await getDefaultWarehouse(tx, ctx.user.companyId);
+  await tx.insert(agentPayments).values({ companyId: ctx.user.companyId, operationId: input.operationId, warehouseId: warehouse.id, beneficiaryType: line.beneficiaryType, beneficiaryId: line.beneficiaryId, paymentKind: "mixed", amountCents: input.amountCents, paidAt: input.paidAt, periodLabel: run.periodLabel, note: `Paie ${run.periodLabel}`, createdByUserId: ctx.user.id });
+  return { alreadyPaid: false };
+}

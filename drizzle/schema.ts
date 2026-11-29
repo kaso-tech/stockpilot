@@ -1221,3 +1221,37 @@ export const treasurySettings = mysqlTable("treasurySettings", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [uniqueIndex("treasury_settings_company_unique").on(table.companyId)]);
+
+/** Finances avancées : circuit d’approbation des paiements et plan de comptes personnalisé. */
+export const financeSettings = mysqlTable("financeSettings", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  advancedMode: boolean("advancedMode").notNull().default(false),
+  approvalEnabled: boolean("approvalEnabled").notNull().default(false),
+  /** Paiements à partir de ce montant soumis à l’approbation d’un administrateur. */
+  approvalThresholdCents: int("approvalThresholdCents").notNull().default(0),
+  /** Comptes comptables personnalisés (JSON clé → numéro). */
+  accountCodesJson: text("accountCodesJson"),
+  updatedByUserId: int("updatedByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("finance_settings_company_unique").on(table.companyId)]);
+
+/** Demande d’approbation d’un paiement (charge, facture fournisseur, ligne de paie) au-dessus du seuil. */
+export const paymentApprovals = mysqlTable("paymentApprovals", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  kind: mysqlEnum("kind", ["due", "bill", "payroll"]).notNull(),
+  targetId: int("targetId").notNull(),
+  label: varchar("label", { length: 240 }).notNull(),
+  amountCents: int("amountCents").notNull(),
+  method: varchar("method", { length: 30 }),
+  paidAt: timestamp("paidAt").notNull(),
+  note: varchar("note", { length: 300 }),
+  status: mysqlEnum("status", ["pending", "approved", "rejected", "cancelled"]).notNull().default("pending"),
+  requestedByUserId: int("requestedByUserId").notNull(),
+  decidedByUserId: int("decidedByUserId"),
+  decidedAt: timestamp("decidedAt"),
+  decisionNote: varchar("decisionNote", { length: 300 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("payment_approvals_company_status_idx").on(table.companyId, table.status)]);

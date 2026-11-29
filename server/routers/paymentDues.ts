@@ -11,6 +11,7 @@ import { isPaymentDueReceiptKeyInScope } from "../paymentReceiptRules";
 import { getDefaultWarehouse, getScopedWarehouse } from "../warehouseStock";
 import { storagePut } from "../storage";
 import { permissionProcedure, router } from "../_core/trpc";
+import { assertPaymentAllowed } from "./finance";
 import { TRPCError } from "@trpc/server";
 
 const expenseCategories = ["rent", "energy", "connection", "salary", "marketing", "supplies", "taxes", "other", "food"] as const;
@@ -113,7 +114,7 @@ function scheduleValues(input: z.infer<typeof scheduleInput>, companyId: number,
 }
 
 /** Règle une échéance dans la transaction fournie (règlement unitaire ou primes du jour). */
-async function settleOccurrenceInTx(tx: any, ctx: { user: { id: number; companyId: number | null } }, input: z.infer<typeof paymentDueSettlementInput>) {
+export async function settleOccurrenceInTx(tx: any, ctx: { user: { id: number; companyId: number | null } }, input: z.infer<typeof paymentDueSettlementInput>) {
   const row = (await tx.select({ occurrence: paymentDueOccurrences, schedule: paymentDueSchedules }).from(paymentDueOccurrences).innerJoin(paymentDueSchedules, eq(paymentDueOccurrences.scheduleId, paymentDueSchedules.id)).where(and(eq(paymentDueOccurrences.id, input.occurrenceId), companyScope(paymentDueOccurrences.companyId, ctx.user.companyId))).limit(1))[0];
   if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Échéance introuvable." });
   const existing = (await tx.select().from(paymentDueSettlements).where(and(companyScope(paymentDueSettlements.companyId, ctx.user.companyId), eq(paymentDueSettlements.operationId, input.operationId))).limit(1))[0];
@@ -391,11 +392,14 @@ export const paymentDuesRouter = router({
   }),
   settle: permissionProcedure("payroll.manage").input(paymentDueSettlementInput).mutation(async ({ ctx, input }) => {
     const db = await dbOrThrow();
+    await assertPaymentAllowed(db, ctx.user, [input.amountCents]);
     return db.transaction(async tx => settleOccurrenceInTx(tx, ctx, input));
   }),
   /** Paiement groupé : chaque échéance sélectionnée est réglée pour son solde, tout ou rien (rejouable sans double paiement). */
   settleMany: permissionProcedure("payroll.manage").input(z.object({ operationId: z.string().trim().min(16).max(60), settledAt: z.coerce.date(), occurrenceIds: z.array(z.number().int().positive()).min(1).max(100) })).mutation(async ({ ctx, input }) => {
     const db = await dbOrThrow();
+    const pending = await db.select({ amountCents: paymentDueOccurrences.amountCents, paidCents: paymentDueOccurrences.paidCents }).from(paymentDueOccurrences).where(and(inArray(paymentDueOccurrences.id, input.occurrenceIds), companyScope(paymentDueOccurrences.companyId, ctx.user.companyId)));
+    await assertPaymentAllowed(db, ctx.user, pending.map(row => row.amountCents - row.paidCents));
     return db.transaction(async tx => {
       let settled = 0; let totalCents = 0;
       for (const occurrenceId of Array.from(new Set(input.occurrenceIds))) {

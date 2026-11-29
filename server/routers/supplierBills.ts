@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { can } from "@shared/permissions";
 import { auditLogs, purchaseOrderItems, purchaseOrders, supplierBillPayments, supplierBills, suppliers } from "../../drizzle/schema";
@@ -9,6 +9,7 @@ import { moneyLabel } from "../moneyLabel";
 import { supplierBillAmountForOrder, supplierBillDueDate, supplierBillStatus } from "../supplierBillRules";
 import { getScopedWarehouse } from "../warehouseStock";
 import { permissionProcedure, protectedProcedure, router } from "../_core/trpc";
+import { assertPaymentAllowed } from "./finance";
 
 async function dbOrThrow() { const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Base de données indisponible." }); return db; }
 const methods = ["cash", "mobile_money", "bank_transfer", "card"] as const;
@@ -49,7 +50,7 @@ async function scopedBill(db: any, companyId: number | null, id: number) {
 }
 
 /** Enregistre un règlement (idempotent par operationId) et met à jour le payé et le statut de la facture. */
-async function payBillInTx(tx: any, ctx: { user: { id: number; companyId: number | null } }, input: { billId: number; amountCents: number; method: (typeof methods)[number]; paidAt: Date; operationId: string; note?: string | null }) {
+export async function payBillInTx(tx: any, ctx: { user: { id: number; companyId: number | null } }, input: { billId: number; amountCents: number; method: (typeof methods)[number]; paidAt: Date; operationId: string; note?: string | null }) {
   const already = (await tx.select({ id: supplierBillPayments.id }).from(supplierBillPayments).where(and(companyScope(supplierBillPayments.companyId, ctx.user.companyId), eq(supplierBillPayments.operationId, input.operationId))).limit(1))[0];
   if (already) return { alreadyPaid: true };
   const bill = (await tx.select().from(supplierBills).where(and(eq(supplierBills.id, input.billId), companyScope(supplierBills.companyId, ctx.user.companyId))).limit(1).for("update"))[0];
@@ -73,7 +74,8 @@ export const supplierBillsRouter = router({
     const conditions = [companyScope(supplierBills.companyId, ctx.user.companyId)];
     if ((input?.status ?? "open") === "open") conditions.push(eq(supplierBills.status, "open"));
     if (input?.supplierId) conditions.push(eq(supplierBills.supplierId, input.supplierId));
-    if (input?.warehouseId) conditions.push(eq(supplierBills.warehouseId, input.warehouseId));
+    // Factures sans entrepôt (saisies à la main) : visibles dans tous les entrepôts.
+    if (input?.warehouseId) conditions.push(or(eq(supplierBills.warehouseId, input.warehouseId), isNull(supplierBills.warehouseId))!);
     const rows = await db.select(billFields).from(supplierBills).leftJoin(suppliers, eq(suppliers.id, supplierBills.supplierId)).where(and(...conditions)).orderBy(supplierBills.dueAt).limit(500);
     const today = noon(new Date()).getTime();
     return rows.map(row => ({ ...row, supplierName: row.supplierName ?? "Fournisseur", remainingCents: Math.max(0, row.amountCents - row.paidCents), overdue: row.status === "open" && noon(new Date(row.dueAt)).getTime() < today }));
@@ -141,6 +143,7 @@ export const supplierBillsRouter = router({
   /** Règlement total ou partiel d’une facture. */
   pay: permissionProcedure("expenses.manage").input(z.object({ billId: z.number().int().positive(), amountCents: z.number().int().positive(), method: z.enum(methods), paidAt: z.coerce.date(), operationId: z.string().trim().min(16).max(80), note: z.string().trim().max(300).nullable().optional() })).mutation(async ({ ctx, input }) => {
     const db = await dbOrThrow();
+    await assertPaymentAllowed(db, ctx.user, [input.amountCents]);
     const result = await db.transaction(async tx => payBillInTx(tx, ctx, input));
     if (!result.alreadyPaid) await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Facture fournisseur réglée", entityType: "Facture fournisseur", entityId: String(input.billId), detail: `Règlement de ${moneyLabel(input.amountCents)}` });
     return result;
@@ -149,6 +152,8 @@ export const supplierBillsRouter = router({
   /** Paiement groupé : chaque facture pour son reste, tout ou rien. */
   payMany: permissionProcedure("expenses.manage").input(z.object({ billIds: z.array(z.number().int().positive()).min(1).max(100), method: z.enum(methods), paidAt: z.coerce.date(), operationId: z.string().trim().min(16).max(60) })).mutation(async ({ ctx, input }) => {
     const db = await dbOrThrow();
+    const pending = await db.select({ amountCents: supplierBills.amountCents, paidCents: supplierBills.paidCents }).from(supplierBills).where(and(inArray(supplierBills.id, input.billIds), companyScope(supplierBills.companyId, ctx.user.companyId)));
+    await assertPaymentAllowed(db, ctx.user, pending.map(row => row.amountCents - row.paidCents));
     return db.transaction(async tx => {
       const bills = await tx.select().from(supplierBills).where(and(inArray(supplierBills.id, input.billIds), companyScope(supplierBills.companyId, ctx.user.companyId)));
       let settled = 0; let totalCents = 0;

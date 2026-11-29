@@ -659,6 +659,13 @@
       "when": 1795956440352,
       "tag": "0093_treasury",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "5",
+      "when": 1795964063092,
+      "tag": "0094_finance_advanced",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { PaymentApprovalsCard, useApprovalRule, useRequestApproval } from "@/components/PaymentApprovals";
 import { BillEditDialog, BillPayDialog, billMethodLabels, confirmCancelBill, newOperationId, type BillMethod, type BillRow } from "@/components/SupplierBills";
 import { Checkbox } from "@/components/ui/checkbox";
 import { dailyDueDayFromWeekdays, dailyWeekdays, dailyWeekdaysLabel } from "@shared/dailyWeekdays";
@@ -214,6 +215,8 @@ export default function PaymentDues() {
   const payableRows = useMemo(() => [...dues.map(item => ({ ...item, kind: "due" as const, key: `d:${item.id}` })), ...billRows], [dues, billRows]);
   const buckets = useMemo(() => groupPayables(payableRows, periodEnd), [payableRows, periodEnd]);
   const paidThisMonthCents = useMemo(() => { const month = today().slice(0, 7); return dues.filter(item => new Date(item.dueAt).toISOString().slice(0, 7) === month).reduce((sum, item) => sum + item.paidCents, 0); }, [dues]);
+  const approval = useApprovalRule();
+  const requestApproval = useRequestApproval(() => setSettlementOpen(false));
   const payrollRun = trpc.payroll.runs.get.useQuery({ periodLabel: today().slice(0, 7) }, { enabled: isAdmin });
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const toggleSelected = (id: string) => setSelectedIds(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -223,6 +226,7 @@ export default function PaymentDues() {
   const selectedDueIds = Array.from(selectedIds).filter(key => key.startsWith("d:")).map(key => Number(key.slice(2)));
   const [batchMethod, setBatchMethod] = useState<BillMethod>("cash");
   const payBills = trpc.supplierBills.payMany.useMutation({ onError: error => toast.error(error.message) });
+  const requestApprovalAsync = trpc.finance.approvals.request.useMutation({ onError: error => toast.error(error.message) });
   const [billPaying, setBillPaying] = useState<BillRow | null>(null);
   const [billEditing, setBillEditing] = useState<BillRow | null>(null);
   const cancelBill = trpc.supplierBills.cancel.useMutation({ onSuccess: () => { void utils.supplierBills.invalidate(); toast.success("Facture fournisseur annulée."); }, onError: error => toast.error(error.message) });
@@ -231,10 +235,18 @@ export default function PaymentDues() {
     if (!isOnline) return toast.error("Le paiement groupé nécessite une connexion ; payez les échéances une par une hors connexion.");
     if (!window.confirm(`Payer ${selectedIds.size} élément(s) pour ${formatCurrency(selectedTotalCents)}, à la date d’aujourd’hui ?`)) return;
     const paidAt = new Date(`${today()}T12:00:00Z`); let count = 0; let total = 0;
+    // Au-dessus du seuil d’approbation : une demande par élément, le reste est payé tout de suite.
+    const selectedRows = payableRows.filter(item => selectedIds.has(item.key));
+    const toApprove = selectedRows.filter(item => approval.needs(item.amountCents - item.paidCents));
+    const approveKeys = new Set(toApprove.map(item => item.key));
+    const directDueIds = selectedDueIds.filter(id => !approveKeys.has(`d:${id}`));
+    const directBillIds = selectedBillIds.filter(id => !approveKeys.has(`b:${id}`));
     try {
-      if (selectedDueIds.length) { const result = await settleMany.mutateAsync({ operationId: createOperationId("batch"), settledAt: paidAt, occurrenceIds: selectedDueIds }); count += result.settled; total += result.totalCents; }
-      if (selectedBillIds.length) { const result = await payBills.mutateAsync({ operationId: newOperationId("bills"), paidAt, method: batchMethod, billIds: selectedBillIds }); count += result.settled; total += result.totalCents; }
-      toast.success(`${count} paiement(s) · ${formatCurrency(total)}.`);
+      for (const item of toApprove) await requestApprovalAsync.mutateAsync({ kind: item.kind === "bill" ? "bill" : "due", targetId: item.id, amountCents: item.amountCents - item.paidCents, ...(item.kind === "bill" ? { method: batchMethod } : {}), paidAt, note: "Paiement groupé" });
+      if (toApprove.length) toast.info(`${toApprove.length} paiement(s) au-dessus du seuil envoyé(s) pour approbation.`);
+      if (directDueIds.length) { const result = await settleMany.mutateAsync({ operationId: createOperationId("batch"), settledAt: paidAt, occurrenceIds: directDueIds }); count += result.settled; total += result.totalCents; }
+      if (directBillIds.length) { const result = await payBills.mutateAsync({ operationId: newOperationId("bills"), paidAt, method: batchMethod, billIds: directBillIds }); count += result.settled; total += result.totalCents; }
+      if (count) toast.success(`${count} paiement(s) · ${formatCurrency(total)}.`);
     } finally { refresh(); void utils.supplierBills.invalidate(); setSelectedIds(new Set()); }
   };
   const openSettlement = (due: any) => {
@@ -244,6 +256,7 @@ export default function PaymentDues() {
   if (!isAdmin) return <Restricted title="À payer" description="Les charges, salaires et primes à payer sont réservés aux administrateurs." />;
   return <div className="mx-auto max-w-6xl space-y-6">
     <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><h1 className="text-[22px] font-bold tracking-tight text-foreground">À payer</h1><p className="mt-0.5 text-[13px] text-muted-foreground">Charges fixes, fournisseurs, salaires et primes à régler{singleWarehouse ? "" : <> · <span className="font-medium text-foreground">{activeWarehouse?.name ?? "Chargement…"}</span></>}</p></div><Button onClick={() => { setEditingScheduleId(null); setScheduleForm(blankSchedule()); setScheduleOpen(true); }} className="bg-primary text-primary-foreground hover:bg-primary/90"><Plus className="h-4 w-4" />Nouvelle charge</Button></header>
+    <PaymentApprovalsCard />
     <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"><Metric label="En retard" value={formatCurrency(buckets.totals.overdue)} tone="rose" /><Metric label="Cette semaine" value={formatCurrency(buckets.totals.week)} tone="amber" /><Metric label="Reste du mois" value={formatCurrency(buckets.totals.month)} tone="violet" /><Metric label="Payé ce mois" value={formatCurrency(paidThisMonthCents)} tone="primary" /></section>
     {todayFoodAllowances.length > 0 && <Card className="border-primary/25 bg-primary-soft gap-0 py-0"><CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-card text-primary"><UtensilsCrossed className="h-5 w-5" /></span><div><p className="text-sm font-semibold text-foreground">Primes d’alimentation du jour</p><p className="text-xs text-muted-foreground">{todayFoodAllowances.length} agent{todayFoodAllowances.length > 1 ? "s" : ""} · {formatCurrency(todayFoodTotalCents)} à verser</p></div></div><Button onClick={confirmSettleDay} disabled={settleDay.isPending} className="w-full sm:w-auto"><ReceiptText className="h-4 w-4" />{settleDay.isPending ? "Règlement…" : "Régler toutes les primes du jour"}</Button></CardContent></Card>}
     <PeriodPicker period={period} setPeriod={setPeriod} />
@@ -261,6 +274,7 @@ export default function PaymentDues() {
     <TemplateDialog open={templateOpen} editing={Boolean(editingTemplate)} form={templateForm} setForm={setTemplateForm} pending={saveTemplate.isPending || updateTemplate.isPending} onClose={() => { setTemplateOpen(false); setEditingTemplate(null); }} onSubmit={submitTemplate} />
     <GroupDialog open={groupOpen} editing={Boolean(editingGroup)} name={groupName} setName={setGroupName} selected={selectedMemberKeys} setSelected={setSelectedMemberKeys} beneficiaries={beneficiaries} pending={saveGroup.isPending || updateGroup.isPending} onClose={() => { setGroupOpen(false); setEditingGroup(null); }} onSubmit={submitGroup} />
     <SettlementDialog open={settlementOpen} due={selectedDue} amount={settlementAmount} setAmount={setSettlementAmount} date={settlementDate} setDate={setSettlementDate} receipt={settlementReceipt} setReceipt={setSettlementReceipt} pending={settle.isPending || uploadSettlementReceipt.isPending} onClose={() => setSettlementOpen(false)} onSubmit={async () => { const amountCents = Math.round(Number(settlementAmount.replace(",", ".")) * 100); if (!selectedDue || !Number.isFinite(amountCents) || amountCents <= 0) return toast.error("Saisissez un montant de règlement valide.");
+      if (approval.needs(amountCents)) { if (!isOnline) return toast.error("La demande d’approbation nécessite une connexion."); requestApproval.mutate({ kind: "due", targetId: selectedDue.id, amountCents, paidAt: new Date(`${settlementDate}T12:00:00Z`), note: null }); return; }
       if (!isOnline) {
         if (settlementReceipt) return toast.error("Le justificatif ne peut être joint qu’en ligne : réglez sans justificatif, puis ajoutez-le une fois connecté.");
         try {
