@@ -11,7 +11,7 @@ export function routePermission(path: string): Permission | null {
   if (/^\/transferts-stock(\/|$)/.test(pathname)) return "stock.adjust";
   if (/^\/inventaires(\/|$)/.test(pathname)) return "inventory.manage";
   if (/^\/agents(\/|$)/.test(pathname)) return "team.view";
-  if (/^\/(depenses|echeances)(\/|$)/.test(pathname)) return "expenses.manage";
+  if (/^\/(depenses|echeances|tresorerie)(\/|$)/.test(pathname)) return "expenses.manage";
   if (/^\/journal(\/|$)/.test(pathname)) return "audit.view";
   if (/^\/pilotage-entrepots(\/|$)/.test(pathname)) return "settings.manage";
   if (/^\/donnees(\/|$)/.test(pathname)) return "settings.manage";

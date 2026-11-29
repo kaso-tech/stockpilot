@@ -12,7 +12,7 @@ export type SettingsLink = { href: string; label: string; icon: LucideIcon; keyw
 export type SettingsSection = { id: string; label: string; links: SettingsLink[] };
 
 export const settingsSections: SettingsSection[] = [
-  { id: "company", label: "Entreprise", links: [{ href: "/parametres/identite", icon: Building2, label: "Informations de l’entreprise", keywords: "entreprise société coordonnées logo identité" }] },
+  { id: "company", label: "Entreprise", links: [{ href: "/parametres/identite", icon: Building2, label: "Informations de l’entreprise", keywords: "entreprise société coordonnées logo identité" }, { href: "/parametres/finances", icon: CircleDollarSign, label: "Finances avancées", keywords: "approbation validation paiement seuil plan de comptes comptabilité syscohada export mode avancé" }] },
   { id: "sales", label: "Vente et caisse", links: [
     { href: "/parametres/pos/rattachement", icon: UsersRound, label: "Rattachement des ventes", keywords: "agent caissier commission affectation" },
     { href: "/parametres/pos/paiements", icon: Settings2, label: "Moyens de paiement", keywords: "paiement encaissement cash carte mobile money" },

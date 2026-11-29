@@ -101,6 +101,9 @@
   --chart-2: color-mix(in srgb, var(--app-primary), white 55%);
   --chart-3: #1d4ed8;
   --chart-4: #b54708;
+  /* Trésorerie : entrées / sorties (palette validée daltonisme et contraste, clair). */
+  --flow-in: #1d4ed8;
+  --flow-out: #b54708;
   --chart-5: #667085;
   --chart-grid: #e3e7ec;
   --sidebar: #ffffff;
@@ -150,6 +153,8 @@
   --chart-2: color-mix(in srgb, var(--app-primary), #0b0f14 40%);
   --chart-3: #7aa2f7;
   --chart-4: #f2b04b;
+  --flow-in: #5b8def;
+  --flow-out: #c97f22;
   --chart-5: #8794a6;
   --chart-grid: #263040;
   --sidebar: #12171e;

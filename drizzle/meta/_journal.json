@@ -645,6 +645,27 @@
       "when": 1795954597774,
       "tag": "0091_payroll_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "5",
+      "when": 1795955874774,
+      "tag": "0092_supplier_bills",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "5",
+      "when": 1795956440352,
+      "tag": "0093_treasury",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "5",
+      "when": 1795964063092,
+      "tag": "0094_finance_advanced",
+      "breakpoints": true
     }
   ]
 }
