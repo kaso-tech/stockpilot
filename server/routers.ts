@@ -73,6 +73,7 @@ import { syncHealthRouter } from "./routers/syncHealth";
 import { paymentDuesRouter } from "./routers/paymentDues";
 import { subscriptionBillingRouter } from "./routers/subscriptionBilling";
 import { accountingRouter } from "./routers/accounting";
+import { PRODUCT_BLOCK_LABELS, deleteProductsInTx, productHistoryBlocks, resetTraceMovement } from "./productDeletion";
 import { BULK_DELETE_CONFIRMATION, hasBulkDeleteConfirmation, normalizeBulkDeleteIds, type BulkDeleteResource } from "./bulkDeleteRules";
 
 const STANDARD_AUTH_SESSION_MS = 24 * 60 * 60 * 1000;
@@ -231,7 +232,7 @@ async function createAudit(
 
 const bulkDeleteSelectionInput = z.object({
   resource: z.enum(["products", "suppliers", "customers"]),
-  ids: z.array(z.number().int().positive()).min(1).max(100),
+  ids: z.array(z.number().int().positive()).min(1).max(5000),
 });
 
 type BulkDeleteCandidate = { id: number; label: string };
@@ -239,12 +240,12 @@ type BulkDeleteCandidate = { id: number; label: string };
 async function inspectBulkDeleteSelection(db: any, companyId: number | null, resource: BulkDeleteResource, rawIds: number[]) {
   const ids = normalizeBulkDeleteIds(rawIds);
   if (resource === "products") {
-    const rows = await db.select({ id: products.id, reference: products.reference, name: products.name }).from(products).where(and(inArray(products.id, ids), companyScope(products.companyId, companyId)));
-    const movementRows = rows.length ? await db.select({ productId: stockMovements.productId }).from(stockMovements).where(and(inArray(stockMovements.productId, rows.map((row: any) => row.id)), companyScope(stockMovements.companyId, companyId))) : [];
-    const protectedIds = new Set(movementRows.map((movement: any) => movement.productId));
-    const found = new Set(rows.map((row: any) => row.id));
-    const candidates: BulkDeleteCandidate[] = rows.map((row: any) => ({ id: row.id, label: `${row.reference} — ${row.name}` }));
-    return { resource, requestedCount: ids.length, eligible: candidates.filter(candidate => !protectedIds.has(candidate.id)), blocked: candidates.filter(candidate => protectedIds.has(candidate.id)).map(candidate => ({ ...candidate, reason: "Ce produit possède déjà des mouvements de stock." })), missingIds: ids.filter(id => !found.has(id)) };
+    const rows: Array<{ id: number; reference: string; name: string }> = [];
+    for (let index = 0; index < ids.length; index += 1000) rows.push(...await db.select({ id: products.id, reference: products.reference, name: products.name }).from(products).where(and(inArray(products.id, ids.slice(index, index + 1000)), companyScope(products.companyId, companyId))));
+    const blocks = await productHistoryBlocks(db, companyId, rows.map(row => row.id));
+    const found = new Set(rows.map(row => row.id));
+    const candidates: BulkDeleteCandidate[] = rows.map(row => ({ id: row.id, label: `${row.reference} — ${row.name}` }));
+    return { resource, requestedCount: ids.length, eligible: candidates.filter(candidate => !blocks.has(candidate.id)), blocked: candidates.filter(candidate => blocks.has(candidate.id)).map(candidate => ({ ...candidate, reason: `Ce produit ${PRODUCT_BLOCK_LABELS[blocks.get(candidate.id)!]}.` })), missingIds: ids.filter(id => !found.has(id)) };
   }
   if (resource === "suppliers") {
     const rows = await db.select({ id: suppliers.id, name: suppliers.name }).from(suppliers).where(and(inArray(suppliers.id, ids), companyScope(suppliers.companyId, companyId)));
@@ -799,8 +800,10 @@ export const appRouter = router({
       const product = (await db.select({ id: products.id, imageUrl: products.imageUrl, imageThumbUrl: products.imageThumbUrl }).from(products).where(and(eq(products.id, input.id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
       if (!product) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
       // Les traces laissées par d'anciennes réinitialisations d'entrepôt ne comptent pas comme un historique.
-      const resetTrace = and(isNull(stockMovements.warehouseId), eq(stockMovements.type, "adjustment"), like(stockMovements.reason, "Réinitialisation de l’entrepôt%"));
-      const blocking = await db.select({ warehouseId: stockMovements.warehouseId, count: sql<number>`count(*)` }).from(stockMovements).where(and(eq(stockMovements.productId, input.id), companyScope(stockMovements.companyId, ctx.user.companyId), not(resetTrace!))).groupBy(stockMovements.warehouseId);
+      const resetTrace = resetTraceMovement();
+      const blocking = await db.select({ warehouseId: stockMovements.warehouseId, count: sql<number>`count(*)` }).from(stockMovements).where(and(eq(stockMovements.productId, input.id), companyScope(stockMovements.companyId, ctx.user.companyId), not(resetTrace))).groupBy(stockMovements.warehouseId);
+      const otherBlock = blocking.length ? undefined : (await productHistoryBlocks(db, ctx.user.companyId, [input.id])).get(input.id);
+      if (otherBlock) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Ce produit ${PRODUCT_BLOCK_LABELS[otherBlock]} et ne peut pas être supprimé.` });
       if (blocking.length) {
         const warehouseRows = await db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses).where(companyScope(warehouses.companyId, ctx.user.companyId));
         const names = blocking.map(row => row.warehouseId == null ? "historique antérieur aux entrepôts" : warehouseRows.find(w => w.id === row.warehouseId)?.name ?? `entrepôt n°${row.warehouseId}`);
@@ -809,8 +812,7 @@ export const appRouter = router({
       await db.transaction(async (tx: any) => {
         const locked = (await tx.select({ id: products.id, imageUrl: products.imageUrl, imageThumbUrl: products.imageThumbUrl }).from(products).where(and(eq(products.id, input.id), companyScope(products.companyId, ctx.user.companyId))).for("update").limit(1))[0];
         if (!locked) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
-        await tx.delete(stockMovements).where(and(eq(stockMovements.productId, input.id), companyScope(stockMovements.companyId, ctx.user.companyId), resetTrace!));
-        await tx.delete(products).where(and(eq(products.id, input.id), companyScope(products.companyId, ctx.user.companyId)));
+        await deleteProductsInTx(tx, ctx.user.companyId, [input.id]);
       });
       const { deleteProductImageFiles } = await import("./productImages");
       await deleteProductImageFiles([product.imageUrl, product.imageThumbUrl]);
@@ -1128,17 +1130,21 @@ export const appRouter = router({
     execute: adminProcedure.input(bulkDeleteSelectionInput.extend({ confirmation: z.string().max(40) })).mutation(async ({ ctx, input }) => {
       if (!hasBulkDeleteConfirmation(input.confirmation)) throw new TRPCError({ code: "BAD_REQUEST", message: `Saisissez exactement « ${BULK_DELETE_CONFIRMATION} » pour confirmer cette suppression.` });
       const db = await requireDb();
-      return db.transaction(async tx => {
+      // Seuls les éléments sans historique sont supprimés ; les éléments protégés sont ignorés et comptés.
+      let images: Array<string | null> = [];
+      const outcome = await db.transaction(async tx => {
         const preview = await inspectBulkDeleteSelection(tx, ctx.user.companyId, input.resource, input.ids);
-        if (preview.missingIds.length || preview.blocked.length || preview.eligible.length !== preview.requestedCount) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "La sélection contient des données protégées, inexistantes ou sorties de votre entreprise. Actualisez l’aperçu avant de recommencer." });
         const ids = preview.eligible.map(candidate => candidate.id);
-        if (input.resource === "products") await tx.delete(products).where(and(inArray(products.id, ids), companyScope(products.companyId, ctx.user.companyId)));
+        if (!ids.length) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Aucun élément de la sélection ne peut être supprimé : ils ont tous un historique." });
+        if (input.resource === "products") images = await deleteProductsInTx(tx, ctx.user.companyId, ids);
         if (input.resource === "suppliers") await tx.delete(suppliers).where(and(inArray(suppliers.id, ids), companyScope(suppliers.companyId, ctx.user.companyId)));
         if (input.resource === "customers") await tx.delete(customers).where(and(inArray(customers.id, ids), companyScope(customers.companyId, ctx.user.companyId)));
         const labels = preview.eligible.map(candidate => candidate.label).join(" · ");
-        await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Suppression groupée", entityType: input.resource === "products" ? "Produits" : input.resource === "suppliers" ? "Fournisseurs" : "Clients", entityId: null, detail: `${ids.length} élément(s) supprimé(s) : ${labels.slice(0, 1400)}` });
-        return { success: true, deletedCount: ids.length };
+        await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Suppression groupée", entityType: input.resource === "products" ? "Produits" : input.resource === "suppliers" ? "Fournisseurs" : "Clients", entityId: null, detail: `${ids.length} élément(s) supprimé(s)${preview.blocked.length ? `, ${preview.blocked.length} conservé(s) (historique)` : ""} : ${labels.slice(0, 1400)}` });
+        return { success: true, deletedCount: ids.length, skippedCount: preview.blocked.length + preview.missingIds.length };
       });
+      if (images.length) { const { deleteProductImageFiles } = await import("./productImages"); await deleteProductImageFiles(images); }
+      return outcome;
     }),
   }),
 
