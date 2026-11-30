@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { formatCurrency } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
-import { MyEarningsCard } from "@/components/MyEarningsCard";
 import { ArrowLeftRight, ClipboardCheck, Clock, FilePlus2, Lock, UserPlus, ReceiptText, ShoppingCart, TriangleAlert, Users } from "lucide-react";
 import { useLocation } from "wouter";
 
@@ -71,6 +70,5 @@ export default function DepotSpace() {
       </Panel>
     </div>
     <p className="flex items-center gap-1.5 text-xs text-faint"><ArrowLeftRight className="h-3.5 w-3.5" />Mis à jour automatiquement chaque minute.</p>
-    <MyEarningsCard />
   </div>;
 }

@@ -29,7 +29,7 @@ describe("rôles tenant et navigation", () => {
   });
   it("limite l’agent commercial à ses clients, au catalogue et à son espace", () => {
     expect(permissionsOf("agent")).toEqual(["customers.view", "customers.manage", "catalog.view", "stock.view"]);
-    for (const path of ["/", "/mon-espace", "/clients", "/clients/4", "/produits", "/produits/2", "/parametres/securite"]) expect(canOpenRoute("agent", path)).toBe(true);
+    for (const path of ["/", "/mon-espace", "/mes-gains", "/clients", "/clients/4", "/produits", "/produits/2", "/parametres/securite"]) expect(canOpenRoute("agent", path)).toBe(true);
     for (const path of ["/pos", "/factures", "/devis/nouveau", "/agents", "/mouvements", "/entrepots", "/parametres/identite", "/comptabilite"]) expect(canOpenRoute("agent", path)).toBe(false);
   });
   it("donne au magasinier le stock sans ventes ni caisse, et au responsable achats les achats", () => {
@@ -53,7 +53,7 @@ describe("rôles tenant et navigation", () => {
   });
   it("limite le caissier à l’encaissement, à la caisse et aux clients", () => {
     expect(permissionsOf("cashier")).toEqual(["sales.create", "customers.view", "catalog.view", "stock.view", "cash.close"]);
-    for (const path of ["/", "/caisse", "/pos", "/clients", "/parametres/securite"]) expect(canOpenRoute("cashier", path)).toBe(true);
+    for (const path of ["/", "/caisse", "/mes-gains", "/pos", "/clients", "/parametres/securite"]) expect(canOpenRoute("cashier", path)).toBe(true);
     for (const path of ["/factures", "/devis/nouveau", "/produits", "/agents", "/mouvements", "/parametres/identite", "/comptabilite", "/tickets"]) expect(canOpenRoute("cashier", path)).toBe(false);
   });
 });

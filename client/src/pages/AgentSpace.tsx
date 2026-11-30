@@ -6,7 +6,6 @@ import { trpc } from "@/lib/trpc";
 import { FilePlus2, MessageCircle, PackageSearch, ReceiptText, UserPlus, UserRound } from "lucide-react";
 import { quoteShareText, whatsappLink } from "@/lib/quoteShare";
 import { monthLabel, remunerationText } from "@/lib/earnings";
-import { MyEarningsCard } from "@/components/MyEarningsCard";
 import { useState } from "react";
 import { useLocation } from "wouter";
 
@@ -32,7 +31,6 @@ export default function AgentSpace() {
       <div><p className="text-xs font-medium text-primary">Agent commercial</p><h1 className="text-[22px] font-bold tracking-tight text-foreground">Bonjour {data.agent.name.split(" ")[0]}</h1><p className="mt-1 text-sm text-muted-foreground">{remunerationText(data.remuneration)}</p></div>
       <select aria-label="Période" value={data.periodLabel} onChange={event => setPeriodLabel(event.target.value)} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground">{data.months.map(month => <option key={month} value={month}>{monthLabel(month)}</option>)}</select>
     </header>
-    <MyEarningsCard />
     <section className="grid grid-cols-2 gap-3">
       <StatCard label="Ventes attribuées" value={totals.salesCount} note={`${formatCurrency(totals.revenueCents)} encaissés · ${monthLabel(data.periodLabel)}`} />
       <StatCard label="Commissions" value={formatCurrency(totals.commissionCents)} tone="primary" note={monthLabel(data.periodLabel)} />

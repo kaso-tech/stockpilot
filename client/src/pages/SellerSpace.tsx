@@ -1,7 +1,6 @@
 import { ArrowDownRight, ArrowUpRight, ChevronRight, Clock3, FilePlus2, PackageX, ReceiptText, ShoppingCart, Undo2, UserPlus, CheckCircle2 } from "lucide-react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { MyEarningsCard } from "@/components/MyEarningsCard";
 import { StatCard } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
@@ -69,8 +68,6 @@ export default function SellerSpace() {
         <div className="px-4 py-3"><p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Undo2 className="h-3.5 w-3.5" />Renvoyés</p><p className={`mt-1 text-xl font-bold ${tickets.returned ? "text-warning" : "text-foreground"}`}>{tickets.returned}</p></div>
       </div>
     </section>}
-
-    <MyEarningsCard />
 
     <section className="overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex items-center justify-between border-b border-border px-5 py-4"><p className="font-semibold text-foreground">Mes dernières ventes</p><Button size="sm" variant="ghost" onClick={() => setLocation("/tickets")} className="h-8 px-2 text-xs text-primary">Tout voir</Button></div>
