@@ -816,6 +816,8 @@ export default function InvoiceCreate({
                   variant="outline"
                   onClick={save}
                   disabled={draft.isPending}
+                  loading={draft.isPending}
+                  loadingLabel="Enregistrement du document…"
                 >
                   <FileText className="mr-2 h-4 w-4" />
                   Enregistrer
@@ -824,6 +826,8 @@ export default function InvoiceCreate({
                   variant="outline"
                   onClick={print}
                   disabled={draft.isPending}
+                  loading={draft.isPending}
+                  loadingLabel="Préparation de l’impression…"
                 >
                   <Printer className="mr-2 h-4 w-4" />
                   Imprimer
@@ -832,6 +836,8 @@ export default function InvoiceCreate({
                   <Button
                     onClick={collect}
                     disabled={draft.isPending}
+                    loading={draft.isPending}
+                    loadingLabel="Préparation de l’encaissement…"
                     className="bg-primary text-primary-foreground hover:bg-primary/90"
                   >
                     Encaisser
