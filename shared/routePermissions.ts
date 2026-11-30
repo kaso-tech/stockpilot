@@ -22,9 +22,9 @@ export function routePermission(path: string): Permission | null {
   return null;
 }
 /** Pages ouvertes à l’agent commercial : son espace, les clients, le catalogue et son compte. */
-const AGENT_ROUTES = /^\/($|mon-espace(\/|$)|clients(\/|$)|produits(\/|$)|synchronisation$|parametres\/(apparence|securite)$)/;
+const AGENT_ROUTES = /^\/($|mon-espace(\/|$)|mes-gains$|clients(\/|$)|produits(\/|$)|synchronisation$|parametres\/(apparence|securite)$)/;
 /** Pages ouvertes au caissier : son espace (encaissements, caisse du jour), la vente rapide, les clients et son compte. */
-const CASHIER_ROUTES = /^\/($|caisse(\/|$)|pos(\/|$)|clients(\/|$)|synchronisation$|parametres\/(apparence|securite)$)/;
+const CASHIER_ROUTES = /^\/($|caisse(\/|$)|mes-gains$|pos(\/|$)|clients(\/|$)|synchronisation$|parametres\/(apparence|securite)$)/;
 export function canOpenRoute(role: string | null | undefined, path: string, customPermissions?: readonly string[] | null): boolean {
   if (!role) return false;
   if (role === "cashier") return CASHIER_ROUTES.test(path.split("?")[0]!.replace(/(.)\/$/, "$1"));

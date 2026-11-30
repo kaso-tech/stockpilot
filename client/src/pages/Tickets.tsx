@@ -38,7 +38,8 @@ export default function Tickets() {
   const [status, setStatus] = useState<"all" | TicketStatus | "unpaid">("all");
   const [agentId, setAgentId] = useState("all");
   const [period, setPeriod] = useState<"all" | "today" | "week" | "month">("all");
-  const [selectedTicketId, setSelectedTicketId] = useState<number | null>(null);
+  // Lien direct depuis l’accueil vendeur : /tickets?ticket=123 ouvre ce ticket.
+  const [selectedTicketId, setSelectedTicketId] = useState<number | null>(() => { try { const id = Number(new URLSearchParams(window.location.search).get("ticket")); return Number.isInteger(id) && id > 0 ? id : null; } catch { return null; } });
   const [checkoutTicket, setCheckoutTicket] = useState<Ticket | null>(null);
   const { data: settings } = trpc.commerce.settings.get.useQuery();
   const { data: ticketDetail, isLoading: isDetailLoading } = trpc.commerce.sales.detail.useQuery({ id: selectedTicketId ?? 0 }, { enabled: selectedTicketId !== null });

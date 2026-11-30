@@ -680,6 +680,13 @@
       "when": 1795996281488,
       "tag": "0096_warehouse_product_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "5",
+      "when": 1796031327951,
+      "tag": "0097_cleanup_deleted_product_rows",
+      "breakpoints": true
     }
   ]
 }

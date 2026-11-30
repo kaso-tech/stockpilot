@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
+import { MyEarningsCard } from "@/components/MyEarningsCard";
 import { Banknote, CheckCircle2, Clock, Lock, QrCode, Search, ShoppingCart, Undo2, Wallet, XCircle } from "lucide-react";
 import { BarcodeCameraDialog } from "@/components/BarcodeCameraDialog";
 import { saleIdFromTicketQr } from "@/lib/posTicketStub";
@@ -118,5 +119,6 @@ export default function CashierSpace() {
       </div>
       <DialogFooter><Button variant="ghost" onClick={() => setClosing(false)}>Annuler</Button><Button onClick={submitClose} disabled={close.isPending} className="bg-primary text-primary-foreground hover:bg-primary/90"><Wallet className="h-4 w-4" />{close.isPending ? "Clôture…" : "Valider la clôture"}</Button></DialogFooter>
     </DialogContent></Dialog>
+    <MyEarningsCard />
   </div>;
 }
