@@ -1,0 +1,1 @@
+ALTER TABLE `warehouses` ADD `productScope` enum('all','selected') DEFAULT 'all' NOT NULL;

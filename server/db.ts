@@ -10,6 +10,7 @@ import {
   userSessions,
   users,
   warehouseStocks,
+  warehouses,
   customRoles,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
@@ -97,15 +98,21 @@ export async function touchUserSession(sessionId: string) {
   await db.update(userSessions).set({ lastSeenAt: new Date() }).where(eq(userSessions.id, sessionId));
 }
 
-export async function listProducts(companyId: number | null, warehouseId?: number) {
+/**
+ * Catalogue, avec les quantités du dépôt demandé. Un dépôt en mode « produits choisis » ne montre que ses produits
+ * (sauf `includeUnlisted`, utile pour faire entrer un nouveau produit dans le dépôt).
+ */
+export async function listProducts(companyId: number | null, warehouseId?: number, options: { includeUnlisted?: boolean } = {}) {
   const db = await getDb();
   if (!db) return [];
-  const [rows, tiers, stockRows] = await Promise.all([
+  const [rows, tiers, stockRows, warehouseRow] = await Promise.all([
     db.select().from(products).where(companyScope(products.companyId, companyId)).orderBy(products.name),
     db.select().from(productPriceTiers),
     warehouseId ? db.select().from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, warehouseId))) : Promise.resolve([]),
+    warehouseId ? db.select({ productScope: warehouses.productScope }).from(warehouses).where(and(eq(warehouses.id, warehouseId), companyScope(warehouses.companyId, companyId))).limit(1) : Promise.resolve([]),
   ]);
-  return rows.map(product => {
+  const listed = warehouseId && !options.includeUnlisted && warehouseRow[0]?.productScope === "selected" ? new Set(stockRows.map(stock => stock.productId)) : null;
+  return rows.filter(product => !listed || listed.has(product.id)).map(product => {
     const productTiers = tiers.filter(tier => tier.productId === product.id).sort((left, right) => left.minQuantity - right.minQuantity);
     const retailPriceTiers = productTiers.filter(tier => tier.customerType === "retail");
     const wholesalePriceTiers = productTiers.filter(tier => tier.customerType === "wholesale");

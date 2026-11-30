@@ -29,6 +29,8 @@ export const users = mysqlTable("users", {
   /** Rôle personnalisé de l’entreprise (quand role = « custom »). */
   customRoleId: int("customRoleId"),
   active: boolean("active").notNull().default(true),
+  /** Photo de profil (carrée, compressée), affichée dans l’équipe et le menu utilisateur. */
+  avatarUrl: varchar("avatarUrl", { length: 1024 }),
   companyId: int("companyId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -405,6 +407,8 @@ export const warehouses = mysqlTable("warehouses", {
   isDefault: boolean("isDefault").notNull().default(false),
   /** Vente en gros autorisée : tarifs grossiste appliqués aux clients grossistes de cet entrepôt. */
   wholesaleEnabled: boolean("wholesaleEnabled").notNull().default(true),
+  /** Produits proposés : tout le catalogue, ou seulement les produits choisis (= lignes de stock du dépôt, même à 0). */
+  productScope: mysqlEnum("productScope", ["all", "selected"]).notNull().default("all"),
   createdByUserId: int("createdByUserId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -578,6 +582,8 @@ export const agents = mysqlTable("agents", {
   email: varchar("email", { length: 320 }),
   phone: varchar("phone", { length: 50 }),
   active: boolean("active").notNull().default(true),
+  /** Photo de profil du membre (recopiée sur son compte de connexion s’il en a un). */
+  avatarUrl: varchar("avatarUrl", { length: 1024 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
