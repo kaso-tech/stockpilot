@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { customRoles,
-  agentPayments, agents, auditLogs, customers, paymentDueSchedules, paymentDueTemplates, productPriceTiers, products, remunerationProfiles, saleCommissions, saleReturns, sellerCredentials,
+  agentPayments, agents, auditLogs, customers, paymentDueSchedules, paymentDueSettlements, paymentDueTemplates, productPriceTiers, products, remunerationProfiles, saleCommissions, saleReturns, sellerCredentials,
   sellerWarehouseAssignments, salesAgentWarehouseAssignments, saleItems, salePayments, sales, saleSettings, stockAlerts, stockMovements, users, userSessions, warehouses,
 } from "../../drizzle/schema";
 import { commissionCents, effectiveCustomerType, priceForCustomer, priceForQuantityTier } from "../commerceRules";
@@ -216,7 +216,7 @@ export const commerceRouter = router({
         summary: { salesCount: activeSales.length, revenueCents: activeSales.reduce((sum, sale) => sum + sale.totalCents, 0), netProfitCents: activeSales.reduce((sum, sale) => sum + sale.netProfitCents, 0), commissionCents, paidCents, dueCents: Math.max(0, (profile?.fixedMonthlyCents ?? 0) + monthlyCommissionCents - monthlyPaidCents), monthlyCommissionCents, monthlyPaidCents },
         sales: activeSales.map(sale => ({ id: sale.id, invoiceNumber: sale.invoiceNumber, status: sale.status, totalCents: sale.totalCents, netProfitCents: sale.netProfitCents, createdAt: sale.createdAt, customerName: customerRows.find(customer => customer.id === sale.customerId)?.name ?? "Vente comptoir" })),
         commissions: commissionRows.slice(0, 30).map(item => ({ ...item, invoiceNumber: saleById.get(item.saleId)?.invoiceNumber ?? "Facture supprimée" })),
-        payments: paymentRows.slice(0, 30),
+        payments: await (async () => { const shown = paymentRows.slice(0, 30); const ids = shown.map(row => row.id); const linked = ids.length ? new Set((await db.select({ agentPaymentId: paymentDueSettlements.agentPaymentId }).from(paymentDueSettlements).where(and(companyScope(paymentDueSettlements.companyId, ctx.user.companyId), inArray(paymentDueSettlements.agentPaymentId, ids)))).map(row => row.agentPaymentId)) : new Set<number | null>(); return shown.map(row => ({ ...row, linkedToDue: linked.has(row.id) })); })(),
       };
     }),
     create: permissionProcedure("team.manage").input(agentInput.extend({ remuneration: remunerationInput })).mutation(async ({ ctx, input }) => { const db = await dbOrThrow(); const { remuneration, salarySchedule, ...rawAgentData } = input; const agentData = normalizeJobTitle(rawAgentData); const id = await runAtomically(db, async tx => { const result = await tx.insert(agents).values({ ...agentData, companyId: ctx.user.companyId }); const createdId = Number(result[0].insertId); await tx.insert(remunerationProfiles).values({ beneficiaryType: "agent", beneficiaryId: createdId, companyId: ctx.user.companyId, ...remuneration }); await attachSalaryScheduleFromTemplate(tx, salarySchedule, ctx.user.companyId, ctx.user.id, { type: "agent", id: createdId, name: input.name }); return createdId; }); await audit(ctx.user.id, "Création", "Agent", id, `Agent ${input.name} créé avec rémunération${salarySchedule?.templateId ? " et échéance liée" : ""}`); await syncDailyAllowanceSchedule(db, ctx.user.companyId!, ctx.user.id, { type: "agent", id: id, name: input.name }, remuneration); return { id }; }),

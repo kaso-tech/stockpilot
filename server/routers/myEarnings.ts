@@ -30,7 +30,7 @@ export async function memberForUser(db: Db, user: { id: number; role: string; na
 }
 
 /** Gains d’un membre sur plusieurs mois (même calcul que « Paie du mois »). */
-async function earningsFor(db: Db, companyId: number | null, member: Member, months: string[]) {
+export async function earningsFor(db: Db, companyId: number | null, member: Pick<Member, "beneficiaryType" | "beneficiaryId">, months: string[]) {
   const oldest = months[months.length - 1];
   const since = new Date(`${oldest}-01T00:00:00.000Z`);
   const [profile, commissions, payments, runs] = await Promise.all([

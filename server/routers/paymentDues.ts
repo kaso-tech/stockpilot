@@ -1,8 +1,9 @@
 import { moneyLabel } from "../moneyLabel";
+import { ofPeriod } from "../payrollRules";
 import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { agentPayments, agents, auditLogs, expenses, paymentDueBeneficiaryGroupMembers, paymentDueBeneficiaryGroups, paymentDueOccurrences, paymentDueReminderEvents, paymentDueSchedules, paymentDueSettlements, paymentDueTemplates, sellerWarehouseAssignments, users, warehouses } from "../../drizzle/schema";
+import { agentPayments, agents, auditLogs, expenses, paymentDueBeneficiaryGroupMembers, paymentDueBeneficiaryGroups, paymentDueOccurrences, paymentDueReminderEvents, paymentDueSchedules, paymentDueSettlements, paymentDueTemplates, payrollLines, payrollRuns, sellerWarehouseAssignments, users, warehouses } from "../../drizzle/schema";
 import { companyScope } from "../companyScope";
 import { getDb } from "../db";
 import { defaultReminderDays, initialMonthlyDueAt, initialRecurringDueAt, materializationHorizonDays, nextDueAt, normalizeReminderDays, projectScheduleDueDates, resolvePaymentDueStatus } from "../paymentDueRules";
@@ -135,6 +136,12 @@ export async function settleOccurrenceInTx(tx: any, ctx: { user: { id: number; c
     expenseId = Number(result[0].insertId);
   } else {
     if (!row.schedule.beneficiaryType || !row.schedule.beneficiaryId) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Le bénéficiaire de salaire est incomplet." });
+    // Une seule porte pour les salaires : si la paie du mois existe pour ce membre, le salaire se règle depuis la paie.
+    if (row.schedule.scheduleType === "salary") {
+      const run = (await tx.select({ id: payrollRuns.id }).from(payrollRuns).where(and(companyScope(payrollRuns.companyId, ctx.user.companyId), eq(payrollRuns.periodLabel, row.occurrence.periodLabel))).limit(1))[0];
+      const line = run ? (await tx.select({ id: payrollLines.id }).from(payrollLines).where(and(eq(payrollLines.runId, run.id), eq(payrollLines.beneficiaryType, row.schedule.beneficiaryType), eq(payrollLines.beneficiaryId, row.schedule.beneficiaryId))).limit(1))[0] : undefined;
+      if (line) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `« ${row.schedule.title} » est géré par la paie ${ofPeriod(row.occurrence.periodLabel)} : réglez-le depuis la paie (Équipe et paie) pour éviter un double paiement.` });
+    }
     const result = await tx.insert(agentPayments).values({ companyId: ctx.user.companyId, warehouseId: warehouse.id, beneficiaryType: row.schedule.beneficiaryType, beneficiaryId: row.schedule.beneficiaryId, paymentKind: row.schedule.scheduleType === "food_allowance" ? "food_allowance" : "salary", amountCents: input.amountCents, paidAt: input.settledAt, periodLabel: row.occurrence.periodLabel, note: input.note ?? null, createdByUserId: ctx.user.id });
     agentPaymentId = Number(result[0].insertId);
   }
