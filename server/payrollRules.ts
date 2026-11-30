@@ -24,3 +24,28 @@ export function computedPayrollAmounts(profile: Profile, commissionCents: number
 export function payrollLineNet(line: { fixedCents: number; commissionCents: number; allowanceCents: number; bonusCents: number; deductionCents: number }) {
   return Math.max(0, line.fixedCents + line.commissionCents + line.allowanceCents + line.bonusCents - line.deductionCents);
 }
+
+export type EarningsStatus = "estimate" | "draft" | "validated";
+type EarningsLine = { fixedCents: number; commissionCents: number; allowanceCents: number; bonusCents: number; deductionCents: number; note?: string | null };
+
+/**
+ * Gains d’un membre pour un mois, avec la même source que « Paie du mois » : la ligne de paie si la paie
+ * du mois existe (préparée ou validée), sinon une estimation depuis sa fiche et ses commissions du mois.
+ */
+export function memberEarnings(input: { line: EarningsLine | null; runStatus: "draft" | "validated" | null; profile: Profile; commissionCents: number; periodLabel: string; paidCents: number }) {
+  const base: EarningsLine = input.line ?? { ...computedPayrollAmounts(input.profile, input.commissionCents, input.periodLabel), bonusCents: 0, deductionCents: 0, note: null };
+  const netCents = payrollLineNet(base);
+  const status: EarningsStatus = input.line && input.runStatus ? input.runStatus : "estimate";
+  return {
+    status,
+    fixedCents: base.fixedCents,
+    commissionCents: base.commissionCents,
+    allowanceCents: base.allowanceCents,
+    bonusCents: base.bonusCents,
+    deductionCents: base.deductionCents,
+    note: base.note ?? null,
+    netCents,
+    paidCents: input.paidCents,
+    remainingCents: Math.max(0, netCents - input.paidCents),
+  };
+}

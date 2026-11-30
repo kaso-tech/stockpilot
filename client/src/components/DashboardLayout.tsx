@@ -71,6 +71,7 @@ import {
   EyeOff,
   Loader2,
   WalletCards,
+  Wallet,
   LayoutDashboard,
   LogOut,
   Mail,
@@ -223,9 +224,19 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const isDepotManager = user?.role === "seller" && managedDepots.length > 0;
   if (isDepotManager) { sellerAllowedPaths.add("/alertes"); sellerAllowedPaths.add("/transferts-stock"); }
   if (isDepotManager || sellerRules?.sellerCanCorrectStock) sellerAllowedPaths.add("/mouvements");
+  // « Mes gains » : pour tout compte rattaché à une fiche de l’équipe (vendeur, agent, caissier, autre fonction).
+  const { data: earningsSummary } = trpc.myEarnings.summary.useQuery(undefined, { enabled: Boolean(user), staleTime: 60_000 });
+  const earningsItem = { icon: Wallet, label: "Mes gains", path: "/mes-gains" };
+  const withEarnings = (sections: MenuSection[]): MenuSection[] => {
+    if (!earningsSummary) return sections;
+    const account = sections.find(section => section.label === "Mon compte");
+    if (account) return sections.map(section => section === account ? { ...section, items: [earningsItem, ...section.items] } : section);
+    return [...sections, { label: "Mon compte", items: [earningsItem] }];
+  };
   const sellerMenuSections: MenuSection[] = [
-    ...menuSections.map(section => ({ ...section, items: section.items.filter(item => sellerAllowedPaths.has(item.path)).map(item => isDepotManager && item.path === "/" ? { ...item, label: "Mon dépôt" } : item) })).filter(section => section.items.length > 0),
-    { label: "Mon compte", items: [{ icon: Settings2, label: "Apparence", path: "/parametres/apparence" }, { icon: LayoutDashboard, label: "Mon tableau de bord", path: "/parametres/tableau-de-bord" }, { icon: ShieldCheck, label: "Sécurité", path: "/parametres/securite" }] },
+    ...menuSections.map(section => ({ ...section, items: section.items.filter(item => sellerAllowedPaths.has(item.path)).map(item => item.path === "/" ? { ...item, label: isDepotManager ? "Mon dépôt" : "Ma journée" } : item) })).filter(section => section.items.length > 0),
+    // Les réglages du tableau de bord ne concernent pas l’accueil du vendeur (« Ma journée » / « Mon dépôt »).
+    { label: "Mon compte", items: [{ icon: Settings2, label: "Apparence", path: "/parametres/apparence" }, { icon: ShieldCheck, label: "Sécurité", path: "/parametres/securite" }] },
   ];
   const roleMenuSections = menuSections.map(section => ({ ...section, items: section.items.filter(item => canOpenRoute(user?.role, item.path, user?.permissions)) })).filter(section => section.items.length);
   // Agent commercial : son espace, ses clients, le catalogue et son compte.
@@ -238,7 +249,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     { label: "Ma caisse", items: [{ icon: LayoutDashboard, label: "Encaissements", path: "/" }, { icon: ShoppingCart, label: "Vente rapide", path: "/pos" }, { icon: UserRound, label: "Clients", path: "/clients" }] },
     { label: "Mon compte", items: [{ icon: Settings2, label: "Apparence", path: "/parametres/apparence" }, { icon: ShieldCheck, label: "Sécurité", path: "/parametres/securite" }] },
   ];
-  const baseMenuSections = user?.role === "cashier" ? cashierMenuSections : user?.role === "agent" ? agentMenuSections : user?.role === "seller" ? sellerMenuSections : roleMenuSections;
+  const baseMenuSections = withEarnings(user?.role === "cashier" ? cashierMenuSections : user?.role === "agent" ? agentMenuSections : user?.role === "seller" ? sellerMenuSections : roleMenuSections);
   // Entreprise à un seul entrepôt : transferts et comparaison entre entrepôts n’ont pas d’objet.
   const multiWarehouseOnly = new Set(["/transferts-stock", "/pilotage-entrepots"]);
   const visibleMenuSections = warehouseReady && singleWarehouse && warehouses.length === 1 ? baseMenuSections.map(section => ({ ...section, items: section.items.filter(item => !multiWarehouseOnly.has(item.path)) })).filter(section => section.items.length) : baseMenuSections;

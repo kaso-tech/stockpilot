@@ -61,6 +61,8 @@ const SettingsHistory = lazy(() => import("./pages/SettingsHistory"));
 const SettingsDashboard = lazy(() => import("./pages/SettingsDashboard"));
 const SettingsSecurity = lazy(() => import("./pages/SettingsSecurity"));
 const DataExchange = lazy(() => import("./pages/DataExchange"));
+const MyEarnings = lazy(() => import("./pages/MyEarnings"));
+const SellerSpace = lazy(() => import("./pages/SellerSpace"));
 const SyncJournal = lazy(() => import("./pages/SyncJournal"));
 const Tickets = lazy(() => import("./pages/Tickets"));
 const TermsOfUse = lazy(() => import("./pages/TermsOfUse"));
@@ -98,6 +100,8 @@ function HomeForRole() {
   if (user?.role === "seller") {
     if (managed.isLoading) return <PageFallback />;
     if (managed.data?.some(item => item.id === activeWarehouseId)) return <DepotSpace />;
+    // Vendeur : son accueil « Ma journée » (ses ventes, ses tickets, ses gains).
+    return <SellerSpace />;
   }
   return <Home />;
 }
@@ -109,6 +113,7 @@ function DashboardRouter() {
         <Route path={"/"} component={HomeForRole} />
         <Route path={"/mon-espace/devis/nouveau"} component={AgentQuoteCreate} />
         <Route path={"/mon-espace"} component={AgentSpace} />
+        <Route path={"/mes-gains"} component={MyEarnings} />
         <Route path={"/caisse"} component={CashierSpace} />
         <Route path={"/depot"} component={DepotSpace} />
         <Route path={"/pilotage-entrepots"} component={WarehouseComparison} />
