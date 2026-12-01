@@ -39,3 +39,28 @@ describe("lastMonths", () => {
     expect(months).toHaveLength(12);
   });
 });
+
+import { defaultPaymentPeriod, payrollOverpaymentMessage } from "./payrollRules";
+describe("defaultPaymentPeriod", () => {
+  it("propose le mois précédent si sa paie existe et n’est pas soldée", () => {
+    expect(defaultPaymentPeriod([{ periodLabel: "2026-11", status: "draft", remainingCents: 10 }], "2026-12")).toBe("2026-11");
+    expect(defaultPaymentPeriod([{ periodLabel: "2025-12", status: "validated", remainingCents: 10 }], "2026-01")).toBe("2025-12");
+  });
+  it("sinon le mois en cours (paie soldée ou pas encore préparée)", () => {
+    expect(defaultPaymentPeriod([{ periodLabel: "2026-11", status: "validated", remainingCents: 0 }], "2026-12")).toBe("2026-12");
+    expect(defaultPaymentPeriod([{ periodLabel: "2026-11", status: "estimate", remainingCents: 500 }], "2026-12")).toBe("2026-12");
+  });
+});
+describe("payrollOverpaymentMessage", () => {
+  it("laisse passer un paiement dans le reste, ou sans paie préparée (avance)", () => {
+    expect(payrollOverpaymentMessage({ status: "validated", remainingCents: 5000, amountCents: 5000, monthLabel: "de novembre 2026" })).toBeNull();
+    expect(payrollOverpaymentMessage({ status: "estimate", remainingCents: 0, amountCents: 99_999, monthLabel: "de novembre 2026" })).toBeNull();
+  });
+  it("refuse au-delà du reste de la paie (préparée ou validée)", () => {
+    expect(payrollOverpaymentMessage({ status: "draft", remainingCents: 5000, amountCents: 6000, monthLabel: "de novembre 2026" })).toMatch(/dépasse le reste de la paie de novembre 2026/);
+    expect(payrollOverpaymentMessage({ status: "validated", remainingCents: 0, amountCents: 100, monthLabel: "de novembre 2026" })).toMatch(/déjà soldée/);
+  });
+});
+
+import { ofPeriod } from "./payrollRules";
+describe("ofPeriod", () => { it("élide devant une voyelle", () => { expect(ofPeriod("2026-10")).toBe("d’octobre 2026"); expect(ofPeriod("2026-08")).toBe("d’août 2026"); expect(ofPeriod("2026-11")).toBe("de novembre 2026"); }); });

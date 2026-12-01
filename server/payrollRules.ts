@@ -1,5 +1,6 @@
 import { dailyWeekdays } from "@shared/dailyWeekdays";
 import { fixedRemunerationCents } from "./commerceRules";
+import { moneyLabel } from "./moneyLabel";
 
 /** Nombre de jours du mois (YYYY-MM) qui tombent sur les jours de la semaine retenus. */
 export function allowanceDaysInMonth(periodLabel: string, weekdaysCode: number | null | undefined) {
@@ -48,4 +49,35 @@ export function memberEarnings(input: { line: EarningsLine | null; runStatus: "d
     paidCents: input.paidCents,
     remainingCents: Math.max(0, netCents - input.paidCents),
   };
+}
+
+/**
+ * Mois proposé pour un paiement de salaire saisi à la main : le mois précédent si sa paie existe et n’est pas
+ * soldée (salaire payé en début de mois suivant), sinon le mois en cours.
+ */
+export function defaultPaymentPeriod(months: Array<{ periodLabel: string; status: EarningsStatus; remainingCents: number }>, current: string) {
+  const [year, month] = current.split("-").map(Number);
+  const previous = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+  const prev = months.find(item => item.periodLabel === previous);
+  return prev && prev.status !== "estimate" && prev.remainingCents > 0 ? previous : current;
+}
+
+/** Message de refus quand un paiement dépasse le reste de la paie du mois (null si le paiement passe). */
+export function payrollOverpaymentMessage(input: { status: EarningsStatus; remainingCents: number; amountCents: number; monthLabel: string }) {
+  if (input.status === "estimate" || input.amountCents <= input.remainingCents) return null;
+  return input.remainingCents <= 0
+    ? `La paie ${input.monthLabel} est déjà soldée pour ce membre. Pour verser plus, ajoutez une prime dans la paie (rouvrez-la si besoin).`
+    : `Ce paiement dépasse le reste de la paie ${input.monthLabel} (${moneyLabel(input.remainingCents)}). Pour verser plus, ajoutez une prime dans la paie.`;
+}
+
+/** « 2026-11 » → « novembre 2026 » (messages du serveur). */
+export function periodName(periodLabel: string) {
+  const [year, month] = periodLabel.split("-").map(Number);
+  return new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, 1)));
+}
+
+/** « de novembre 2026 » / « d’octobre 2026 ». */
+export function ofPeriod(periodLabel: string) {
+  const name = periodName(periodLabel);
+  return /^[aeiouyàâéèêh]/i.test(name) ? `d’${name}` : `de ${name}`;
 }

@@ -29,3 +29,10 @@ export function earningsStatusLabel(status: EarningsStatus, netCents: number, re
 }
 
 export const paymentKindLabels: Record<string, string> = { commission: "Commission", salary: "Salaire", mixed: "Salaire et commission", food_allowance: "Indemnité journalière" };
+
+/** « de novembre 2026 » / « d’octobre 2026 » (élision devant une voyelle). */
+export function ofMonth(period: string) {
+  const [year, month] = period.split("-").map(Number);
+  const name = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(new Date(year, month - 1, 1));
+  return /^[aeiouyàâéèêh]/i.test(name) ? `d’${name}` : `de ${name}`;
+}
