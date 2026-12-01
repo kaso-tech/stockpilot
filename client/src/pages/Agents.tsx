@@ -1,6 +1,6 @@
 import { PaymentApprovalsCard } from "@/components/PaymentApprovals";
 import { PayrollRunCard } from "@/components/PayrollRunCard";
-import { dailyDueDayFromWeekdays, dailyWeekdays } from "@shared/dailyWeekdays";
+import { dailyDueDayFromWeekdays, dailyWeekdays, normalizeDailyDueDay } from "@shared/dailyWeekdays";
 import { PhoneInput } from "@/components/PhoneInput";
 import { StatCard } from "@/components/page";
 import { can, ROLE_DESCRIPTIONS, ROLE_LABELS } from "@shared/permissions";
@@ -146,7 +146,7 @@ export default function Agents() {
   const edit = (beneficiary: Beneficiary) => {
     const profile = profileFor(beneficiary);
     setEditing(beneficiary);
-    setForm({ name: beneficiary.name, type: beneficiary.kind, jobTitle: beneficiary.jobTitle ?? "", email: beneficiary.email || "", phone: beneficiary.phone || "", username: beneficiary.username || "", password: "", remunerationMode: profile?.remunerationMode ?? "commission", fixed: String((profile?.fixedMonthlyCents ?? 0) / 100), basis: profile?.commissionBasis ?? "revenue", rate: String((profile?.rateBasisPoints ?? 0) / 100), salaryTemplateId: "", salaryDueDay: String(new Date().getDate()), allowance: (profile as any)?.dailyAllowanceCents ? String((profile as any).dailyAllowanceCents / 100) : "", allowanceDays: String((profile as any)?.allowanceWeekdays ?? 6), allowancePayout: (profile as any)?.allowancePayout ?? "daily" });
+    setForm({ name: beneficiary.name, type: beneficiary.kind, jobTitle: beneficiary.jobTitle ?? "", email: beneficiary.email || "", phone: beneficiary.phone || "", username: beneficiary.username || "", password: "", remunerationMode: profile?.remunerationMode ?? "commission", fixed: String((profile?.fixedMonthlyCents ?? 0) / 100), basis: profile?.commissionBasis ?? "revenue", rate: String((profile?.rateBasisPoints ?? 0) / 100), salaryTemplateId: "", salaryDueDay: String(new Date().getDate()), allowance: (profile as any)?.dailyAllowanceCents ? String((profile as any).dailyAllowanceCents / 100) : "", allowanceDays: String(normalizeDailyDueDay((profile as any)?.allowanceWeekdays ?? 6)), allowancePayout: (profile as any)?.allowancePayout ?? "daily" });
     setOpen(true);
   };
   const submit = () => {

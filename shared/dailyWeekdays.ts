@@ -21,3 +21,8 @@ export function dailyWeekdaysLabel(dueDay?: number | null): string {
   if (days.length === 5 && !days.includes(6) && !days.includes(7)) return "Du lundi au vendredi";
   return days.map(day => SHORT_DAYS[day - 1]).join(", ");
 }
+
+/** Code de jours valide : une ancienne valeur hors codage (ex. 31) devient « chaque jour ». */
+export function normalizeDailyDueDay(dueDay?: number | null): number {
+  return dailyDueDayFromWeekdays(dailyWeekdays(dueDay));
+}

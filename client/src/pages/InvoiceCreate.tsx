@@ -391,6 +391,7 @@ export default function InvoiceCreate({
   const draft = trpc.transactions.createDraft.useMutation({
     onSuccess: result => {
       utils.transactions.list.invalidate();
+      utils.dashboard.get.invalidate();
       toast.success(
         `${documentType === "quote" ? "Devis" : "Facture"} ${result.invoiceNumber} enregistré.`,
         {

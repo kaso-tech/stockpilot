@@ -41,7 +41,7 @@ export default function Home() {
   // Un administrateur peut consulter le consolidé de l'entreprise même si aucune préférence d'entrepôt n'est encore définie.
   // Les rôles limités restent contrôlés côté serveur, qui résout leur entrepôt autorisé.
   const dashboardEnabled = Boolean(user) && user?.role !== "agent" && user?.role !== "cashier";
-  const { data, isLoading, isError, isFetching, refetch } = trpc.dashboard.get.useQuery(activeWarehouseId ? { warehouseId: activeWarehouseId } : undefined, { enabled: dashboardEnabled, retry: false, refetchOnWindowFocus: false });
+  const { data, isLoading, isError, isFetching, refetch } = trpc.dashboard.get.useQuery(activeWarehouseId ? { warehouseId: activeWarehouseId } : undefined, { enabled: dashboardEnabled, staleTime: 0, retry: false, refetchOnMount: "always", refetchOnWindowFocus: true, refetchOnReconnect: true });
   const { data: savedPreferences } = trpc.dashboardPreferences.get.useQuery();
   const { data: onboarding } = trpc.onboarding.status.useQuery(undefined, { enabled: isAdmin });
   const refreshOnboarding = async () => { await Promise.all([utils.onboarding.status.invalidate(), utils.dashboard.get.invalidate()]); };
