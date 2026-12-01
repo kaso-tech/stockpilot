@@ -9,7 +9,7 @@ import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { dashboardPreferencesForRole, normalizeDashboardPreferences } from "@/lib/dashboardPreferences";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, BellRing, Boxes, CalendarClock, CheckCircle2, ChevronRight, ClipboardCheck, CreditCard, FilePlus2, PiggyBank, ShoppingCart, Trophy, UserPlus, WalletCards } from "lucide-react";
+import { AlertCircle, ArrowDownRight, ArrowRight, ArrowUpRight, BellRing, Boxes, CalendarClock, CheckCircle2, ChevronRight, ClipboardCheck, CreditCard, FilePlus2, PiggyBank, ShoppingCart, Trophy, UserPlus, WalletCards } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
@@ -40,7 +40,8 @@ export default function Home() {
   const utils = trpc.useUtils();
   // Un administrateur peut consulter le consolidé de l'entreprise même si aucune préférence d'entrepôt n'est encore définie.
   // Les rôles limités restent contrôlés côté serveur, qui résout leur entrepôt autorisé.
-  const { data, isLoading } = trpc.dashboard.get.useQuery(activeWarehouseId ? { warehouseId: activeWarehouseId } : undefined, { enabled: Boolean(user) });
+  const dashboardEnabled = Boolean(user) && user?.role !== "agent" && user?.role !== "cashier";
+  const { data, isLoading, isError, isFetching, refetch } = trpc.dashboard.get.useQuery(activeWarehouseId ? { warehouseId: activeWarehouseId } : undefined, { enabled: dashboardEnabled, retry: false, refetchOnWindowFocus: false });
   const { data: savedPreferences } = trpc.dashboardPreferences.get.useQuery();
   const { data: onboarding } = trpc.onboarding.status.useQuery(undefined, { enabled: isAdmin });
   const refreshOnboarding = async () => { await Promise.all([utils.onboarding.status.invalidate(), utils.dashboard.get.invalidate()]); };
@@ -53,7 +54,7 @@ export default function Home() {
     catch { setPreferences(dashboardPreferencesForRole(role)); }
   }, [savedPreferences?.preferencesJson, role]);
 
-  const loading = isLoading;
+  const loading = isLoading && !isError;
   const summary = (data?.summary ?? {}) as Summary;
   const todayRaw = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
   const today = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1);
@@ -78,6 +79,7 @@ export default function Home() {
     </header>
 
     {isAdmin && onboarding && !onboarding.completed && <OnboardingPanel onboarding={onboarding} pending={onboardingComplete.isPending || onboardingSkip.isPending} completing={onboardingComplete.isPending} skipping={onboardingSkip.isPending} onNavigate={setLocation} onComplete={() => onboardingComplete.mutate()} onSkip={() => { if (window.confirm("Ignorer définitivement l’assistant de démarrage pour cette entreprise ?")) onboardingSkip.mutate(); }} />}
+    {isError && <DashboardLoadError retrying={isFetching} onRetry={() => { void refetch(); }} />}
 
     {preferences.metrics && (canSeeFinance ? <FinanceKpis summary={summary} loading={loading} /> : <section aria-label="Indicateurs" className="stagger grid grid-cols-2 gap-3 sm:gap-4">
       <Kpi label="Références actives" loading={loading} value={String(summary.productCount ?? 0)} note="Produits de l’entrepôt actif" />
@@ -92,6 +94,19 @@ export default function Home() {
       {showStock && <div className="order-4 min-w-0"><StockPanel lowStock={(data?.lowStock ?? []) as Product[]} topProducts={canSeeFinance ? data?.topProducts ?? [] : []} loading={loading} onNavigate={setLocation} /></div>}
     </section>}
   </div>;
+}
+
+function DashboardLoadError({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
+  return <section role="alert" className="flex flex-col gap-3 rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex min-w-0 items-start gap-3">
+      <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="font-semibold text-foreground">Le tableau de bord n’a pas pu charger les données.</p>
+        <p className="mt-0.5 text-muted-foreground">Vérifiez votre connexion puis réessayez. Vos données métier restent inchangées.</p>
+      </div>
+    </div>
+    <Button type="button" variant="outline" loading={retrying} loadingLabel="Nouvel essai en cours" onClick={onRetry} className="shrink-0 self-start border-destructive/30 text-foreground hover:bg-destructive/10 sm:self-auto">Réessayer</Button>
+  </section>;
 }
 
 function FinanceKpis({ summary, loading }: { summary: Summary; loading: boolean }) {
