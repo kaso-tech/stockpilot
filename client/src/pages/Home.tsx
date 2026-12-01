@@ -35,11 +35,12 @@ export default function Home() {
   const isAdmin = user?.role === "admin";
   const canSeeFinance = can(user?.role, "expenses.manage", user?.permissions);
   const canSeePayroll = can(user?.role, "payroll.manage", user?.permissions);
-  const { activeWarehouseId, activeWarehouse } = useActiveWarehouse();
+  const { activeWarehouseId, activeWarehouse, isReady: warehouseReady } = useActiveWarehouse();
   const [, setLocation] = useLocation();
   const utils = trpc.useUtils();
-  // Jamais de résultats globaux pendant la résolution de l'entrepôt actif.
-  const { data, isLoading } = trpc.dashboard.get.useQuery(activeWarehouseId ? { warehouseId: activeWarehouseId } : undefined, { enabled: Boolean(activeWarehouseId) });
+  // Un administrateur peut consulter le consolidé de l'entreprise même si aucune préférence d'entrepôt n'est encore définie.
+  // Les rôles limités restent contrôlés côté serveur, qui résout leur entrepôt autorisé.
+  const { data, isLoading } = trpc.dashboard.get.useQuery(activeWarehouseId ? { warehouseId: activeWarehouseId } : undefined, { enabled: warehouseReady });
   const { data: savedPreferences } = trpc.dashboardPreferences.get.useQuery();
   const { data: onboarding } = trpc.onboarding.status.useQuery(undefined, { enabled: isAdmin });
   const refreshOnboarding = async () => { await Promise.all([utils.onboarding.status.invalidate(), utils.dashboard.get.invalidate()]); };
@@ -52,7 +53,7 @@ export default function Home() {
     catch { setPreferences(dashboardPreferencesForRole(role)); }
   }, [savedPreferences?.preferencesJson, role]);
 
-  const loading = isLoading || !activeWarehouseId;
+  const loading = isLoading || !warehouseReady;
   const summary = (data?.summary ?? {}) as Summary;
   const todayRaw = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
   const today = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1);
