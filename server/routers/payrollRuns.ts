@@ -7,6 +7,7 @@ import { getDb } from "../db";
 import { moneyLabel } from "../moneyLabel";
 import { initialRecurringDueAt } from "../paymentDueRules";
 import { computedPayrollAmounts, payrollLineNet } from "../payrollRules";
+import { normalizeDailyDueDay } from "@shared/dailyWeekdays";
 import { getDefaultWarehouse } from "../warehouseStock";
 import { permissionProcedure, router } from "../_core/trpc";
 import { assertPaymentAllowed } from "./finance";
@@ -61,15 +62,16 @@ async function legacySchedules(db: Db, companyId: number | null) {
  * à partir de la fiche ; versée au mois (ou nulle), il est arrêté et l’indemnité passe dans la paie.
  */
 export async function syncDailyAllowanceSchedule(db: any, companyId: number, actorUserId: number, beneficiary: { type: "user" | "agent"; id: number; name: string }, profile: { dailyAllowanceCents?: number | null; allowanceWeekdays?: number | null; allowancePayout?: "daily" | "monthly" | null }) {
-  // Champs absents (ancien formulaire) : on ne touche à rien.
+  // Champs absents (ancien formulaire) : on ne touche à rien. Seule l’indemnité journalière est gérée ici :
+  // une prime d’alimentation hebdomadaire ou mensuelle (réglée dans « À payer ») n’est jamais archivée par la fiche.
   if (profile.dailyAllowanceCents === undefined) return;
-  const active = await db.select().from(paymentDueSchedules).where(and(companyScope(paymentDueSchedules.companyId, companyId), eq(paymentDueSchedules.scheduleType, "food_allowance"), eq(paymentDueSchedules.beneficiaryType, beneficiary.type), eq(paymentDueSchedules.beneficiaryId, beneficiary.id), inArray(paymentDueSchedules.status, ["active", "paused"])));
+  const active = await db.select().from(paymentDueSchedules).where(and(companyScope(paymentDueSchedules.companyId, companyId), eq(paymentDueSchedules.scheduleType, "food_allowance"), eq(paymentDueSchedules.recurrence, "daily"), eq(paymentDueSchedules.beneficiaryType, beneficiary.type), eq(paymentDueSchedules.beneficiaryId, beneficiary.id), inArray(paymentDueSchedules.status, ["active", "paused"])));
   const wantDaily = (profile.dailyAllowanceCents ?? 0) > 0 && (profile.allowancePayout ?? "daily") === "daily";
   if (!wantDaily) {
     for (const schedule of active) { await db.update(paymentDueSchedules).set({ status: "archived", endsAt: new Date() }).where(eq(paymentDueSchedules.id, schedule.id)); await removeFutureUnpaidOccurrences(db, schedule.id); }
     return;
   }
-  const amountCents = profile.dailyAllowanceCents!; const dueDay = profile.allowanceWeekdays ?? 6;
+  const amountCents = profile.dailyAllowanceCents!; const dueDay = normalizeDailyDueDay(profile.allowanceWeekdays ?? 6);
   const [current, ...extra] = active;
   for (const schedule of extra) { await db.update(paymentDueSchedules).set({ status: "archived", endsAt: new Date() }).where(eq(paymentDueSchedules.id, schedule.id)); await removeFutureUnpaidOccurrences(db, schedule.id); }
   if (current && current.amountCents === amountCents && current.dueDay === dueDay && current.status === "active") return;

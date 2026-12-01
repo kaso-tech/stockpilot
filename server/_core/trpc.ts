@@ -1,6 +1,7 @@
 import { NOT_ADMIN_ERR_MSG, UNAUTHED_ERR_MSG } from '@shared/const';
 import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
+import { ZodError } from "zod";
 import type { TrpcContext } from "./context";
 import { and, eq } from "drizzle-orm";
 import { companies } from "../../drizzle/schema";
@@ -20,6 +21,11 @@ export function databaseErrorMessage(error: { message: string; cause?: unknown }
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
   errorFormatter({ shape, error }) {
+    // Erreur de saisie : la phrase de la règle (« Choisissez au moins un jour… ») plutôt que le détail technique.
+    if (error.cause instanceof ZodError) {
+      const messages = Array.from(new Set(error.cause.issues.map(issue => issue.message).filter(Boolean)));
+      return { ...shape, message: messages.length ? messages.join(" ") : "Certaines informations saisies ne sont pas valides." };
+    }
     const friendly = databaseErrorMessage(error.cause instanceof Error ? (error.cause as Error & { cause?: unknown }) : error);
     if (!friendly) return shape;
     console.error("[DB]", error.message, (error.cause as any)?.cause?.sqlMessage ?? (error.cause as any)?.sqlMessage ?? "");

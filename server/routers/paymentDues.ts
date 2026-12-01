@@ -3,7 +3,7 @@ import { ofPeriod } from "../payrollRules";
 import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { agentPayments, agents, auditLogs, expenses, paymentDueBeneficiaryGroupMembers, paymentDueBeneficiaryGroups, paymentDueOccurrences, paymentDueReminderEvents, paymentDueSchedules, paymentDueSettlements, paymentDueTemplates, payrollLines, payrollRuns, sellerWarehouseAssignments, users, warehouses } from "../../drizzle/schema";
+import { agentPayments, agents, auditLogs, expenses, remunerationProfiles, paymentDueBeneficiaryGroupMembers, paymentDueBeneficiaryGroups, paymentDueOccurrences, paymentDueReminderEvents, paymentDueSchedules, paymentDueSettlements, paymentDueTemplates, payrollLines, payrollRuns, sellerWarehouseAssignments, users, warehouses } from "../../drizzle/schema";
 import { companyScope } from "../companyScope";
 import { getDb } from "../db";
 import { defaultReminderDays, initialMonthlyDueAt, initialRecurringDueAt, materializationHorizonDays, nextDueAt, normalizeReminderDays, projectScheduleDueDates, resolvePaymentDueStatus } from "../paymentDueRules";
@@ -112,6 +112,48 @@ function scheduleValues(input: z.infer<typeof scheduleInput>, companyId: number,
   const startsAt = input.recurrence === "monthly" ? initialMonthlyDueAt(dueDay) : input.recurrence === "once" ? input.startsAt! : initialRecurringDueAt(input.recurrence, dueDay, input.startsAt && input.startsAt > new Date() ? input.startsAt : new Date());
   const beneficiary = paidToBeneficiary(input.scheduleType);
   return { companyId, warehouseId, scheduleType: input.scheduleType, title: input.title, expenseCategory: input.scheduleType === "expense" ? input.expenseCategory ?? "other" : null, beneficiaryType: beneficiary ? input.beneficiaryType ?? null : null, beneficiaryId: beneficiary ? input.beneficiaryId ?? null : null, beneficiaryGroupId: beneficiary ? input.beneficiaryGroupId ?? null : null, templateId: input.templateId ?? null, amountCents: input.amountCents, recurrence: input.recurrence, dueDay, startsAt, endsAt: input.endsAt ?? null, reminderDaysJson: JSON.stringify(normalizeReminderDays(input.reminderDays ?? defaultReminderDays(input.recurrence))), responsibleUserId: input.responsibleUserId ?? null };
+}
+
+type ScheduleValues = ReturnType<typeof scheduleValues>;
+type Member = { beneficiaryType: "user" | "agent"; beneficiaryId: number };
+
+/**
+ * Applique un échéancier (salaire ou prime d’alimentation) à plusieurs membres sans doublon : un membre qui a déjà
+ * un échéancier actif de cette nature le voit mis à jour, les autres en reçoivent un. Une prime journalière est aussi
+ * reportée sur la fiche du membre, pour qu’une modification ultérieure de la fiche ne l’annule pas.
+ */
+export async function upsertMemberSchedules(db: any, companyId: number, actorUserId: number, values: ScheduleValues, members: Member[]) {
+  let created = 0; let updated = 0; const ids: number[] = [];
+  const unique = members.filter((member, index) => members.findIndex(other => other.beneficiaryType === member.beneficiaryType && other.beneficiaryId === member.beneficiaryId) === index);
+  for (const member of unique) {
+    const memberValues = { ...values, beneficiaryType: member.beneficiaryType, beneficiaryId: member.beneficiaryId, beneficiaryGroupId: null };
+    const existing = (await db.select().from(paymentDueSchedules).where(and(companyScope(paymentDueSchedules.companyId, companyId), eq(paymentDueSchedules.scheduleType, values.scheduleType), eq(paymentDueSchedules.beneficiaryType, member.beneficiaryType), eq(paymentDueSchedules.beneficiaryId, member.beneficiaryId), eq(paymentDueSchedules.recurrence, values.recurrence), inArray(paymentDueSchedules.status, ["active", "paused"]))).limit(1))[0];
+    if (existing) {
+      await db.update(paymentDueSchedules).set({ ...memberValues, status: "active" }).where(eq(paymentDueSchedules.id, existing.id));
+      await removeFutureUnpaidOccurrences(db, existing.id);
+      await materializePaymentDueOccurrences(db, { ...existing, ...memberValues, status: "active" } as typeof paymentDueSchedules.$inferSelect);
+      ids.push(existing.id); updated += 1;
+    } else {
+      const result = await db.insert(paymentDueSchedules).values({ ...memberValues, createdByUserId: actorUserId });
+      const id = Number(result[0].insertId);
+      const schedule = (await db.select().from(paymentDueSchedules).where(eq(paymentDueSchedules.id, id)).limit(1))[0];
+      if (schedule) await materializePaymentDueOccurrences(db, schedule);
+      ids.push(id); created += 1;
+    }
+    if (values.scheduleType === "food_allowance" && values.recurrence === "daily") {
+      const profile = (await db.select({ id: remunerationProfiles.id }).from(remunerationProfiles).where(and(companyScope(remunerationProfiles.companyId, companyId), eq(remunerationProfiles.beneficiaryType, member.beneficiaryType), eq(remunerationProfiles.beneficiaryId, member.beneficiaryId))).limit(1))[0];
+      const allowance = { dailyAllowanceCents: values.amountCents, allowanceWeekdays: values.dueDay ?? 6, allowancePayout: "daily" as const };
+      if (profile) await db.update(remunerationProfiles).set(allowance).where(eq(remunerationProfiles.id, profile.id));
+      else await db.insert(remunerationProfiles).values({ companyId, beneficiaryType: member.beneficiaryType, beneficiaryId: member.beneficiaryId, remunerationMode: "fixed", fixedMonthlyCents: 0, commissionBasis: "revenue", rateBasisPoints: 0, active: true, ...allowance });
+    }
+  }
+  return { ids, created, updated };
+}
+
+async function groupMembers(db: any, companyId: number | null, groupId: number): Promise<Member[]> {
+  const members = await db.select({ beneficiaryType: paymentDueBeneficiaryGroupMembers.beneficiaryType, beneficiaryId: paymentDueBeneficiaryGroupMembers.beneficiaryId }).from(paymentDueBeneficiaryGroupMembers).where(and(eq(paymentDueBeneficiaryGroupMembers.groupId, groupId), companyScope(paymentDueBeneficiaryGroupMembers.companyId, companyId)));
+  if (!members.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Ce groupe ne contient aucun bénéficiaire." });
+  return members;
 }
 
 /** Règle une échéance dans la transaction fournie (règlement unitaire ou primes du jour). */
@@ -280,6 +322,15 @@ export const paymentDuesRouter = router({
       if (input.id) {
         const existing = (await db.select().from(paymentDueSchedules).where(and(eq(paymentDueSchedules.id, input.id), companyScope(paymentDueSchedules.companyId, ctx.user.companyId))).limit(1))[0];
         if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "Échéancier introuvable." });
+        // Échéancier d’un membre étendu à un groupe : il est appliqué à chaque membre du groupe (et reste sur le membre modifié).
+        if (input.beneficiaryGroupId && paidToBeneficiary(input.scheduleType)) {
+          const members = await groupMembers(db, ctx.user.companyId, input.beneficiaryGroupId);
+          const own = existing.beneficiaryType && existing.beneficiaryId ? [{ beneficiaryType: existing.beneficiaryType, beneficiaryId: existing.beneficiaryId }] : [];
+          if (existing.recurrence !== values.recurrence || existing.scheduleType !== values.scheduleType) { await db.update(paymentDueSchedules).set({ ...values, beneficiaryType: existing.beneficiaryType, beneficiaryId: existing.beneficiaryId, beneficiaryGroupId: null }).where(eq(paymentDueSchedules.id, existing.id)); await removeFutureUnpaidOccurrences(db, existing.id); await materializePaymentDueOccurrences(db, { ...existing, ...values, beneficiaryType: existing.beneficiaryType, beneficiaryId: existing.beneficiaryId } as typeof paymentDueSchedules.$inferSelect); }
+          const result = await upsertMemberSchedules(db, ctx.user.companyId!, ctx.user.id, values, [...own, ...members]);
+          await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéancier appliqué au groupe", entityType: "Groupe échéance", entityId: String(input.beneficiaryGroupId), detail: `« ${input.title} » : ${result.updated} mis à jour, ${result.created} créé(s).` });
+          return { id: existing.id, created: result.created, updated: result.updated, members: result.ids.length };
+        }
         await db.update(paymentDueSchedules).set(values).where(eq(paymentDueSchedules.id, existing.id));
         // Les échéances à venir non réglées sont recalculées selon la nouvelle règle ; les réglées et les retards restent intacts.
         await removeFutureUnpaidOccurrences(db, existing.id);
@@ -288,9 +339,19 @@ export const paymentDuesRouter = router({
         await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéancier modifié", entityType: "Échéance", entityId: String(existing.id), detail: `Échéancier « ${input.title} » mis à jour.` });
         return { id: existing.id, created: 1 };
       }
+      if (input.beneficiaryGroupId && paidToBeneficiary(input.scheduleType)) {
+        const result = await upsertMemberSchedules(db, ctx.user.companyId!, ctx.user.id, values, await groupMembers(db, ctx.user.companyId, input.beneficiaryGroupId));
+        await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéancier de groupe créé", entityType: "Groupe échéance", entityId: String(input.beneficiaryGroupId), detail: `« ${input.title} » : ${result.created} créé(s), ${result.updated} mis à jour.` });
+        return { id: result.ids[0], created: result.created, updated: result.updated, members: result.ids.length };
+      }
+      // Prime d’alimentation d’un seul membre : pas de doublon avec celle qu’il a déjà (mise à jour à la place).
+      if (input.scheduleType === "food_allowance" && input.beneficiaryType && input.beneficiaryId) {
+        const result = await upsertMemberSchedules(db, ctx.user.companyId!, ctx.user.id, values, [{ beneficiaryType: input.beneficiaryType, beneficiaryId: input.beneficiaryId }]);
+        await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: result.created ? "Échéancier créé" : "Échéancier modifié", entityType: "Échéance", entityId: String(result.ids[0]), detail: `Échéancier « ${input.title} » ${result.created ? "créé" : "mis à jour"}.` });
+        return { id: result.ids[0], created: result.created, updated: result.updated, members: 1 };
+      }
       if (input.beneficiaryGroupId) {
-        const members = await db.select({ beneficiaryType: paymentDueBeneficiaryGroupMembers.beneficiaryType, beneficiaryId: paymentDueBeneficiaryGroupMembers.beneficiaryId }).from(paymentDueBeneficiaryGroupMembers).where(and(eq(paymentDueBeneficiaryGroupMembers.groupId, input.beneficiaryGroupId), companyScope(paymentDueBeneficiaryGroupMembers.companyId, ctx.user.companyId)));
-        if (!members.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Ce groupe ne contient aucun bénéficiaire." });
+        const members = await groupMembers(db, ctx.user.companyId, input.beneficiaryGroupId);
         const scheduleIds = await Promise.all(members.map(async member => { const result = await db.insert(paymentDueSchedules).values({ ...values, beneficiaryType: member.beneficiaryType, beneficiaryId: member.beneficiaryId, createdByUserId: ctx.user.id }); const scheduleId = Number(result[0].insertId); const schedule = (await db.select().from(paymentDueSchedules).where(eq(paymentDueSchedules.id, scheduleId)).limit(1))[0]!; await materializePaymentDueOccurrences(db, schedule); return scheduleId; }));
         await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéancier de groupe créé", entityType: "Groupe échéance", entityId: String(input.beneficiaryGroupId), detail: `${scheduleIds.length} échéancier(s) « ${input.title} » créés pour le groupe.` });
         return { id: scheduleIds[0], created: scheduleIds.length };
