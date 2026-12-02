@@ -62,18 +62,20 @@ async function legacySchedules(db: Db, companyId: number | null) {
  * à partir de la fiche ; versée au mois (ou nulle), il est arrêté et l’indemnité passe dans la paie.
  */
 export async function syncDailyAllowanceSchedule(db: any, companyId: number, actorUserId: number, beneficiary: { type: "user" | "agent"; id: number; name: string }, profile: { dailyAllowanceCents?: number | null; allowanceWeekdays?: number | null; allowancePayout?: "daily" | "monthly" | null }) {
-  // Champs absents (ancien formulaire) : on ne touche à rien. Seule l’indemnité journalière est gérée ici :
-  // une prime d’alimentation hebdomadaire ou mensuelle (réglée dans « À payer ») n’est jamais archivée par la fiche.
+  // Champs absents (ancien formulaire) : on ne touche à rien.
   if (profile.dailyAllowanceCents === undefined) return;
-  const active = await db.select().from(paymentDueSchedules).where(and(companyScope(paymentDueSchedules.companyId, companyId), eq(paymentDueSchedules.scheduleType, "food_allowance"), eq(paymentDueSchedules.recurrence, "daily"), eq(paymentDueSchedules.beneficiaryType, beneficiary.type), eq(paymentDueSchedules.beneficiaryId, beneficiary.id), inArray(paymentDueSchedules.status, ["active", "paused"])));
-  const wantDaily = (profile.dailyAllowanceCents ?? 0) > 0 && (profile.allowancePayout ?? "daily") === "daily";
-  if (!wantDaily) {
-    for (const schedule of active) { await db.update(paymentDueSchedules).set({ status: "archived", endsAt: new Date() }).where(eq(paymentDueSchedules.id, schedule.id)); await removeFutureUnpaidOccurrences(db, schedule.id); }
-    return;
-  }
-  const amountCents = profile.dailyAllowanceCents!; const dueDay = normalizeDailyDueDay(profile.allowanceWeekdays ?? 6);
-  const [current, ...extra] = active;
-  for (const schedule of extra) { await db.update(paymentDueSchedules).set({ status: "archived", endsAt: new Date() }).where(eq(paymentDueSchedules.id, schedule.id)); await removeFutureUnpaidOccurrences(db, schedule.id); }
+  // Toutes les primes d’alimentation actives du membre, quel que soit leur rythme : il ne doit en rester qu’une.
+  const active = await db.select().from(paymentDueSchedules).where(and(companyScope(paymentDueSchedules.companyId, companyId), eq(paymentDueSchedules.scheduleType, "food_allowance"), eq(paymentDueSchedules.beneficiaryType, beneficiary.type), eq(paymentDueSchedules.beneficiaryId, beneficiary.id), inArray(paymentDueSchedules.status, ["active", "paused"])));
+  const archive = async (schedule: { id: number }) => { await db.update(paymentDueSchedules).set({ status: "archived", endsAt: new Date() }).where(eq(paymentDueSchedules.id, schedule.id)); await removeFutureUnpaidOccurrences(db, schedule.id); };
+  const amount = profile.dailyAllowanceCents ?? 0;
+  // Fiche sans indemnité : seule l’indemnité journalière est arrêtée ; une prime hebdomadaire ou mensuelle
+  // (réglée dans « À payer », souvent pour un groupe) reste en place.
+  if (amount <= 0) { for (const schedule of active.filter((row: any) => row.recurrence === "daily")) await archive(schedule); return; }
+  // Indemnité versée avec la paie du mois : aucune prime ne doit aussi rester dans « À payer » (sinon payée deux fois).
+  if ((profile.allowancePayout ?? "daily") !== "daily") { for (const schedule of active) await archive(schedule); return; }
+  const amountCents = amount; const dueDay = normalizeDailyDueDay(profile.allowanceWeekdays ?? 6);
+  const current = active.filter((row: any) => row.recurrence === "daily").sort((a: any, b: any) => b.id - a.id)[0];
+  for (const schedule of active.filter((row: any) => row.id !== current?.id)) await archive(schedule);
   if (current && current.amountCents === amountCents && current.dueDay === dueDay && current.status === "active") return;
   const startsAt = initialRecurringDueAt("daily", dueDay, new Date());
   if (current) {

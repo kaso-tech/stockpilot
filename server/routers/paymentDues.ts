@@ -115,6 +115,19 @@ function scheduleValues(input: z.infer<typeof scheduleInput>, companyId: number,
 }
 
 type ScheduleValues = ReturnType<typeof scheduleValues>;
+
+/** Échéancier à garder pour un membre : celui du même rythme s’il existe, sinon le plus récent. */
+export function pickScheduleToKeep<T extends { id: number; recurrence: string }>(rows: T[], recurrence: string, preferId?: number): T | undefined {
+  const preferred = preferId ? rows.find(row => row.id === preferId) : undefined;
+  if (preferred) return preferred;
+  return rows.filter(row => row.recurrence === recurrence).sort((a, b) => b.id - a.id)[0] ?? [...rows].sort((a, b) => b.id - a.id)[0];
+}
+
+/** Arrête un échéancier en double : archivé, échéances à venir non réglées supprimées ; l’historique reste. */
+export async function archiveSchedule(db: any, scheduleId: number) {
+  await db.update(paymentDueSchedules).set({ status: "archived", endsAt: new Date() }).where(eq(paymentDueSchedules.id, scheduleId));
+  await removeFutureUnpaidOccurrences(db, scheduleId);
+}
 type Member = { beneficiaryType: "user" | "agent"; beneficiaryId: number };
 
 /**
@@ -122,12 +135,16 @@ type Member = { beneficiaryType: "user" | "agent"; beneficiaryId: number };
  * un échéancier actif de cette nature le voit mis à jour, les autres en reçoivent un. Une prime journalière est aussi
  * reportée sur la fiche du membre, pour qu’une modification ultérieure de la fiche ne l’annule pas.
  */
-export async function upsertMemberSchedules(db: any, companyId: number, actorUserId: number, values: ScheduleValues, members: Member[]) {
+export async function upsertMemberSchedules(db: any, companyId: number, actorUserId: number, values: ScheduleValues, members: Member[], preferId?: number) {
   let created = 0; let updated = 0; const ids: number[] = [];
   const unique = members.filter((member, index) => members.findIndex(other => other.beneficiaryType === member.beneficiaryType && other.beneficiaryId === member.beneficiaryId) === index);
   for (const member of unique) {
     const memberValues = { ...values, beneficiaryType: member.beneficiaryType, beneficiaryId: member.beneficiaryId, beneficiaryGroupId: null };
-    const existing = (await db.select().from(paymentDueSchedules).where(and(companyScope(paymentDueSchedules.companyId, companyId), eq(paymentDueSchedules.scheduleType, values.scheduleType), eq(paymentDueSchedules.beneficiaryType, member.beneficiaryType), eq(paymentDueSchedules.beneficiaryId, member.beneficiaryId), eq(paymentDueSchedules.recurrence, values.recurrence), inArray(paymentDueSchedules.status, ["active", "paused"]))).limit(1))[0];
+    // Une seule prime (ou un seul salaire programmé) par membre, quel que soit le rythme : la plus proche est
+    // mise à jour, les autres sont arrêtées (échéances futures non réglées supprimées).
+    const current = await db.select().from(paymentDueSchedules).where(and(companyScope(paymentDueSchedules.companyId, companyId), eq(paymentDueSchedules.scheduleType, values.scheduleType), eq(paymentDueSchedules.beneficiaryType, member.beneficiaryType), eq(paymentDueSchedules.beneficiaryId, member.beneficiaryId), inArray(paymentDueSchedules.status, ["active", "paused"])));
+    const existing = pickScheduleToKeep(current, values.recurrence, preferId);
+    for (const extra of current.filter((row: { id: number }) => row.id !== existing?.id)) await archiveSchedule(db, extra.id);
     if (existing) {
       await db.update(paymentDueSchedules).set({ ...memberValues, status: "active" }).where(eq(paymentDueSchedules.id, existing.id));
       await removeFutureUnpaidOccurrences(db, existing.id);
@@ -140,11 +157,13 @@ export async function upsertMemberSchedules(db: any, companyId: number, actorUse
       if (schedule) await materializePaymentDueOccurrences(db, schedule);
       ids.push(id); created += 1;
     }
-    if (values.scheduleType === "food_allowance" && values.recurrence === "daily") {
+    // La fiche suit la prime : journalière → reportée sur la fiche (versée chaque jour) ; hebdomadaire ou mensuelle →
+    // l’indemnité de la fiche est remise à 0, pour ne jamais la payer aussi par la paie du mois.
+    if (values.scheduleType === "food_allowance") {
       const profile = (await db.select({ id: remunerationProfiles.id }).from(remunerationProfiles).where(and(companyScope(remunerationProfiles.companyId, companyId), eq(remunerationProfiles.beneficiaryType, member.beneficiaryType), eq(remunerationProfiles.beneficiaryId, member.beneficiaryId))).limit(1))[0];
-      const allowance = { dailyAllowanceCents: values.amountCents, allowanceWeekdays: values.dueDay ?? 6, allowancePayout: "daily" as const };
+      const allowance = values.recurrence === "daily" ? { dailyAllowanceCents: values.amountCents, allowanceWeekdays: values.dueDay ?? 6, allowancePayout: "daily" as const } : { dailyAllowanceCents: 0, allowancePayout: "daily" as const };
       if (profile) await db.update(remunerationProfiles).set(allowance).where(eq(remunerationProfiles.id, profile.id));
-      else await db.insert(remunerationProfiles).values({ companyId, beneficiaryType: member.beneficiaryType, beneficiaryId: member.beneficiaryId, remunerationMode: "fixed", fixedMonthlyCents: 0, commissionBasis: "revenue", rateBasisPoints: 0, active: true, ...allowance });
+      else if (values.recurrence === "daily") await db.insert(remunerationProfiles).values({ companyId, beneficiaryType: member.beneficiaryType, beneficiaryId: member.beneficiaryId, remunerationMode: "fixed", fixedMonthlyCents: 0, commissionBasis: "revenue", rateBasisPoints: 0, active: true, ...allowance });
     }
   }
   return { ids, created, updated };
@@ -322,12 +341,18 @@ export const paymentDuesRouter = router({
       if (input.id) {
         const existing = (await db.select().from(paymentDueSchedules).where(and(eq(paymentDueSchedules.id, input.id), companyScope(paymentDueSchedules.companyId, ctx.user.companyId))).limit(1))[0];
         if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "Échéancier introuvable." });
+        // Prime d’alimentation d’un membre modifiée : elle reste la seule du membre et la fiche suit.
+        if (!input.beneficiaryGroupId && input.scheduleType === "food_allowance" && input.beneficiaryType && input.beneficiaryId) {
+          const result = await upsertMemberSchedules(db, ctx.user.companyId!, ctx.user.id, values, [{ beneficiaryType: input.beneficiaryType, beneficiaryId: input.beneficiaryId }], existing.id);
+          await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéancier modifié", entityType: "Échéance", entityId: String(existing.id), detail: `Échéancier « ${input.title} » mis à jour.` });
+          return { id: result.ids[0] ?? existing.id, created: result.created, updated: result.updated, members: 1 };
+        }
         // Échéancier d’un membre étendu à un groupe : il est appliqué à chaque membre du groupe (et reste sur le membre modifié).
         if (input.beneficiaryGroupId && paidToBeneficiary(input.scheduleType)) {
           const members = await groupMembers(db, ctx.user.companyId, input.beneficiaryGroupId);
           const own = existing.beneficiaryType && existing.beneficiaryId ? [{ beneficiaryType: existing.beneficiaryType, beneficiaryId: existing.beneficiaryId }] : [];
           if (existing.recurrence !== values.recurrence || existing.scheduleType !== values.scheduleType) { await db.update(paymentDueSchedules).set({ ...values, beneficiaryType: existing.beneficiaryType, beneficiaryId: existing.beneficiaryId, beneficiaryGroupId: null }).where(eq(paymentDueSchedules.id, existing.id)); await removeFutureUnpaidOccurrences(db, existing.id); await materializePaymentDueOccurrences(db, { ...existing, ...values, beneficiaryType: existing.beneficiaryType, beneficiaryId: existing.beneficiaryId } as typeof paymentDueSchedules.$inferSelect); }
-          const result = await upsertMemberSchedules(db, ctx.user.companyId!, ctx.user.id, values, [...own, ...members]);
+          const result = await upsertMemberSchedules(db, ctx.user.companyId!, ctx.user.id, values, [...own, ...members], existing.id);
           await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Échéancier appliqué au groupe", entityType: "Groupe échéance", entityId: String(input.beneficiaryGroupId), detail: `« ${input.title} » : ${result.updated} mis à jour, ${result.created} créé(s).` });
           return { id: existing.id, created: result.created, updated: result.updated, members: result.ids.length };
         }
