@@ -15,7 +15,7 @@ export function markServerReachable(value: boolean) {
 }
 
 /** Toute réponse HTTP (même un refus) prouve que le serveur est joignable. */
-export async function probeServer(timeoutMs = 6000): Promise<boolean> {
+export async function probeServer(timeoutMs = 10_000): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -30,8 +30,27 @@ export async function probeServer(timeoutMs = 6000): Promise<boolean> {
   }
 }
 
-/** Délai maximal d'une requête : au-delà, le serveur est considéré comme injoignable. */
-export const REQUEST_TIMEOUT_MS = 25_000;
+/** Délai maximal d'une requête (réseau mobile lent, gros tableau de bord) avant de l'abandonner. */
+export const REQUEST_TIMEOUT_MS = 40_000;
+
+let confirming: Promise<boolean> | null = null;
+/**
+ * Une requête a échoué sans réponse : on ne bascule pas hors connexion sur ce seul échec (coupure brève, requête
+ * trop lente). Une sonde rapide décide ; sans réseau du tout, la bascule est immédiate.
+ */
+export function confirmServerUnreachable(): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) { markServerReachable(false); return Promise.resolve(false); }
+  if (!confirming) confirming = probeServer().finally(() => { confirming = null; });
+  return confirming;
+}
+
+/** Erreur sans réponse du serveur (réseau coupé, délai dépassé) : la requête peut être retentée. */
+export function isNetworkFailure(error: unknown) {
+  const candidate = error as { data?: unknown; name?: string; message?: string } | null;
+  if (!candidate) return false;
+  if (candidate.data) return false; // le serveur a répondu (refus, erreur métier) : rien à retenter
+  return candidate.name === "TRPCClientError" || candidate.name === "TypeError" || candidate.name === "AbortError" || /fetch|network|aborted/i.test(candidate.message ?? "");
+}
 
 /** fetch des requêtes de l'application : suit la disponibilité du serveur et coupe les requêtes bloquées. */
 export async function trackedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -44,8 +63,8 @@ export async function trackedFetch(input: RequestInfo | URL, init?: RequestInit)
     markServerReachable(true);
     return response;
   } catch (error) {
-    // Une annulation demandée par l'application n'est pas une panne réseau.
-    if (!(init?.signal?.aborted)) markServerReachable(false);
+    // Une annulation demandée par l'application n'est pas une panne réseau ; sinon une sonde confirme la panne.
+    if (!(init?.signal?.aborted)) void confirmServerUnreachable();
     throw error;
   } finally {
     clearTimeout(timer);

@@ -1,4 +1,5 @@
 import { QueryClient, type DefaultOptions } from "@tanstack/react-query";
+import { isNetworkFailure } from "./serverReachability";
 
 /**
  * Règles globales pour une application offline-first : les données locales restent
@@ -7,7 +8,9 @@ import { QueryClient, type DefaultOptions } from "@tanstack/react-query";
 export const offlineFirstQueryDefaults = {
   staleTime: 60_000,
   gcTime: 1000 * 60 * 60 * 24,
-  retry: false,
+  // Coupure brève ou délai dépassé : deux nouvelles tentatives ; une erreur renvoyée par le serveur n’est pas retentée.
+  retry: (failureCount: number, error: unknown) => failureCount < 2 && isNetworkFailure(error),
+  retryDelay: (attempt: number) => 2000 * (attempt + 1),
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
   refetchInterval: false,

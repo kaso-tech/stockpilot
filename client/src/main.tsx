@@ -7,11 +7,15 @@ import superjson from "superjson";
 import { registerSW } from "virtual:pwa-register";
 import App from "./App";
 import { requestPersistentOfflineStorage } from "./lib/offlineStore";
-import { trackedFetch } from "./lib/serverReachability";
+import { SERVER_REACHABILITY_EVENT, trackedFetch } from "./lib/serverReachability";
 import { announcePwaUpdateAvailable, createOfflineFirstQueryClient, shouldRegisterServiceWorker } from "./lib/offlineRuntime";
 import "./index.css";
 
 const queryClient = createOfflineFirstQueryClient();
+// Retour du serveur : les pages restées en erreur pendant la coupure se rechargent seules (plus besoin de « Réessayer »).
+window.addEventListener(SERVER_REACHABILITY_EVENT, event => {
+  if ((event as CustomEvent<boolean>).detail) void queryClient.refetchQueries({ predicate: query => query.state.status === "error" });
+});
 void requestPersistentOfflineStorage();
 
 // Une mise à jour ne peut jamais interrompre une saisie en cours : elle est

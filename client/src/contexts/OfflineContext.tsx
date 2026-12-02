@@ -282,7 +282,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   // État réel du serveur dès l'ouverture : les données gardées s'affichent sans requête,
   // une panne ne serait sinon découverte qu'à la première action.
   useEffect(() => { if (navigator.onLine) void probeServer(); }, []);
-  // Serveur injoignable : sonde toutes les 15 s ; à son retour, synchronisation immédiate.
+  // Serveur injoignable : sonde toutes les 8 s ; à son retour, synchronisation immédiate.
   useEffect(() => {
     const onChange = (event: Event) => { const value = (event as CustomEvent<boolean>).detail; setServerReachable(value); if (value) void syncNow(); };
     window.addEventListener(SERVER_REACHABILITY_EVENT, onChange);
@@ -290,8 +290,11 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   }, [syncNow]);
   useEffect(() => {
     if (serverReachable || !browserOnline) return;
-    const timer = window.setInterval(() => void probeServer(), 15_000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => void probeServer(), 8_000);
+    // Retour sur l’application (autre onglet, autre appli puis retour) : vérification immédiate.
+    const onVisible = () => { if (document.visibilityState === "visible") void probeServer(); };
+    document.addEventListener("visibilitychange", onVisible); window.addEventListener("focus", onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); };
   }, [serverReachable, browserOnline]);
   // Opérations en attente : nouvelle tentative chaque minute (au cas où un retour du réseau serait passé inaperçu).
   useEffect(() => {

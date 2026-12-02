@@ -8,7 +8,6 @@ describe("politique runtime offline-first", () => {
 
     expect(defaults).toMatchObject({
       staleTime: 60_000,
-      retry: false,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
       refetchInterval: false,
@@ -16,6 +15,16 @@ describe("politique runtime offline-first", () => {
       networkMode: "offlineFirst",
     });
     expect(offlineFirstQueryDefaults.gcTime).toBeGreaterThanOrEqual(1000 * 60 * 60);
+  });
+
+  it("retente deux fois une coupure réseau, jamais une erreur renvoyée par le serveur", () => {
+    const retry = offlineFirstQueryDefaults.retry;
+    const network = Object.assign(new Error("Failed to fetch"), { name: "TRPCClientError" });
+    const refused = Object.assign(new Error("Accès refusé"), { name: "TRPCClientError", data: { httpStatus: 403 } });
+    expect(retry(0, network)).toBe(true);
+    expect(retry(1, network)).toBe(true);
+    expect(retry(2, network)).toBe(false);
+    expect(retry(0, refused)).toBe(false);
   });
 
   it("n’enregistre pas le service worker dans la prévisualisation de développement par défaut", () => {
