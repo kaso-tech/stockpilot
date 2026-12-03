@@ -20,6 +20,7 @@ export const offlineFirstQueryDefaults = {
 
 export const PWA_UPDATE_EVENT = "stockpilot-pwa-update";
 export type PwaUpdateActivation = () => void | Promise<void>;
+let pendingPwaUpdateActivation: PwaUpdateActivation | null = null;
 
 export function createOfflineFirstQueryClient() {
   return new QueryClient({ defaultOptions: { queries: offlineFirstQueryDefaults } });
@@ -37,6 +38,14 @@ export function shouldClearOfflineQueryMemory(previousScopeKey: string | null, n
 
 /** Une mise à jour doit toujours être validée par l'utilisateur actif. */
 export function announcePwaUpdateAvailable(activate: PwaUpdateActivation) {
+  pendingPwaUpdateActivation = activate;
   if (typeof window === "undefined" || typeof CustomEvent === "undefined") return;
   window.dispatchEvent(new CustomEvent<PwaUpdateActivation>(PWA_UPDATE_EVENT, { detail: activate }));
+}
+
+/** Récupère une mise à jour détectée avant le montage de la notification React. */
+export function takePendingPwaUpdate(): PwaUpdateActivation | null {
+  const activation = pendingPwaUpdateActivation;
+  pendingPwaUpdateActivation = null;
+  return activation;
 }

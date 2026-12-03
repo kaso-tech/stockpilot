@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createOfflineFirstQueryClient, offlineFirstQueryDefaults, shouldClearOfflineQueryMemory, shouldRegisterServiceWorker } from "./offlineRuntime";
+import { announcePwaUpdateAvailable, createOfflineFirstQueryClient, offlineFirstQueryDefaults, shouldClearOfflineQueryMemory, shouldRegisterServiceWorker, takePendingPwaUpdate } from "./offlineRuntime";
 
 describe("politique runtime offline-first", () => {
   it("désactive les revalidations automatiques susceptibles de perturber une session hors connexion", () => {
@@ -33,11 +33,18 @@ describe("politique runtime offline-first", () => {
     expect(shouldRegisterServiceWorker(true, false)).toBe(true);
   });
 
-  it("ne purge le cache local que lorsqu’entreprise, utilisateur ou entrepôt change réellement", () => {
-    const activeScope = "company:1:user:4:warehouse:9";
-    expect(shouldClearOfflineQueryMemory(null, activeScope)).toBe(false);
-    expect(shouldClearOfflineQueryMemory(activeScope, activeScope)).toBe(false);
-    expect(shouldClearOfflineQueryMemory(activeScope, "company:1:user:4:warehouse:10")).toBe(true);
-    expect(shouldClearOfflineQueryMemory(activeScope, null)).toBe(true);
-  });
+	it("ne purge le cache local que lorsqu’entreprise, utilisateur ou entrepôt change réellement", () => {
+		const activeScope = "company:1:user:4:warehouse:9";
+		expect(shouldClearOfflineQueryMemory(null, activeScope)).toBe(false);
+		expect(shouldClearOfflineQueryMemory(activeScope, activeScope)).toBe(false);
+		expect(shouldClearOfflineQueryMemory(activeScope, "company:1:user:4:warehouse:10")).toBe(true);
+		expect(shouldClearOfflineQueryMemory(activeScope, null)).toBe(true);
+	});
+
+	it("conserve une mise à jour détectée avant le montage de la notification", () => {
+		const activate = () => undefined;
+		announcePwaUpdateAvailable(activate);
+		expect(takePendingPwaUpdate()).toBe(activate);
+		expect(takePendingPwaUpdate()).toBeNull();
+	});
 });

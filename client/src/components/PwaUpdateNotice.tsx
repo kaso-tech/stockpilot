@@ -1,13 +1,13 @@
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useOffline } from "@/contexts/OfflineContext";
-import { PWA_UPDATE_EVENT, type PwaUpdateActivation } from "@/lib/offlineRuntime";
+import { PWA_UPDATE_EVENT, takePendingPwaUpdate, type PwaUpdateActivation } from "@/lib/offlineRuntime";
 import { ArrowUpRight, CheckCircle2, Loader2, RefreshCw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 /** L’activation est possible uniquement après une confirmation explicite. */
 export function PwaUpdateNotice() {
-  const [activateUpdate, setActivateUpdate] = useState<PwaUpdateActivation | null>(null);
+  const [activateUpdate, setActivateUpdate] = useState<PwaUpdateActivation | null>(() => takePendingPwaUpdate());
   const [confirmationOpen, setConfirmationOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
