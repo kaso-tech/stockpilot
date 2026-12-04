@@ -5,13 +5,20 @@
 
 export const SERVER_REACHABILITY_EVENT = "stockpilot-server-reachability";
 let reachable = true;
+let consecutiveProbeFailures = 0;
+const PROBE_FAILURE_THRESHOLD = 2;
 
 export function isServerReachable() { return reachable; }
 
 export function markServerReachable(value: boolean) {
+  if (value) consecutiveProbeFailures = 0;
   if (value === reachable) return;
   reachable = value;
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<boolean>(SERVER_REACHABILITY_EVENT, { detail: value }));
+}
+
+export function shouldMarkServerUnreachable(consecutiveFailures: number, browserOnline: boolean) {
+  return !browserOnline || consecutiveFailures >= PROBE_FAILURE_THRESHOLD;
 }
 
 /** Toute réponse HTTP (même un refus) prouve que le serveur est joignable. */
@@ -19,11 +26,15 @@ export async function probeServer(timeoutMs = 10_000): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    await fetch(`/api/trpc/auth.me?probe=${Date.now()}`, { cache: "no-store", credentials: "include", signal: controller.signal });
+    const input = encodeURIComponent(JSON.stringify({ json: { timestamp: Date.now() } }));
+    // Un statut HTTP, même 401/400/500, prouve que le serveur et le réseau répondent.
+    await fetch(`/api/trpc/system.health?input=${input}`, { cache: "no-store", credentials: "include", signal: controller.signal });
     markServerReachable(true);
     return true;
   } catch {
-    markServerReachable(false);
+    consecutiveProbeFailures += 1;
+    const browserOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+    if (shouldMarkServerUnreachable(consecutiveProbeFailures, browserOnline)) markServerReachable(false);
     return false;
   } finally {
     clearTimeout(timer);

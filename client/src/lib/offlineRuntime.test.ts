@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { announcePwaUpdateAvailable, createOfflineFirstQueryClient, offlineFirstQueryDefaults, shouldClearOfflineQueryMemory, shouldRegisterServiceWorker, takePendingPwaUpdate } from "./offlineRuntime";
+import { shouldMarkServerUnreachable } from "./serverReachability";
 
 describe("politique runtime offline-first", () => {
   it("désactive les revalidations automatiques susceptibles de perturber une session hors connexion", () => {
@@ -46,5 +47,11 @@ describe("politique runtime offline-first", () => {
 		announcePwaUpdateAvailable(activate);
 		expect(takePendingPwaUpdate()).toBe(activate);
 		expect(takePendingPwaUpdate()).toBeNull();
+	});
+
+	it("n’affiche pas hors connexion après un seul échec réseau intermittent", () => {
+		expect(shouldMarkServerUnreachable(1, true)).toBe(false);
+		expect(shouldMarkServerUnreachable(2, true)).toBe(true);
+		expect(shouldMarkServerUnreachable(1, false)).toBe(true);
 	});
 });

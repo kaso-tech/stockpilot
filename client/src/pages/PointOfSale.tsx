@@ -60,7 +60,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { isNetworkFailure } from "@/lib/offlineSession";
-import { markServerReachable } from "@/lib/serverReachability";
+import { confirmServerUnreachable } from "@/lib/serverReachability";
 
 type CartItem = { productId: number; quantity: number; discount: DiscountForm };
 type PurchaseItem = {
@@ -365,7 +365,7 @@ export default function PointOfSale() {
     onError: error => {
       const fallback = offlineDraftRef.current;
       if (isNetworkFailure(error) && fallback && !recalled) {
-        markServerReachable(false);
+        void confirmServerUnreachable();
         toast.warning("Serveur injoignable : la vente est enregistrée hors connexion et sera envoyée au retour du réseau.");
         setCheckoutSale({ id: null, totalCents: fallback.totalCents, invoiceNumber: "Vente hors connexion", channel: "pos", offlineDraft: fallback.draft });
         return;
