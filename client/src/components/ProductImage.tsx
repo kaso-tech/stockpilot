@@ -104,7 +104,7 @@ export function ProductImageViewer({ product, open, onOpenChange }: { product: I
     <DialogContent className="w-[calc(100vw-1rem)] max-w-3xl gap-3 border-border bg-popover p-3 text-foreground sm:p-4" onClick={event => event.stopPropagation()}>
       <DialogTitle className="pr-8 text-base">{product.name}</DialogTitle>
       <DialogDescription className="sr-only">Photo du produit en grand format.</DialogDescription>
-      {src && !viewerImage.failed && <img src={viewerImage.displaySrc ?? undefined} onError={viewerImage.onError} alt={product.name} className="max-h-[70vh] w-full rounded-lg bg-white object-contain" />}
+      {src && !viewerImage.failed && <img src={viewerImage.displaySrc ?? undefined} onError={viewerImage.onError} alt={product.name} className="max-h-[70dvh] w-full rounded-lg bg-white object-contain" />}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Fermer</Button>
         <Button type="button" onClick={() => void save()} disabled={saving || !src} className="bg-primary text-primary-foreground hover:bg-primary/90">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}Enregistrer la photo</Button>

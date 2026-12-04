@@ -89,11 +89,29 @@ function DialogOverlay({
 
 DialogOverlay.displayName = "DialogOverlay";
 
+/**
+ * Sur téléphone, ne pas placer le curseur dans un champ à l’ouverture : le clavier s’ouvrirait tout seul et
+ * cacherait le bas de la fenêtre (bouton « Terminer », « Enregistrer »…). Le focus reste sur la fenêtre elle-même
+ * (lecteurs d’écran) ; le clavier ne s’ouvre que quand on touche un champ.
+ */
+export function preventTouchKeyboard(event: Event) {
+  if (typeof window === "undefined" || !window.matchMedia?.("(pointer: coarse)").matches) return;
+  event.preventDefault();
+  const content = event.currentTarget as HTMLElement | null;
+  content?.focus?.({ preventScroll: true });
+  // Un champ marqué « autoFocus » se place avant nous : on le libère aussi (sinon le clavier s’ouvre quand même).
+  requestAnimationFrame(() => {
+    const active = document.activeElement as HTMLElement | null;
+    if (content && active && content.contains(active) && active.matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable=true]")) { active.blur(); content.focus({ preventScroll: true }); }
+  });
+}
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
   onEscapeKeyDown,
+  onOpenAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
@@ -124,10 +142,11 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "bg-card text-card-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border p-6 shadow-xl duration-200 sm:max-w-lg",
+          "bg-card text-card-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-1.5rem)] overflow-y-auto overflow-x-hidden overscroll-contain w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border p-6 shadow-xl duration-200 sm:max-w-lg",
           className
         )}
         onEscapeKeyDown={handleEscapeKeyDown}
+        onOpenAutoFocus={event => { onOpenAutoFocus?.(event); if (!event.defaultPrevented) preventTouchKeyboard(event); }}
         {...props}
       >
         {children}

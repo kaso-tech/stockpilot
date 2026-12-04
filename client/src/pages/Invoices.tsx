@@ -373,7 +373,7 @@ export default function Invoices() {
       </Card>
 
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
-        <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Aperçu de facture</DialogTitle>
           </DialogHeader>

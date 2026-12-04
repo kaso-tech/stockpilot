@@ -725,7 +725,7 @@ export default function PointOfSale() {
         }}
       />
       <Dialog open={purchaseListOpen} onOpenChange={setPurchaseListOpen}>
-        <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[88dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Liste d’achats fournisseur</DialogTitle>
           </DialogHeader>
