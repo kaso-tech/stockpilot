@@ -639,6 +639,11 @@ export const saleSettings = mysqlTable("saleSettings", {
   companyPhone: varchar("companyPhone", { length: 50 }),
   companyEmail: varchar("companyEmail", { length: 320 }),
   companyFooter: text("companyFooter"),
+  /** Mentions légales (OHADA / DGI) imprimées sur factures, devis, tickets et bons de commande. */
+  companyRccm: varchar("companyRccm", { length: 80 }),
+  companyIfu: varchar("companyIfu", { length: 40 }),
+  companyTaxRegime: varchar("companyTaxRegime", { length: 80 }),
+  companyTaxOffice: varchar("companyTaxOffice", { length: 120 }),
   ticketHeader: varchar("ticketHeader", { length: 160 }).notNull().default("Merci de votre achat"),
   ticketFooter: varchar("ticketFooter", { length: 240 }).notNull().default("À bientôt"),
   ticketWidthMm: mysqlEnum("ticketWidthMm", ["58", "80"]).notNull().default("80"),

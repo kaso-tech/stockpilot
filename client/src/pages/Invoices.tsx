@@ -1,4 +1,5 @@
 import { EmptyState, ListSkeleton, Panel, table } from "@/components/page";
+import { companyContactLine, companyLegalLine, missingLegalMentions } from "@shared/companyLegal";
 import { matchesSearch } from "@/lib/search";
 import { can } from "@shared/permissions";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -198,6 +199,7 @@ export default function Invoices() {
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6">
+      {identity && user?.role === "admin" && missingLegalMentions(identity as any).length > 0 && <div className="flex flex-col gap-2 rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"><p className="text-foreground"><span className="font-semibold">Mentions obligatoires manquantes :</span> {missingLegalMentions(identity as any).join(" et ")}. Vos factures doivent indiquer le n° RCCM et l’IFU de l’entreprise.</p><Button size="sm" variant="outline" onClick={() => setLocation("/parametres/identite")} className="shrink-0">Compléter l’identité</Button></div>}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-foreground">
@@ -553,8 +555,10 @@ export function InvoiceDocument({
     <article className={`invoice-template ${template}`}>
       <header className="row">
         <div>
-          <p className="muted">{identity?.companyName || "StockPilot"}</p>
-          <h2>
+          <p className="font-semibold">{identity?.companyName || "StockPilot"}</p>
+          {companyContactLine(identity) && <p className="muted text-xs">{companyContactLine(identity)}</p>}
+          {companyLegalLine(identity) && <p className="muted text-xs">{companyLegalLine(identity)}</p>}
+          <h2 className="mt-2">
             {documentLabel ||
               (detail.sale.channel === "quote" ? "Devis" : "Facture")}{" "}
             {detail.sale.invoiceNumber}
@@ -572,6 +576,9 @@ export function InvoiceDocument({
           <p>
             <b>{customer?.name || "Client comptoir"}</b>
           </p>
+          {customer?.address && <p className="muted text-xs">{customer.address}</p>}
+          {customer?.phone && <p className="muted text-xs">{customer.phone}</p>}
+          {customer?.taxNumber && <p className="muted text-xs">IFU : {customer.taxNumber}</p>}
           {showDelivery && detail.sale.deliveryAddress && (
             <p className="muted">Livraison : {detail.sale.deliveryAddress}</p>
           )}
@@ -637,6 +644,7 @@ export function InvoiceDocument({
           <img src={identity.companySignatureUrl} alt="Signature ou cachet" />
         )}
       </section>}
+      {(identity?.companyFooter || companyLegalLine(identity)) && <footer className="line muted text-center text-[11px] leading-relaxed">{identity?.companyFooter && <p>{identity.companyFooter}</p>}{companyLegalLine(identity) && <p>{identity?.companyName ? `${identity.companyName} · ` : ""}{companyLegalLine(identity)}</p>}</footer>}
     </article>
   );
 }
@@ -654,7 +662,11 @@ export function createInvoicePdf(
   doc.setFontSize(20);
   doc.setTextColor(...accentColor);
   doc.text(identity?.companyName || "StockPilot", 44, y);
-  y += 26;
+  y += 16;
+  doc.setFontSize(8);
+  doc.setTextColor(90, 101, 115);
+  for (const line of [companyContactLine(identity), companyLegalLine(identity)].filter(Boolean)) { doc.text(line, 44, y, { maxWidth: 508 }); y += 11; }
+  y += 10;
   doc.setFontSize(13);
   doc.setTextColor(15, 23, 42);
   doc.text(
@@ -674,6 +686,8 @@ export function createInvoicePdf(
   doc.setFontSize(10);
   doc.text(`Client : ${detail.customer?.name || "Client comptoir"}`, 44, y);
   y += 16;
+  const customerDetails = [detail.customer?.address, detail.customer?.phone, detail.customer?.taxNumber ? `IFU : ${detail.customer.taxNumber}` : ""].filter(Boolean).join(" · ");
+  if (customerDetails) { doc.setFontSize(9); doc.setTextColor(90, 101, 115); doc.text(customerDetails, 44, y, { maxWidth: 508 }); y += 16; doc.setTextColor(30, 41, 59); doc.setFontSize(10); }
   if (showDelivery && detail.sale.deliveryAddress) {
     doc.setFontSize(9);
     doc.setTextColor(90, 101, 115);
@@ -744,6 +758,13 @@ export function createInvoicePdf(
   doc.text(`Total TTC : ${formatCurrency(detail.sale.totalCents)}`, 552, y, {
     align: "right",
   });
+  // Pied de page : mention libre et mentions légales, en bas de chaque page.
+  const footerLines = [identity?.companyFooter, companyLegalLine(identity) ? `${identity?.companyName ? `${identity.companyName} · ` : ""}${companyLegalLine(identity)}` : ""].filter(Boolean) as string[];
+  if (footerLines.length) {
+    doc.setFontSize(7.5); doc.setTextColor(110, 120, 135);
+    const pages = doc.getNumberOfPages();
+    for (let page = 1; page <= pages; page += 1) { doc.setPage(page); footerLines.forEach((line, index) => doc.text(line, 297.5, 812 - (footerLines.length - 1 - index) * 10, { align: "center", maxWidth: 508 })); }
+  }
   return new File([doc.output("blob")], `${detail.sale.invoiceNumber}.pdf`, {
     type: "application/pdf",
   });
