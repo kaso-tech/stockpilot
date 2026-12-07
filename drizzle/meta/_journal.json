@@ -694,6 +694,13 @@
       "when": 1796207496008,
       "tag": "0098_single_food_allowance",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "5",
+      "when": 1796592244174,
+      "tag": "0099_company_legal_mentions",
+      "breakpoints": true
     }
   ]
 }

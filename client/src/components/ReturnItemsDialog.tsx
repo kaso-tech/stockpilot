@@ -42,7 +42,7 @@ export function ReturnItemsDialog({ open, onOpenChange, saleId, items, defaultMe
     mutation.mutate({ saleId, requestKey, method, reason: reason.trim() || null, lines: lines.map(line => ({ saleItemId: line.item.id, quantity: line.quantity, restock: line.restock })) });
   };
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+    <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto">
       <DialogHeader><DialogTitle>Retourner des articles</DialogTitle><DialogDescription>Choisissez les quantités, le remboursement et la réintégration de stock. Cette opération requiert une connexion.</DialogDescription></DialogHeader>
       <div className="space-y-3">
         {items.map(item => {

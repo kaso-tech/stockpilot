@@ -1,4 +1,6 @@
 import "dotenv/config";
+import compression from "compression";
+import { shouldSkipCompression } from "./staticCache";
 import express from "express";
 import { createServer } from "http";
 import net from "net";
@@ -36,10 +38,13 @@ async function startServer() {
   const app = express();
   const server = createServer(app);
   app.disable("x-powered-by");
+  // Réponses compressées (gzip/brotli) : page, scripts et données ~3 à 4 fois plus légers sur réseau mobile.
+  app.use(compression({ filter: (req, res) => !shouldSkipCompression(res.getHeader("Content-Type")) && compression.filter(req, res) }));
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "same-origin");
-    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    // Caméra autorisée pour le site lui-même (scan des codes-barres), jamais pour un contenu intégré.
+    res.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
     if (process.env.NODE_ENV === "production") {
       res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     }
