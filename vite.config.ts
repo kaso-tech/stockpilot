@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { jsxLocPlugin } from "@builder.io/vite-plugin-jsx-loc";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -151,12 +152,37 @@ function vitePluginManusDebugCollector(): Plugin {
   };
 }
 
+/**
+ * Le module Manus est copié en ligne dans chaque page (~360 Ko, jamais mis en cache). En production, il est
+ * déplacé dans un fichier versionné : la page passe à quelques Ko et le module n’est téléchargé qu’une fois
+ * par version (même ordre d’exécution : script classique, bloquant, au même endroit).
+ */
+function externalizeManusRuntime(): Plugin {
+  return {
+    name: "externalize-manus-runtime",
+    enforce: "post",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler(html, ctx) {
+        const match = html.match(/<script id="manus-runtime">([\s\S]*?)<\/script>/);
+        if (!match || !ctx.bundle) return html;
+        const code = match[1];
+        const fileName = `assets/manus-runtime-${createHash("sha256").update(code).digest("hex").slice(0, 10)}.js`;
+        ctx.bundle[fileName] = { type: "asset", fileName, name: undefined, names: [], originalFileName: null, originalFileNames: [], source: code, needsCodeReference: false } as any;
+        return html.replace(match[0], () => `<script id="manus-runtime" src="/${fileName}"></script>`);
+      },
+    },
+  };
+}
+
 const plugins = [
   react(),
   tailwindcss(),
   jsxLocPlugin(),
   vitePluginManusRuntime(),
   vitePluginManusDebugCollector(),
+  externalizeManusRuntime(),
   VitePWA({
     registerType: "prompt",
     injectRegister: false,
