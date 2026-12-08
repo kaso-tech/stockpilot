@@ -1,4 +1,5 @@
 import { ProductImage } from "@/components/ProductImage";
+import { WholesalePriceLine, useWholesaleVisibility } from "@/components/WholesalePrice";
 import { printTicketStub } from "@/lib/posTicketStub";
 import { matchesSearch } from "@/lib/search";
 import { BarcodeCameraDialog } from "@/components/BarcodeCameraDialog";
@@ -92,6 +93,7 @@ export default function PointOfSale() {
   const { isOnline, pendingProductQuantitiesByWarehouse, lastLocalSnapshotAt } = useOffline();
   const { data: warehouses = [] } = trpc.warehouses.list.useQuery();
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<number | null>(null);
+  const showWholesale = useWholesaleVisibility(warehouses.find(warehouse => warehouse.id === selectedWarehouseId) ?? null);
   useEffect(() => { if (selectedWarehouseId === null && warehouses.length) setSelectedWarehouseId(warehouses.find(warehouse => warehouse.isDefault)?.id ?? warehouses.find(warehouse => warehouse.active)?.id ?? null); }, [selectedWarehouseId, warehouses]);
   useEffect(() => { if (isAdmin && activeWarehouseId && activeWarehouseId !== selectedWarehouseId) { setCart([]); setSelectedWarehouseId(activeWarehouseId); } }, [activeWarehouseId, isAdmin, selectedWarehouseId]);
   const { data: products = [] } = trpc.products.list.useQuery(selectedWarehouseId ? { warehouseId: selectedWarehouseId } : undefined);
@@ -672,7 +674,7 @@ export default function PointOfSale() {
                       {!isOnline && <p className="mt-1 text-xs font-medium text-warning">Stock estimé : {estimatedQuantity} {product.unit}{pendingQuantity ? ` · ${pendingQuantity} en attente` : ""}</p>}
                       {product.priceTiers?.length ? <p className="mt-1 text-xs font-medium text-primary">Paliers dès {product.priceTiers[0].minQuantity} {product.unit}</p> : null}
                       {productIsLowStock && <p className="mt-1 inline-flex w-fit items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Seuil {product.minimumQuantity}</p>}
-                      <div className="mt-auto flex items-center justify-between pt-2"><span className="font-semibold text-primary">{formatCurrency(product.retailPriceCents)}</span><span className="grid h-7 w-7 place-items-center rounded-full bg-primary-soft text-primary"><Plus className="h-4 w-4" /></span></div>
+                      {showWholesale && <WholesalePriceLine product={product} className="mt-1" />}<div className="mt-auto flex items-center justify-between pt-2"><span className="font-semibold text-primary">{formatCurrency(product.retailPriceCents)}</span><span className="grid h-7 w-7 place-items-center rounded-full bg-primary-soft text-primary"><Plus className="h-4 w-4" /></span></div>
                     </div>
                   </button>
                 );

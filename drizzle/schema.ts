@@ -661,6 +661,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   paymentMobileMoneyEnabled: boolean("paymentMobileMoneyEnabled").notNull().default(true),
   paymentBankTransferEnabled: boolean("paymentBankTransferEnabled").notNull().default(true),
   paymentCreditEnabled: boolean("paymentCreditEnabled").notNull().default(true),
+  /** Prix de gros visible aux vendeurs et caissiers (toujours visible pour l’administration, les gérants et les agents commerciaux). */
+  showWholesaleToSellers: boolean("showWholesaleToSellers").notNull().default(true),
   sellerCanOverridePrice: boolean("sellerCanOverridePrice").notNull().default(false),
   sellerCanSellBelowPrice: boolean("sellerCanSellBelowPrice").notNull().default(false),
   sellerMaxDiscountPercent: int("sellerMaxDiscountPercent").notNull().default(0),

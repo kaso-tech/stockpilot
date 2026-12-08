@@ -1,0 +1,1 @@
+ALTER TABLE `saleSettings` ADD `showWholesaleToSellers` boolean DEFAULT true NOT NULL;

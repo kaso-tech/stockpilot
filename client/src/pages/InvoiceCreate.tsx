@@ -1,4 +1,5 @@
 import { DraftNumberInput } from "@/components/DraftNumberInput";
+import { WholesalePriceLine, useWholesaleVisibility } from "@/components/WholesalePrice";
 import { ProductImage } from "@/components/ProductImage";
 import { BarcodeCameraDialog } from "@/components/BarcodeCameraDialog";
 import { matchesSearch } from "@/lib/search";
@@ -157,6 +158,7 @@ export default function InvoiceCreate({
   // Le tarif grossiste ne s’applique que si l’entrepôt de la vente pratique la vente en gros.
   const isWholesaleCustomer = customer?.type === "wholesale" && selectedWarehouse?.wholesaleEnabled !== false;
   // Prix grossiste non défini (0) : le prix détail s’applique.
+  const showWholesale = useWholesaleVisibility(selectedWarehouse ?? null);
   const basePrice = (product: { retailPriceCents: number; wholesalePriceCents: number }) =>
     isWholesaleCustomer && product.wholesalePriceCents > 0 ? product.wholesalePriceCents : product.retailPriceCents;
   // Agent commercial : masqué sans agent ou en mode « aucun », prérempli en mode « par défaut », obligatoire en mode « à chaque vente ».
@@ -896,6 +898,8 @@ export default function InvoiceCreate({
                     <span className="block truncate font-medium">{product.name}</span>
                     <span className="mt-0.5 block text-xs text-muted-foreground">{product.reference} · Stock {product.quantity}</span>
                     <span className="mt-1 block font-semibold text-primary">{formatCurrency(basePrice(product))}</span>
+                    {showWholesale && !isWholesaleCustomer && <WholesalePriceLine product={product} className="mt-0.5" />}
+                    {isWholesaleCustomer && product.wholesalePriceCents > 0 && <span className="mt-0.5 block text-xs text-muted-foreground">Prix de gros · détail {formatCurrency(product.retailPriceCents)}</span>}
                   </span>
                   {inCart && <span className="absolute right-2 top-2 grid h-6 min-w-6 place-items-center rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground">{inCart.quantity}</span>}
                 </button>
