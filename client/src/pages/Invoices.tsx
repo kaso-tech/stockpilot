@@ -1,4 +1,5 @@
 import { EmptyState, ListSkeleton, Panel, table } from "@/components/page";
+import { withPdfSafeText } from "@/lib/pdfText";
 import { companyContactLine, companyLegalLine, missingLegalMentions } from "@shared/companyLegal";
 import { matchesSearch } from "@/lib/search";
 import { can } from "@shared/permissions";
@@ -654,7 +655,7 @@ export function createInvoicePdf(
   identity: any,
   documentLabel?: string
 ) {
-  const doc = new jsPDF({ unit: "pt", format: "a4" });
+  const doc = withPdfSafeText(new jsPDF({ unit: "pt", format: "a4" }));
   const template = identity?.invoiceTemplate || "classic";
   const showDelivery = identity?.invoiceShowDelivery !== false;
   const accentColor: [number, number, number] = template === "modern" ? [37, 99, 235] : template === "minimal" ? [30, 41, 59] : [0, 123, 139];
