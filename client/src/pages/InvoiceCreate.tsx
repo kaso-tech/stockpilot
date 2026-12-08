@@ -1,4 +1,5 @@
 import { DraftNumberInput } from "@/components/DraftNumberInput";
+import { SearchableSelect } from "@/components/SearchableSelect";
 import { WholesalePriceLine, useWholesaleVisibility } from "@/components/WholesalePrice";
 import { ProductImage } from "@/components/ProductImage";
 import { BarcodeCameraDialog } from "@/components/BarcodeCameraDialog";
@@ -543,19 +544,14 @@ export default function InvoiceCreate({
             <Label>
               Client <span className="text-destructive">*</span>
             </Label>
-            <Select value={customerId} onValueChange={setCustomerId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Sélectionner un client" />
-              </SelectTrigger>
-              <SelectContent>
-                {customers.map(item => (
-                  <SelectItem key={item.id} value={String(item.id)}>
-                    {item.name} ·{" "}
-                    {item.type === "wholesale" ? "Grossiste" : "Ordinaire"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              ariaLabel="Client"
+              value={customerId}
+              onValueChange={setCustomerId}
+              placeholder="Sélectionner un client"
+              searchPlaceholder="Nom, téléphone ou IFU du client"
+              options={customers.map(item => ({ value: String(item.id), label: item.name, hint: [item.type === "wholesale" ? "Grossiste" : "Ordinaire", item.phone].filter(Boolean).join(" · "), keywords: [item.phone, item.taxNumber, item.email] }))}
+            />
             {customer && (
               <div className="flex flex-wrap items-center gap-2">
                 <Badge className="border-0 bg-primary/10 text-primary">
@@ -608,22 +604,14 @@ export default function InvoiceCreate({
                 <Label>
                   Agent commercial {agentRule.required && <span className="text-destructive">*</span>}
                 </Label>
-                <Select
+                <SearchableSelect
+                  ariaLabel="Agent commercial"
                   value={salesAgentId}
                   onValueChange={setSalesAgentId}
-                >
-                  <SelectTrigger aria-label="Agent commercial">
-                    <SelectValue placeholder="Sélectionner un agent ou Aucun" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Aucun</SelectItem>
-                    {salesAgents.map(agent => (
-                      <SelectItem key={agent.id} value={String(agent.id)}>
-                        {agent.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  placeholder="Sélectionner un agent ou Aucun"
+                  searchPlaceholder="Nom de l’agent"
+                  options={[{ value: "none", label: "Aucun" }, ...salesAgents.map(agent => ({ value: String(agent.id), label: agent.name }))]}
+                />
               </div>
             </div>
           )}
