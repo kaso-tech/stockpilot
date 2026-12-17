@@ -164,6 +164,19 @@ const productInput = z.object({
   wholesalePriceTiers: z.array(z.object({ minQuantity: z.number().int().min(2), unitPriceCents: z.number().int().min(0) })).max(12).default([]),
 }).superRefine((input, ctx) => { for (const [label, tiers] of [["détail", input.retailPriceTiers.length ? input.retailPriceTiers : input.priceTiers], ["grossiste", input.wholesalePriceTiers]] as const) { const seen = new Set<number>(); for (const tier of tiers) { if (seen.has(tier.minQuantity)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Chaque seuil ${label} doit être unique.` }); seen.add(tier.minQuantity); } } });
 
+function isDuplicateKeyError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { code?: unknown; errno?: unknown; cause?: { code?: unknown; errno?: unknown } };
+  return candidate.code === "ER_DUP_ENTRY" || candidate.errno === 1062 || candidate.cause?.code === "ER_DUP_ENTRY" || candidate.cause?.errno === 1062;
+}
+
+async function assertProductReferenceAvailable(db: any, companyId: number, reference: string, exceptProductId?: number) {
+  const conditions = [eq(products.companyId, companyId), eq(products.reference, reference)];
+  if (exceptProductId !== undefined) conditions.push(ne(products.id, exceptProductId));
+  const existing = (await db.select({ id: products.id }).from(products).where(and(...conditions)).limit(1))[0];
+  if (existing) throw new TRPCError({ code: "CONFLICT", message: "Cette référence produit existe déjà dans cette entreprise." });
+}
+
 const supplierInput = z.object({
   name: z.string().trim().min(2).max(160),
   otherReference: z.string().trim().max(80).regex(/^[A-Za-z0-9]*$/, "La référence doit être alphanumérique.").nullable(),
@@ -755,12 +768,14 @@ export const appRouter = router({
       try {
         const { priceTiers, retailPriceTiers, wholesalePriceTiers, warehouseId, categoryId, unitId, ...productData } = input;
         const retailTiers = retailPriceTiers.length ? retailPriceTiers : priceTiers;
-        const productId = await db.transaction(async tx => { await assertSubscriptionQuota(tx, ctx.user.companyId, "products"); const refs = await resolveCatalogRefs(tx, ctx.user.companyId, productData, { categoryId, unitId }); const result = await tx.insert(products).values({ ...productData, category: refs.category, unit: refs.unit, categoryId: refs.categoryId, unitId: refs.unitId, companyId: ctx.user.companyId }); const id = Number(result[0].insertId); const targetWarehouse = warehouseId ? await getScopedWarehouse(tx, ctx.user.companyId, warehouseId, { requireActive: true }) : await getDefaultWarehouse(tx, ctx.user.companyId); await tx.insert(warehouseStocks).values({ companyId: ctx.user.companyId, warehouseId: targetWarehouse.id, productId: id, quantity: productData.quantity }); const tiers = [...retailTiers.map(tier => ({ ...tier, productId: id, customerType: "retail" as const })), ...wholesalePriceTiers.map(tier => ({ ...tier, productId: id, customerType: "wholesale" as const }))]; if (tiers.length) await tx.insert(productPriceTiers).values(tiers); return id; });
+        const productId = await db.transaction(async tx => { await assertProductReferenceAvailable(tx, ctx.user.companyId, productData.reference); await assertSubscriptionQuota(tx, ctx.user.companyId, "products"); const refs = await resolveCatalogRefs(tx, ctx.user.companyId, productData, { categoryId, unitId }); const result = await tx.insert(products).values({ ...productData, category: refs.category, unit: refs.unit, categoryId: refs.categoryId, unitId: refs.unitId, companyId: ctx.user.companyId }); const id = Number(result[0].insertId); const targetWarehouse = warehouseId ? await getScopedWarehouse(tx, ctx.user.companyId, warehouseId, { requireActive: true }) : await getDefaultWarehouse(tx, ctx.user.companyId); await tx.insert(warehouseStocks).values({ companyId: ctx.user.companyId, warehouseId: targetWarehouse.id, productId: id, quantity: productData.quantity }); const tiers = [...retailTiers.map(tier => ({ ...tier, productId: id, customerType: "retail" as const })), ...wholesalePriceTiers.map(tier => ({ ...tier, productId: id, customerType: "wholesale" as const }))]; if (tiers.length) await tx.insert(productPriceTiers).values(tiers); return id; });
         await syncStockAlert(productId, ctx.user.companyId);
         await createAudit(ctx.user.id, "Création", "Produit", productId, `Produit ${input.reference} créé`);
         return { success: true, id: productId };
       } catch (error) {
-        throw new TRPCError({ code: "CONFLICT", message: "Cette référence produit existe déjà.", cause: error });
+        if (error instanceof TRPCError) throw error;
+        if (isDuplicateKeyError(error)) throw new TRPCError({ code: "CONFLICT", message: "Cette référence produit existe déjà dans cette entreprise.", cause: error });
+        throw error;
       }
     }),
     update: permissionProcedure("catalog.manage").input(productInput.safeExtend({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
@@ -769,7 +784,8 @@ export const appRouter = router({
       const retailTiers = retailPriceTiers.length ? retailPriceTiers : priceTiers;
       const current = (await db.select({ id: products.id }).from(products).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
       if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
-      await db.transaction(async tx => { const refs = await resolveCatalogRefs(tx, ctx.user.companyId, values, { categoryId, unitId }); await tx.update(products).set({ ...values, category: refs.category, unit: refs.unit, categoryId: refs.categoryId, unitId: refs.unitId }).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))); await tx.delete(productPriceTiers).where(eq(productPriceTiers.productId, id)); const tiers = [...retailTiers.map(tier => ({ ...tier, productId: id, customerType: "retail" as const })), ...wholesalePriceTiers.map(tier => ({ ...tier, productId: id, customerType: "wholesale" as const }))]; if (tiers.length) await tx.insert(productPriceTiers).values(tiers);  
+      try {
+        await db.transaction(async tx => { await assertProductReferenceAvailable(tx, ctx.user.companyId, values.reference, id); const refs = await resolveCatalogRefs(tx, ctx.user.companyId, values, { categoryId, unitId }); await tx.update(products).set({ ...values, category: refs.category, unit: refs.unit, categoryId: refs.categoryId, unitId: refs.unitId }).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))); await tx.delete(productPriceTiers).where(eq(productPriceTiers.productId, id)); const tiers = [...retailTiers.map(tier => ({ ...tier, productId: id, customerType: "retail" as const })), ...wholesalePriceTiers.map(tier => ({ ...tier, productId: id, customerType: "wholesale" as const }))]; if (tiers.length) await tx.insert(productPriceTiers).values(tiers);
         // Le stock saisi sur la fiche est celui de l'entrepôt actif : l'écart devient un ajustement tracé
         // (stock de l'entrepôt, total du produit et mouvement), comme une correction manuelle.
         const warehouse = warehouseId ? await getScopedWarehouse(tx, ctx.user.companyId, warehouseId, { requireActive: true }) : await getDefaultWarehouse(tx, ctx.user.companyId);
@@ -782,7 +798,12 @@ export const appRouter = router({
           await tx.update(products).set({ quantity: Number(total?.quantity ?? 0) }).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId)));
           await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: id, warehouseId: warehouse.id, supplierId: null, type: "adjustment", quantity: delta, previousQuantity: localStock.previousQuantity, resultingQuantity: localStock.resultingQuantity, reason: "Correction du stock depuis la fiche produit", createdByUserId: ctx.user.id });
         }
-      });
+        });
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        if (isDuplicateKeyError(error)) throw new TRPCError({ code: "CONFLICT", message: "Cette référence produit existe déjà dans cette entreprise.", cause: error });
+        throw error;
+      }
       await syncStockAlert(id, ctx.user.companyId);
       await createAudit(ctx.user.id, "Modification", "Produit", id, `Produit ${values.reference} modifié`);
       return { success: true };

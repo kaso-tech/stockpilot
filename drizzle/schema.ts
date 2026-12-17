@@ -371,7 +371,7 @@ export const purchaseOrderItems = mysqlTable("purchaseOrderItems", {
 export const products = mysqlTable("products", {
   id: int("id").autoincrement().primaryKey(),
   companyId: int("companyId").notNull(),
-  reference: varchar("reference", { length: 80 }).notNull().unique(),
+  reference: varchar("reference", { length: 80 }).notNull(),
   name: varchar("name", { length: 200 }).notNull(),
   description: text("description"),
   category: varchar("category", { length: 100 }).notNull(),
@@ -392,6 +392,7 @@ export const products = mysqlTable("products", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [
+  uniqueIndex("products_company_reference_unique").on(table.companyId, table.reference),
   index("products_company_category_ref_idx").on(table.companyId, table.categoryId),
   index("products_company_unit_ref_idx").on(table.companyId, table.unitId),
 ]);
