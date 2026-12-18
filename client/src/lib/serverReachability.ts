@@ -4,6 +4,25 @@
 // connexion, et une sonde vérifie régulièrement le retour du serveur.
 
 export const SERVER_REACHABILITY_EVENT = "stockpilot-server-reachability";
+export const SERVER_UNAVAILABLE_MESSAGE = "Le serveur StockPilot est momentanément indisponible. L’hébergement peut être suspendu ou en cours de redémarrage. Réessayez dans quelques instants ; vos données locales restent disponibles hors connexion.";
+
+export class ServerUnavailableError extends Error {
+  constructor() {
+    super(SERVER_UNAVAILABLE_MESSAGE);
+    this.name = "ServerUnavailableError";
+  }
+}
+
+/** Une passerelle d’hébergement peut répondre en HTML alors que tRPC attend du JSON. */
+export function isHtmlResponse(response: Response) {
+  return response.headers.get("content-type")?.toLowerCase().includes("text/html") === true;
+}
+
+function isJsonResponse(response: Response) {
+  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+  return contentType.includes("application/json") || contentType.includes("application/transit+json");
+}
+
 let reachable = true;
 let consecutiveProbeFailures = 0;
 const PROBE_FAILURE_THRESHOLD = 2;
@@ -28,7 +47,8 @@ export async function probeServer(timeoutMs = 10_000): Promise<boolean> {
   try {
     const input = encodeURIComponent(JSON.stringify({ json: { timestamp: Date.now() } }));
     // Un statut HTTP, même 401/400/500, prouve que le serveur et le réseau répondent.
-    await fetch(`/api/trpc/system.health?input=${input}`, { cache: "no-store", credentials: "include", signal: controller.signal });
+    const response = await fetch(`/api/trpc/system.health?input=${input}`, { cache: "no-store", credentials: "include", signal: controller.signal });
+    if (isHtmlResponse(response) || !isJsonResponse(response)) throw new ServerUnavailableError();
     markServerReachable(true);
     return true;
   } catch {
@@ -60,7 +80,7 @@ export function isNetworkFailure(error: unknown) {
   const candidate = error as { data?: unknown; name?: string; message?: string } | null;
   if (!candidate) return false;
   if (candidate.data) return false; // le serveur a répondu (refus, erreur métier) : rien à retenter
-  return candidate.name === "TRPCClientError" || candidate.name === "TypeError" || candidate.name === "AbortError" || /fetch|network|aborted/i.test(candidate.message ?? "");
+  return candidate.name === "TRPCClientError" || candidate.name === "ServerUnavailableError" || candidate.name === "TypeError" || candidate.name === "AbortError" || /fetch|network|aborted|serveur.*indisponible/i.test(candidate.message ?? "");
 }
 
 /** fetch des requêtes de l'application : suit la disponibilité du serveur et coupe les requêtes bloquées. */
@@ -71,6 +91,9 @@ export async function trackedFetch(input: RequestInfo | URL, init?: RequestInit)
   const signal = signals.length > 1 && typeof (AbortSignal as any).any === "function" ? (AbortSignal as any).any(signals) : timeout.signal;
   try {
     const response = await fetch(input, { ...(init ?? {}), credentials: "include", signal });
+    // Les endpoints tRPC doivent toujours répondre en JSON ; toute autre réponse
+    // est généralement une page de maintenance ou de quota de la passerelle.
+    if (isHtmlResponse(response) || !isJsonResponse(response)) throw new ServerUnavailableError();
     markServerReachable(true);
     return response;
   } catch (error) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { announcePwaUpdateAvailable, createOfflineFirstQueryClient, offlineFirstQueryDefaults, shouldClearOfflineQueryMemory, shouldRegisterServiceWorker, takePendingPwaUpdate } from "./offlineRuntime";
-import { shouldMarkServerUnreachable } from "./serverReachability";
+import { isHtmlResponse, SERVER_UNAVAILABLE_MESSAGE, ServerUnavailableError, shouldMarkServerUnreachable } from "./serverReachability";
 
 describe("politique runtime offline-first", () => {
   it("désactive les revalidations automatiques susceptibles de perturber une session hors connexion", () => {
@@ -53,5 +53,13 @@ describe("politique runtime offline-first", () => {
 		expect(shouldMarkServerUnreachable(1, true)).toBe(false);
 		expect(shouldMarkServerUnreachable(2, true)).toBe(true);
 		expect(shouldMarkServerUnreachable(1, false)).toBe(true);
+	});
+
+	it("transforme une page HTML de passerelle en erreur serveur compréhensible", () => {
+		const response = new Response("<!DOCTYPE html><html><body>Service unavailable</body></html>", { headers: { "content-type": "text/html; charset=utf-8" } });
+		expect(isHtmlResponse(response)).toBe(true);
+		const error = new ServerUnavailableError();
+		expect(error.name).toBe("ServerUnavailableError");
+		expect(error.message).toBe(SERVER_UNAVAILABLE_MESSAGE);
 	});
 });
