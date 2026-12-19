@@ -25,7 +25,10 @@ function isJsonResponse(response: Response) {
 
 let reachable = true;
 let consecutiveProbeFailures = 0;
-const PROBE_FAILURE_THRESHOLD = 2;
+// Les accès IPv6 ou certains réseaux mobiles peuvent perdre une sonde isolée
+// alors que le navigateur reste connecté. Trois échecs consécutifs évitent de
+// basculer trop rapidement toute l'application hors connexion.
+const PROBE_FAILURE_THRESHOLD = 3;
 
 export function isServerReachable() { return reachable; }
 

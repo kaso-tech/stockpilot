@@ -49,11 +49,12 @@ describe("politique runtime offline-first", () => {
 		expect(takePendingPwaUpdate()).toBeNull();
 	});
 
-	it("n’affiche pas hors connexion après un seul échec réseau intermittent", () => {
-		expect(shouldMarkServerUnreachable(1, true)).toBe(false);
-		expect(shouldMarkServerUnreachable(2, true)).toBe(true);
-		expect(shouldMarkServerUnreachable(1, false)).toBe(true);
-	});
+		it("n’affiche pas hors connexion après un seul échec réseau intermittent", () => {
+			expect(shouldMarkServerUnreachable(1, true)).toBe(false);
+			expect(shouldMarkServerUnreachable(2, true)).toBe(false);
+			expect(shouldMarkServerUnreachable(3, true)).toBe(true);
+			expect(shouldMarkServerUnreachable(1, false)).toBe(true);
+		});
 
 	it("transforme une page HTML de passerelle en erreur serveur compréhensible", () => {
 		const response = new Response("<!DOCTYPE html><html><body>Service unavailable</body></html>", { headers: { "content-type": "text/html; charset=utf-8" } });
