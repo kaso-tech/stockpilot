@@ -1,3 +1,4 @@
+import { DraftNumberInput } from "@/components/DraftNumberInput";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -50,7 +51,7 @@ export function ReturnItemsDialog({ open, onOpenChange, saleId, items, defaultMe
           return <div key={item.id} className="grid gap-3 rounded-xl border border-border p-3 text-sm sm:grid-cols-[1fr_auto]">
             <div className="min-w-0"><p className="font-medium text-foreground">{item.productName}</p><p className="mt-1 text-xs text-muted-foreground">Vendu : {item.quantity} · déjà retourné : {item.returnedQuantity ?? 0} · restant : {available}</p></div>
             <div className="flex flex-wrap items-center gap-3 sm:justify-end">
-              <Input aria-label={`Quantité rendue pour ${item.productName}`} type="number" inputMode="numeric" min={0} max={available} step={1} disabled={available === 0} value={quantities[item.id] ?? 0} onChange={event => setQuantities(current => ({ ...current, [item.id]: Math.max(0, Math.min(available, Math.floor(Number(event.target.value) || 0))) }))} className="w-24" />
+              <DraftNumberInput label={`Quantité rendue pour ${item.productName}`} min={0} max={available} integer disabled={available === 0} value={quantities[item.id] ?? 0} onCommit={next => setQuantities(current => ({ ...current, [item.id]: next }))} className="w-24" />
               <label className="flex min-h-11 items-center gap-2 text-xs text-foreground"><Checkbox checked={restock[item.id] ?? true} onCheckedChange={value => setRestock(current => ({ ...current, [item.id]: value === true }))} aria-label={`Remettre ${item.productName} en stock`} />Remettre en stock</label>
             </div>
           </div>;

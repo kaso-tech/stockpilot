@@ -5,13 +5,13 @@ const all = () => true;
 const labels = (input: Parameters<typeof mobileNavItems>[0]) => { const nav = mobileNavItems(input); return { tabs: nav.tabs.map(tab => tab.label), center: nav.center?.label ?? null }; };
 
 describe("mobileNavItems", () => {
-  it("administrateur : Accueil, Factures, Produits, Paramètres + Vente rapide", () => {
-    expect(labels({ role: "admin", canOpen: all })).toEqual({ tabs: ["Accueil", "Factures", "Produits", "Paramètres"], center: "Vente rapide" });
+  it("administrateur : Accueil, Factures, Clients, Paramètres + Vente rapide", () => {
+    expect(labels({ role: "admin", canOpen: all })).toEqual({ tabs: ["Accueil", "Factures", "Clients", "Paramètres"], center: "Vente rapide" });
   });
   it("vendeur et gérant de dépôt", () => {
     const sellerCanOpen = (path: string) => !path.startsWith("/parametres") || path === "/parametres/apparence";
     expect(labels({ role: "seller", canOpen: sellerCanOpen })).toEqual({ tabs: ["Ma journée", "Tickets", "Clients", "Paramètres"], center: "Vente rapide" });
-    expect(labels({ role: "seller", isDepotManager: true, canOpen: sellerCanOpen }).tabs).toEqual(["Mon dépôt", "Tickets", "Produits", "Paramètres"]);
+    expect(labels({ role: "seller", isDepotManager: true, canOpen: sellerCanOpen }).tabs).toEqual(["Mon dépôt", "Tickets", "Clients", "Paramètres"]);
     expect(mobileNavItems({ role: "seller", canOpen: sellerCanOpen }).tabs.at(-1)?.path).toBe("/parametres/apparence");
   });
   it("caissier : Mes gains seulement s’il a une fiche de rémunération", () => {
@@ -22,7 +22,7 @@ describe("mobileNavItems", () => {
     expect(labels({ role: "agent", canOpen: all })).toEqual({ tabs: ["Mon espace", "Clients", "Catalogue", "Paramètres"], center: "Devis" });
   });
   it("ne propose que les pages autorisées au rôle", () => {
-    const limited = (path: string) => path === "/clients" || path === "/parametres/apparence";
+    const limited = (path: string) => path === "/produits" || path === "/parametres/apparence";
     expect(labels({ role: "custom", canOpen: limited })).toEqual({ tabs: ["Accueil", "Paramètres"], center: null });
   });
 });

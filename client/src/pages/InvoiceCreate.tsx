@@ -536,7 +536,7 @@ export default function InvoiceCreate({
           Retour aux {documentType === "quote" ? "devis" : "factures"}
         </Button>
       </header>
-      <section className="grid gap-5 lg:grid-cols-2">
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="space-y-4 rounded-xl border border-border bg-card p-5">
           <h2 className="font-semibold">Client et intervenants</h2>
           {/* Un seul dépôt : le choix est implicite, la case n’est pas affichée. */}
@@ -618,7 +618,7 @@ export default function InvoiceCreate({
           )}
         </div>
         <div className="rounded-xl border border-border bg-card p-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-semibold">Produits</h2>
               <p className="mt-1 text-sm text-muted-foreground">
@@ -640,12 +640,12 @@ export default function InvoiceCreate({
                   key={line.productId}
                   className="space-y-3 rounded-xl border border-border p-3"
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate font-medium">
                         {line.product.name}
                       </p>
-                      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         <div className="inline-flex items-center rounded-md border border-border bg-background">
                           <Button
                             type="button"
@@ -779,7 +779,7 @@ export default function InvoiceCreate({
                 </div>
               )}
             </div>
-            <div className="flex items-end justify-between">
+            <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="text-xs text-muted-foreground">
                   Total de la facture
