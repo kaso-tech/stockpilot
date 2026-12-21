@@ -25,7 +25,8 @@ export function mobileNavItems(input: MobileNavInput): { tabs: MobileNavItem[]; 
     right = input.hasEarnings ? [{ key: "earnings", label: "Mes gains", path: "/mes-gains", icon: "earnings" }] : [];
   } else if (role === "seller") {
     left = [{ key: "home", label: input.isDepotManager ? "Mon dépôt" : "Ma journée", path: "/", icon: "home" }, { key: "tickets", label: "Tickets", path: "/tickets", icon: "tickets" }];
-    right = [{ key: "customers", label: "Clients", path: "/clients", icon: "customers" }];
+    // Le gérant de dépôt suit son stock : il garde Produits ; le vendeur a Clients.
+    right = [input.isDepotManager ? { key: "products", label: "Produits", path: "/produits", icon: "products" } : { key: "customers", label: "Clients", path: "/clients", icon: "customers" }];
   } else {
     left = [{ key: "home", label: "Accueil", path: "/", icon: "home" }, { key: "sales", label: "Factures", path: "/factures", icon: "sales" }];
     right = [{ key: "customers", label: "Clients", path: "/clients", icon: "customers" }];

@@ -11,7 +11,7 @@ describe("mobileNavItems", () => {
   it("vendeur et gérant de dépôt", () => {
     const sellerCanOpen = (path: string) => !path.startsWith("/parametres") || path === "/parametres/apparence";
     expect(labels({ role: "seller", canOpen: sellerCanOpen })).toEqual({ tabs: ["Ma journée", "Tickets", "Clients", "Paramètres"], center: "Vente rapide" });
-    expect(labels({ role: "seller", isDepotManager: true, canOpen: sellerCanOpen }).tabs).toEqual(["Mon dépôt", "Tickets", "Clients", "Paramètres"]);
+    expect(labels({ role: "seller", isDepotManager: true, canOpen: sellerCanOpen }).tabs).toEqual(["Mon dépôt", "Tickets", "Produits", "Paramètres"]);
     expect(mobileNavItems({ role: "seller", canOpen: sellerCanOpen }).tabs.at(-1)?.path).toBe("/parametres/apparence");
   });
   it("caissier : Mes gains seulement s’il a une fiche de rémunération", () => {
