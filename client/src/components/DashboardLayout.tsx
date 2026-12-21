@@ -1,4 +1,6 @@
 import { ROLE_LABELS, type Role } from "@shared/permissions";
+import { MOBILE_NAV_PADDING, MobileBottomNav } from "@/components/MobileBottomNav";
+import { hidesMobileNav, mobileNavItems } from "@/lib/mobileNav";
 import { formatCurrency } from "@/lib/format";
 import { initialCompanyCode, normalizeCompanyCodeInput, storeCompanyCode } from "@/lib/companyCode";
 import { OfflineBanner } from "@/components/OfflineBanner";
@@ -254,6 +256,11 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const multiWarehouseOnly = new Set(["/transferts-stock", "/pilotage-entrepots"]);
   const visibleMenuSections = warehouseReady && singleWarehouse && warehouses.length === 1 ? baseMenuSections.map(section => ({ ...section, items: section.items.filter(item => !multiWarehouseOnly.has(item.path)) })).filter(section => section.items.length) : baseMenuSections;
   const visibleMenuItems = visibleMenuSections.flatMap(section => section.items);
+  // Barre du bas (téléphone) : uniquement des pages que le menu du rôle autorise déjà.
+  const menuPaths = new Set(visibleMenuItems.map(item => item.path));
+  const canOpenFromNav = (path: string) => (menuPaths.has(path) || path.startsWith("/parametres") || path === "/mon-espace/devis/nouveau") && canOpenRoute(user?.role, path, user?.permissions) && (user?.role !== "seller" || sellerAllowedPaths.has(path) || path.startsWith("/parametres/"));
+  const mobileNav = mobileNavItems({ role: user?.role, isDepotManager, canOpen: canOpenFromNav, hasEarnings: Boolean(earningsSummary) });
+  const showMobileNav = isMobile && !hidesMobileNav(location);
   const navigateFromPalette = (path: string) => {
     setNavigationOpen(false);
     setLocation(path);
@@ -368,8 +375,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
       <SidebarInset className="min-w-0 bg-background text-foreground">
         <header className="app-header sticky top-0 z-40 flex h-16 items-center gap-3 border-b border-border bg-background/95 px-4 text-foreground shadow-sm backdrop-blur sm:px-6"><div className="lg:hidden"><SidebarTrigger className="h-9 w-9 rounded-lg border border-border bg-card text-muted-foreground hover:bg-accent" /></div><DashboardHeaderTitle activeMenuItem={activeMenuItem} /><Button type="button" variant="outline" onClick={() => setNavigationOpen(true)} className="ml-2 hidden h-9 min-w-36 justify-start gap-2 border-border bg-card px-3 text-muted-foreground shadow-none sm:flex" aria-label="Rechercher une page (Ctrl+K)"><Search className="h-4 w-4" /><span className="flex-1 text-left">Rechercher…</span><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-faint">⌘K</kbd></Button><Button type="button" variant="outline" size="icon" onClick={() => setNavigationOpen(true)} className="ml-1 h-9 w-9 border-border bg-card text-muted-foreground sm:hidden" aria-label="Rechercher une page"><Search className="h-4 w-4" /></Button>{canSwitchWarehouse && <div className="hidden min-w-0 sm:block"><Select value={activeWarehouseId ? String(activeWarehouseId) : ""} onValueChange={value => setActiveWarehouseId(Number(value))} disabled={!warehouseReady || !warehouses.length}><SelectTrigger aria-label="Entrepôt actif" className="h-9 min-w-[190px] border-border bg-card text-foreground"><span className="flex min-w-0 items-center gap-2"><Warehouse className="h-4 w-4 shrink-0 text-primary" /><SelectValue placeholder="Entrepôt actif" /></span></SelectTrigger><SelectContent>{warehouses.map(warehouse => <SelectItem key={warehouse.id} value={String(warehouse.id)}>{warehouse.name}{warehouse.isDefault ? " · Principal" : ""}</SelectItem>)}</SelectContent></Select></div>}<div className="ml-auto flex items-center gap-2"><ThemeHeaderToggle /><HeaderActions canRunBackup={canRunBackup} compact={isMobile} pending={runBackup.isPending} onBackup={() => runBackup.mutate()} notifications={notifications} readNotificationIds={readNotificationIdsState} onNotification={setLocation} onMarkNotificationRead={markNotificationRead} onMarkAllNotificationsRead={markAllNotificationsRead} isOnline={isOnline} pendingOfflineSales={pendingCount} hasFailedOfflineSale={offlineSales.some(sale => sale.status === "failed")} onSync={() => void syncNow()} /></div></header>
-        <main key={currency} className="min-h-screen bg-background p-3 sm:p-5 lg:p-6">{/* Contenu de chaque page en fondu, avec une légère montée. */}<OfflineBanner /><div key={location} className="animate-enter">{children}</div></main>
+        <main key={currency} className={`min-h-screen bg-background p-3 sm:p-5 lg:p-6 ${showMobileNav ? MOBILE_NAV_PADDING : ""}`}>{/* Contenu de chaque page en fondu, avec une légère montée. */}<OfflineBanner /><div key={location} className="animate-enter">{children}</div></main>
       </SidebarInset>
+      {isMobile && <MobileBottomNav tabs={mobileNav.tabs} center={mobileNav.center} />}
       <CommandDialog open={navigationOpen} onOpenChange={setNavigationOpen} title="Rechercher dans StockPilot" description="Accéder à une page autorisée dans votre espace." className="sm:max-w-xl">
         <CommandInput placeholder="Rechercher une page…" />
         <CommandList className="max-h-[min(60vh,420px)] p-2">
