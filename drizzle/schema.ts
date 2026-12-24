@@ -392,8 +392,10 @@ export const products = mysqlTable("products", {
   supplierId: int("supplierId"),
   imageUrl: varchar("imageUrl", { length: 512 }),
   imageThumbUrl: varchar("imageThumbUrl", { length: 512 }),
-  /** Profil : standard (quantité), lot (lot + péremption obligatoires), service (sans stock). */
-  productType: mysqlEnum("productType", ["standard", "lot", "service"]).notNull().default("standard"),
+  /** Profil : standard (quantité), lot (lot + péremption obligatoires), serial (numéro par unité), service (sans stock). */
+  productType: mysqlEnum("productType", ["standard", "lot", "service", "serial"]).notNull().default("standard"),
+  /** Garantie en mois, comptée à partir de la vente (profil numéro de série). */
+  warrantyMonths: int("warrantyMonths"),
   /** Valeurs des caractéristiques de la catégorie, par identifiant de caractéristique. */
   attributes: json("attributes").$type<ProductAttributes>(),
   /** Variante d'un modèle (T-shirt col V) : modèle et valeurs de ses axes (Taille, Couleur…). */
@@ -460,6 +462,50 @@ export const stockLots = mysqlTable("stockLots", {
   index("stock_lots_company_warehouse_product_idx").on(table.companyId, table.warehouseId, table.productId),
   index("stock_lots_company_expiry_idx").on(table.companyId, table.expiryDate),
 ]);
+
+/**
+ * Une unité suivie par numéro de série (IMEI, numéro de châssis…) : où elle est, à qui elle a été vendue,
+ * jusqu'à quand elle est garantie.
+ */
+export const productSerials = mysqlTable("productSerials", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  productId: int("productId").notNull(),
+  serialNumber: varchar("serialNumber", { length: 100 }).notNull(),
+  status: mysqlEnum("status", ["in_stock", "in_transit", "sold", "removed"]).notNull().default("in_stock"),
+  /** Entrepôt où se trouve l'unité (en stock) ou d'où elle est partie (en transit). */
+  warehouseId: int("warehouseId"),
+  unitCostCents: int("unitCostCents").notNull().default(0),
+  supplierId: int("supplierId"),
+  receivedAt: timestamp("receivedAt").defaultNow().notNull(),
+  saleId: int("saleId"),
+  saleItemId: int("saleItemId"),
+  customerId: int("customerId"),
+  soldAt: timestamp("soldAt"),
+  warrantyEndsAt: varchar("warrantyEndsAt", { length: 10 }),
+  transferId: int("transferId"),
+  note: varchar("note", { length: 255 }),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [
+  uniqueIndex("product_serials_company_product_serial_idx").on(table.companyId, table.productId, table.serialNumber),
+  index("product_serials_company_serial_idx").on(table.companyId, table.serialNumber),
+  index("product_serials_stock_idx").on(table.companyId, table.productId, table.warehouseId, table.status),
+  index("product_serials_sale_item_idx").on(table.saleItemId),
+]);
+
+/** Historique d'une unité : réception, vente, retour, transfert, retrait, correction. */
+export const productSerialEvents = mysqlTable("productSerialEvents", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  serialId: int("serialId").notNull(),
+  type: mysqlEnum("type", ["received", "sold", "returned", "transfer_out", "transfer_in", "removed", "corrected"]).notNull(),
+  warehouseId: int("warehouseId"),
+  saleId: int("saleId"),
+  transferId: int("transferId"),
+  detail: varchar("detail", { length: 255 }),
+  userId: int("userId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("product_serial_events_serial_idx").on(table.serialId, table.createdAt)]);
 
 /** Retraits de stock d'un lot (périmé, abîmé…) : quantité et valeur perdues, pour le suivi des pertes. */
 export const stockLotWriteOffs = mysqlTable("stockLotWriteOffs", {
@@ -549,6 +595,8 @@ export const stockTransferItems = mysqlTable("stockTransferItems", {
   unit: varchar("unit", { length: 30 }).notNull(),
   quantity: int("quantity").notNull(),
   lotsJson: text("lotsJson"),
+  /** Numéros de série expédiés (JSON : liste de numéros). */
+  serialsJson: text("serialsJson"),
   unitCostCents: int("unitCostCents").notNull().default(0),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => [
@@ -1009,6 +1057,10 @@ export const saleItems = mysqlTable("saleItems", {
   returnedQuantity: int("returnedQuantity").notNull().default(0),
   /** Lots sortis à l'encaissement (JSON : lotNumber, expiryDate, quantity) — traçabilité et rappel de lot. */
   lotsJson: text("lotsJson"),
+  /** Numéros de série : choisis au panier, puis ceux réellement sortis à l'encaissement (JSON : liste de numéros). */
+  serialsJson: text("serialsJson"),
+  /** Fin de garantie des unités vendues (AAAA-MM-JJ), figée à l'encaissement. */
+  warrantyEndsAt: varchar("warrantyEndsAt", { length: 10 }),
   /** Caractéristiques imprimées sous le nom du produit, figées à la création de la vente. */
   productDetails: varchar("productDetails", { length: 500 }),
   /** Taux et montant TVA figés lors de la création de la vente, après remise globale. */

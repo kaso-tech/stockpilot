@@ -5,13 +5,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { trpc } from "@/lib/trpc";
 import { OPTIONAL_PRODUCT_TYPES, PRODUCT_TYPE_LABELS, type OptionalProductType } from "@shared/productTypes";
-import { Boxes, CalendarClock, ChevronLeft, Layers, Package, Save, Tags, Wrench } from "lucide-react";
+import { Boxes, CalendarClock, ChevronLeft, Layers, Package, Save, ScanBarcode, Tags, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { Restricted } from "./AuditLog";
 
-const ICONS = { standard: Package, lot: CalendarClock, service: Wrench } as const;
+const ICONS = { standard: Package, lot: CalendarClock, serial: ScanBarcode, service: Wrench } as const;
 
 /** Paramètres › Types de produits : seuls les profils activés sont proposés dans la fiche produit. */
 export default function SettingsProductTypes() {

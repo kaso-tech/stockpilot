@@ -6,11 +6,13 @@ import { getDb } from "../db";
 import { adminProcedure, permissionProcedure, protectedProcedure, router } from "../_core/trpc";
 import { companyScope } from "../companyScope";
 import { assertStockTracked } from "../productProfiles";
+import { assertSerialsAvailable, landTransferredSerials } from "../serials";
+import { MAX_SERIAL_LENGTH, MAX_SERIALS_PER_OPERATION, parseSerialsJson } from "@shared/serials";
 import { creditWarehouseStock, debitWarehouseStock, getScopedProduct, getScopedWarehouse, transferNumber } from "../warehouseStock";
 import { assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
 import { assignedWarehouseIds } from "../sellerWarehouseAccess";
 
-const transferLineInput = z.object({ productId: z.number().int().positive(), quantity: z.number().int().positive().max(1_000_000) });
+const transferLineInput = z.object({ productId: z.number().int().positive(), quantity: z.number().int().positive().max(1_000_000), /** Numéros de série à expédier (sinon les plus anciens en stock). */ serialNumbers: z.array(z.string().max(MAX_SERIAL_LENGTH)).max(MAX_SERIALS_PER_OPERATION).optional() });
 
 async function dbOrThrow() {
   const db = await getDb();
@@ -99,12 +101,13 @@ export const stockTransfersRouter = router({
       ]);
       const products = await Promise.all(input.items.map(item => getScopedProduct(tx, ctx.user.companyId, item.productId)));
       for (const product of products) assertStockTracked(product, "un transfert");
+      const chosenSerials = await assertSerialsAvailable(tx, ctx.user.companyId, sourceWarehouse.id, input.items.map(item => { const product = products.find(value => value.id === item.productId)!; return { productId: item.productId, quantity: item.quantity, serialNumbers: product.productType === "serial" ? item.serialNumbers : undefined, label: product.name }; }));
       const number = transferNumber();
       const result = await tx.insert(stockTransfers).values({ companyId: ctx.user.companyId, transferNumber: number, sourceWarehouseId: sourceWarehouse.id, destinationWarehouseId: destinationWarehouse.id, notes: input.notes?.trim() || null, createdByUserId: ctx.user.id });
       const id = Number(result[0].insertId);
-      await tx.insert(stockTransferItems).values(input.items.map(item => {
+      await tx.insert(stockTransferItems).values(input.items.map((item, index) => {
         const product = products.find(value => value.id === item.productId)!;
-        return { stockTransferId: id, productId: product.id, productName: product.name, productReference: product.reference, unit: product.unit, quantity: item.quantity };
+        return { serialsJson: chosenSerials.has(index) ? JSON.stringify(chosenSerials.get(index)) : null, stockTransferId: id, productId: product.id, productName: product.name, productReference: product.reference, unit: product.unit, quantity: item.quantity };
       }));
       await audit(tx, ctx.user.companyId, ctx.user.id, "Création", id, `${number} créé de ${sourceWarehouse.name} vers ${destinationWarehouse.name}.`);
       return { id, transferNumber: number };
@@ -128,8 +131,8 @@ export const stockTransfersRouter = router({
       for (const item of items) {
         const product = await getScopedProduct(tx, ctx.user.companyId, item.productId);
         assertStockTracked(product, "un transfert");
-        const movement = await debitWarehouseStock(tx, ctx.user.companyId, sourceWarehouse.id, product.id, item.quantity, { excludeExpired: true, label: product.name });
-        await tx.update(stockTransferItems).set({ lotsJson: JSON.stringify(movement.lotAllocations), unitCostCents: movement.unitCostCents || product.purchasePriceCents }).where(and(eq(stockTransferItems.id, item.id), eq(stockTransferItems.stockTransferId, transfer.id)));
+        const movement = await debitWarehouseStock(tx, ctx.user.companyId, sourceWarehouse.id, product.id, item.quantity, { excludeExpired: true, label: product.name, serials: { mode: "auto", preferred: parseSerialsJson(item.serialsJson), status: "in_transit", transferId: transfer.id, detail: `Transfert ${transfer.transferNumber} vers ${destinationWarehouse.name}`, userId: ctx.user.id } });
+        await tx.update(stockTransferItems).set({ lotsJson: JSON.stringify(movement.lotAllocations), serialsJson: movement.serialNumbers.length ? JSON.stringify(movement.serialNumbers) : null, unitCostCents: movement.unitCostCents || product.purchasePriceCents }).where(and(eq(stockTransferItems.id, item.id), eq(stockTransferItems.stockTransferId, transfer.id)));
         await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: product.id, warehouseId: sourceWarehouse.id, type: "exit", quantity: -item.quantity, previousQuantity: movement.previousQuantity, resultingQuantity: movement.resultingQuantity, reason: `Expédition transfert ${transfer.transferNumber} vers ${destinationWarehouse.code}`, createdByUserId: ctx.user.id });
       }
       await audit(tx, ctx.user.companyId, ctx.user.id, "Expédition", transfer.id, `${transfer.transferNumber} expédié de ${sourceWarehouse.name} vers ${destinationWarehouse.name}.`);
@@ -154,6 +157,7 @@ export const stockTransfersRouter = router({
         const product = await getScopedProduct(tx, ctx.user.companyId, item.productId);
         const movement = await creditWarehouseStock(tx, ctx.user.companyId, destinationWarehouse.id, product.id, item.quantity, item.unitCostCents || product.purchasePriceCents);
         await restoreTransferredLots(tx, ctx.user.companyId!, destinationWarehouse.id, product.id, item.lotsJson, item.quantity);
+        await landTransferredSerials(tx, { companyId: ctx.user.companyId!, productId: product.id, transferId: transfer.id, warehouseId: destinationWarehouse.id, serialNumbers: parseSerialsJson(item.serialsJson), cancelled: false, detail: `Transfert ${transfer.transferNumber} depuis ${sourceWarehouse.name}`, userId: ctx.user.id });
         await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: product.id, warehouseId: destinationWarehouse.id, type: "entry", quantity: item.quantity, previousQuantity: movement.previousQuantity, resultingQuantity: movement.resultingQuantity, reason: `Réception transfert ${transfer.transferNumber} depuis ${sourceWarehouse.code}`, createdByUserId: ctx.user.id });
       }
       await audit(tx, ctx.user.companyId, ctx.user.id, "Réception", transfer.id, `${transfer.transferNumber} réceptionné dans ${destinationWarehouse.name}.`);
@@ -177,6 +181,7 @@ export const stockTransfersRouter = router({
           const product = await getScopedProduct(tx, ctx.user.companyId, item.productId);
           const movement = await creditWarehouseStock(tx, ctx.user.companyId, sourceWarehouse.id, product.id, item.quantity, item.unitCostCents || product.purchasePriceCents);
           await restoreTransferredLots(tx, ctx.user.companyId!, sourceWarehouse.id, product.id, item.lotsJson, item.quantity);
+          await landTransferredSerials(tx, { companyId: ctx.user.companyId!, productId: product.id, transferId: transfer.id, warehouseId: sourceWarehouse.id, serialNumbers: parseSerialsJson(item.serialsJson), cancelled: true, detail: `Annulation du transfert ${transfer.transferNumber}`, userId: ctx.user.id });
           await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: product.id, warehouseId: sourceWarehouse.id, type: "entry", quantity: item.quantity, previousQuantity: movement.previousQuantity, resultingQuantity: movement.resultingQuantity, reason: `Annulation transfert ${transfer.transferNumber}`, createdByUserId: ctx.user.id });
         }
       }

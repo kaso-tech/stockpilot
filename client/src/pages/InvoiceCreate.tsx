@@ -1,3 +1,4 @@
+import { CartSerials, SerialPickDialog } from "@/components/SerialFields";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { SERVICE_SELLABLE_QUANTITY, withSellableStock } from "@shared/productTypes";
 import { DraftNumberInput } from "@/components/DraftNumberInput";
@@ -76,6 +77,8 @@ type CartItem = {
   quantity: number;
   manualUnitPriceCents?: number | null;
   discount: DiscountForm;
+  /** Produit à numéros de série : unités facturées (IMEI…). */
+  serialNumbers?: string[];
 };
 type CommercialDocumentType = "invoice" | "quote";
 export default function InvoiceCreate({
@@ -301,7 +304,18 @@ export default function InvoiceCreate({
   );
   const invoiceEntries = useMemo(() => query.trim() ? filtered.map(product => ({ kind: "product" as const, key: `p${product.id}`, product })) : groupCatalog(filtered), [filtered, query]);
   const variantEntry = variantModelId === null ? null : groupCatalog(products).find(entry => entry.kind === "model" && entry.modelId === variantModelId) as Extract<CatalogEntry<(typeof products)[number]>, { kind: "model" }> | undefined;
-  const add = (productId: number) =>
+  // Facture d'un produit à numéros de série : choix de l'unité livrée (le devis ne réserve rien).
+  const [serialPick, setSerialPick] = useState<number | null>(null);
+  const setLineSerials = (productId: number, serials: string[]) => setCart(current => {
+    const existing = current.find(item => item.productId === productId);
+    if (!serials.length) return existing ? current.map(item => item.productId === productId ? { ...item, serialNumbers: [] } : item) : current;
+    return existing ? current.map(item => item.productId === productId ? { ...item, serialNumbers: serials, quantity: Math.max(item.quantity, serials.length) } : item) : [...current, { productId, quantity: serials.length, discount: noDiscount, serialNumbers: serials }];
+  });
+  const add = (productId: number, options?: { skipSerialPick?: boolean }) => {
+    if (!options?.skipSerialPick && documentType === "invoice" && isOnline && selectedWarehouseId && products.find(item => item.id === productId)?.productType === "serial") { setSerialPick(productId); return; }
+    addUnit(productId);
+  };
+  const addUnit = (productId: number) =>
     setCart(current => {
       const product = products.find(item => item.id === productId);
       const currentItem = current.find(item => item.productId === productId);
@@ -332,6 +346,7 @@ export default function InvoiceCreate({
                 delta,
                 product.quantity
               ),
+              serialNumbers: item.serialNumbers?.slice(0, nextInvoiceQuantity(item.quantity, delta, product.quantity)),
             }
           : item;
       })
@@ -438,6 +453,7 @@ export default function InvoiceCreate({
       quantity: item.quantity,
       manualUnitPriceCents: item.manualUnitPriceCents ?? null,
       discount: discountPayload(item.discount),
+      ...(documentType === "invoice" && item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}),
       vatRateBasisPoints: applyVat
         ? (products.find(product => product.id === item.productId)?.vatRateBasisPoints ?? vatRateBasisPoints)
         : 0,
@@ -524,7 +540,21 @@ export default function InvoiceCreate({
     const product = products.find(
       item => item.reference.toLowerCase() === code.trim().toLowerCase()
     );
-    if (!product) return toast.error("Aucun produit ne correspond à ce code.");
+    if (!product) {
+      // Code inconnu : numéro de série (IMEI) d'une unité en stock ?
+      if (documentType !== "invoice" || !isOnline || !selectedWarehouseId) return toast.error("Aucun produit ne correspond à ce code.");
+      void utils.serials.scan.fetch({ code: code.trim(), warehouseId: selectedWarehouseId }).then(found => {
+        const owner = found && products.find(item => item.id === found.productId);
+        if (!found || !owner) return toast.error("Aucun produit ni numéro de série ne correspond à ce code.");
+        if (!found.available) return toast.error(`Le numéro ${found.serialNumber} n’est pas en stock dans cet entrepôt.`);
+        const line = cart.find(item => item.productId === owner.id);
+        if (line?.serialNumbers?.some(serial => serial.toUpperCase() === found.serialNumber.toUpperCase())) return toast.info(`${found.serialNumber} est déjà sur la facture.`);
+        setLineSerials(owner.id, [...(line?.serialNumbers ?? []), found.serialNumber]);
+        setScan(""); setPickerOpen(false);
+        toast.success(`${owner.name} · ${found.serialNumber} ajouté.`);
+      }).catch(error => toast.error(error instanceof Error ? error.message : "Recherche impossible."));
+      return;
+    }
     add(product.id);
     setScan("");
     setPickerOpen(false);
@@ -654,6 +684,7 @@ export default function InvoiceCreate({
                       <p className="truncate font-medium">
                         {line.product.name}
                       </p>
+                      {documentType === "invoice" && line.product.productType === "serial" && <CartSerials serials={line.serialNumbers} onEdit={isOnline && selectedWarehouseId ? () => setSerialPick(line.productId) : undefined} />}
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         <div className="inline-flex items-center rounded-md border border-border bg-background">
                           <Button
@@ -934,6 +965,7 @@ export default function InvoiceCreate({
         onOpenChange={setCameraOpen}
         onDetected={code => scanProduct(code)}
       />
+      {serialPick && selectedWarehouseId && (() => { const product = products.find(item => item.id === serialPick); const line = cart.find(item => item.productId === serialPick); return product ? <SerialPickDialog productId={product.id} productName={product.name} warehouseId={selectedWarehouseId} initial={line?.serialNumbers ?? []} onClose={() => setSerialPick(null)} onConfirm={serials => { setLineSerials(product.id, serials); setSerialPick(null); }} onAddWithout={() => { setSerialPick(null); addUnit(product.id); }} /> : null; })()}
       <CheckoutSheet
         open={documentType === "invoice" && Boolean(checkoutSale)}
         onOpenChange={open => !open && setCheckoutSale(null)}

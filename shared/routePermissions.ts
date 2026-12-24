@@ -7,7 +7,7 @@ export function routePermission(path: string): Permission | null {
   if (/^\/clients(\/|$)/.test(pathname)) return "customers.view";
   if (/^\/produits(\/|$)/.test(pathname)) return "catalog.view";
   if (/^\/(categories|unites|fournisseurs|bons-commande)(\/|$)/.test(pathname)) return "catalog.manage";
-  if (/^\/(mouvements|entrepots|alertes|peremptions|stock-variantes)(\/|$)/.test(pathname)) return "stock.view";
+  if (/^\/(mouvements|entrepots|alertes|peremptions|stock-variantes|numeros-serie)(\/|$)/.test(pathname)) return "stock.view";
   if (/^\/transferts-stock(\/|$)/.test(pathname)) return "stock.adjust";
   if (/^\/inventaires(\/|$)/.test(pathname)) return "inventory.manage";
   if (/^\/agents(\/|$)/.test(pathname)) return "team.view";

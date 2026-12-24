@@ -2,17 +2,19 @@
  * Profils de produit : ce que l'application suit pour chaque article.
  * - standard : stock en quantité (comportement historique) ;
  * - lot : lot et date de péremption obligatoires à l'entrée, sortie du lot qui périme en premier ;
+ * - serial : un numéro de série par unité (IMEI…), suivi de la réception à la vente et à la garantie ;
  * - service : vendu sans stock (installation, livraison, réparation…).
  */
-export const PRODUCT_TYPES = ["standard", "lot", "service"] as const;
+export const PRODUCT_TYPES = ["standard", "lot", "serial", "service"] as const;
 export type ProductType = (typeof PRODUCT_TYPES)[number];
 /** Profils activables dans Paramètres (le profil standard est toujours disponible). */
-export const OPTIONAL_PRODUCT_TYPES = ["lot", "service"] as const satisfies readonly ProductType[];
+export const OPTIONAL_PRODUCT_TYPES = ["lot", "serial", "service"] as const satisfies readonly ProductType[];
 export type OptionalProductType = (typeof OPTIONAL_PRODUCT_TYPES)[number];
 
 export const PRODUCT_TYPE_LABELS: Record<ProductType, { label: string; description: string; examples: string }> = {
   standard: { label: "Simple", description: "Stock suivi en quantité.", examples: "Quincaillerie, papeterie, accessoires" },
   lot: { label: "Lot et péremption", description: "Numéro de lot et date de péremption saisis à chaque entrée ; le lot qui périme en premier sort en premier.", examples: "Alimentaire, pharmacie, cosmétique" },
+  serial: { label: "Numéro de série", description: "Chaque unité a son numéro (IMEI, numéro de série) saisi ou scanné à l'entrée ; la vente indique l'unité vendue et sa garantie.", examples: "Téléphones, ordinateurs, électroménager, motos" },
   service: { label: "Service", description: "Se vend sans stock : aucune quantité, aucun inventaire.", examples: "Installation, livraison, réparation" },
 };
 

@@ -1,3 +1,5 @@
+import { CartSerials, SerialPickDialog } from "@/components/SerialFields";
+import { parseSerialsJson } from "@shared/serials";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { stockLabel, withSellableStock } from "@shared/productTypes";
 import { ProductImage } from "@/components/ProductImage";
@@ -67,7 +69,7 @@ import { VariantPicker } from "@/components/VariantPicker";
 import { isNetworkFailure } from "@/lib/offlineSession";
 import { confirmServerUnreachable } from "@/lib/serverReachability";
 
-type CartItem = { productId: number; quantity: number; discount: DiscountForm };
+type CartItem = { productId: number; quantity: number; discount: DiscountForm; /** Produit à numéros de série : unités choisies (IMEI…). */ serialNumbers?: string[] };
 type PurchaseItem = {
   id: number;
   name: string;
@@ -301,8 +303,16 @@ export default function PointOfSale() {
   const vatCents = vatBreakdown.vatCents;
   const totalCents = taxableSubtotalCents + vatCents;
 
-  const add = (productId: number) => {
+  // Produit à numéros de série : on choisit l'unité remise au client (en ligne ; hors connexion, attribution à l'envoi).
+  const [serialPick, setSerialPick] = useState<number | null>(null);
+  const setLineSerials = (productId: number, serials: string[]) => setCart(current => {
+    const existing = current.find(item => item.productId === productId);
+    if (!serials.length) return existing ? current.map(item => item.productId === productId ? { ...item, serialNumbers: [] } : item) : current;
+    return existing ? current.map(item => item.productId === productId ? { ...item, serialNumbers: serials, quantity: Math.max(item.quantity, serials.length) } : item) : [...current, { productId, quantity: serials.length, discount: noDiscount, serialNumbers: serials }];
+  });
+  const add = (productId: number, options?: { skipSerialPick?: boolean }) => {
     if (Date.now() < tapGuardUntil.current) return;
+    if (!options?.skipSerialPick && isOnline && selectedWarehouseId && products.find(item => item.id === productId)?.productType === "serial") { setSerialPick(productId); return; }
     if (!cart.length && typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches) tapGuardUntil.current = Date.now() + 450;
     setCart(current => {
       const product = products.find(item => item.id === productId);
@@ -335,6 +345,7 @@ export default function PointOfSale() {
             item.productId === productId
               ? {
                   ...item,
+                  serialNumbers: item.serialNumbers?.slice(0, Math.max(0, next)),
                   quantity: Math.min(
                     next,
                     Math.max(
@@ -420,6 +431,7 @@ export default function PointOfSale() {
         lineTotalCents: line.totalCents,
         quantity: line.quantity,
         discount: discountPayload(line.discount),
+        ...(line.serialNumbers?.length ? { serialNumbers: line.serialNumbers } : {}),
       })),
     };
     offlineDraftRef.current = { draft: offlineDraft, totalCents };
@@ -451,6 +463,7 @@ export default function PointOfSale() {
         productId: item.productId,
         quantity: item.quantity,
         discount: discountPayload(item.discount),
+        ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}),
       })),
     });
   }, [cart, draft, holdLabel, invoiceDiscount, isOnline, lines, recalled, selectedWarehouseId, totalCents]);
@@ -472,7 +485,7 @@ export default function PointOfSale() {
       const toForm = (type: string | null | undefined, value: number | null | undefined): DiscountForm => type === "percent" || type === "fixed" ? { type, value: String((value ?? 0) / 100) } : noDiscount;
       const items = detail.items.filter(item => products.some(product => product.id === item.productId));
       if (items.length < detail.items.length) toast.warning("Certains produits du ticket ne sont plus disponibles dans cet entrepôt.");
-      setCart(items.map(item => ({ productId: item.productId, quantity: item.quantity, discount: toForm(item.discountType, item.discountValue) })));
+      setCart(items.map(item => ({ productId: item.productId, quantity: item.quantity, discount: toForm(item.discountType, item.discountValue), serialNumbers: parseSerialsJson(item.serialsJson) })));
       setInvoiceDiscount(toForm(detail.invoiceDiscountType, detail.invoiceDiscountValue));
       if (settings?.vatEnabled) setPosApplyVat(detail.vatCents > 0);
       setRecalled({ id: detail.id, invoiceNumber: detail.invoiceNumber });
@@ -484,7 +497,21 @@ export default function PointOfSale() {
     const product = products.find(
       item => item.reference.toLowerCase() === code.trim().toLowerCase()
     );
-    if (!product) return toast.error("Aucun produit ne correspond à ce code.");
+    if (!product) {
+      // Code inconnu : c'est peut-être le numéro de série (IMEI) d'une unité en stock.
+      if (!isOnline || !selectedWarehouseId) return toast.error("Aucun produit ne correspond à ce code.");
+      void utils.serials.scan.fetch({ code: code.trim(), warehouseId: selectedWarehouseId }).then(found => {
+        const owner = found && products.find(item => item.id === found.productId);
+        if (!found || !owner) return toast.error("Aucun produit ni numéro de série ne correspond à ce code.");
+        if (!found.available) return toast.error(`Le numéro ${found.serialNumber} n’est pas en stock dans cet entrepôt (${found.status === "sold" ? "déjà vendu" : found.status === "in_transit" ? "en transfert" : found.status === "removed" ? "retiré du stock" : "autre entrepôt"}).`);
+        const line = cart.find(item => item.productId === owner.id);
+        if (line?.serialNumbers?.some(serial => serial.toUpperCase() === found.serialNumber.toUpperCase())) return toast.info(`${found.serialNumber} est déjà dans le panier.`);
+        setLineSerials(owner.id, [...(line?.serialNumbers ?? []), found.serialNumber]);
+        setQuery("");
+        toast.success(`${owner.name} · ${found.serialNumber} ajouté au panier.`);
+      }).catch(error => toast.error(error instanceof Error ? error.message : "Recherche impossible."));
+      return;
+    }
     add(product.id);
     setQuery("");
     toast.success(`${product.name} ajouté au panier.`);
@@ -515,7 +542,7 @@ export default function PointOfSale() {
       invoiceDiscount: discountPayload(invoiceDiscount),
       applyVat,
       vatRateBasisPoints: applyVat ? vatRateBasisPoints : undefined,
-      items: cart.map(item => ({ productId: item.productId, quantity: item.quantity, discount: discountPayload(item.discount) })),
+      items: cart.map(item => ({ productId: item.productId, quantity: item.quantity, discount: discountPayload(item.discount), ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}) })),
     });
   };
   const recallFromCashier = trpc.posTickets.recall.useMutation({ onError: error => toast.error(error.message) });
@@ -540,7 +567,7 @@ export default function PointOfSale() {
       invoiceDiscount: discountPayload(invoiceDiscount),
       applyVat,
       vatRateBasisPoints: applyVat ? vatRateBasisPoints : undefined,
-      items: cart.map(item => ({ productId: item.productId, quantity: item.quantity, discount: discountPayload(item.discount) })),
+      items: cart.map(item => ({ productId: item.productId, quantity: item.quantity, discount: discountPayload(item.discount), ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}) })),
     });
   };
 
@@ -588,6 +615,7 @@ export default function PointOfSale() {
               <p className="shrink-0 text-sm font-semibold text-foreground">{formatCurrency(line.totalCents)}</p>
             </div>
             <p className="text-xs text-muted-foreground">{formatCurrency(line.unitPriceCents)} l’unité{line.tierMinQuantity ? <span className="font-medium text-primary"> · palier {line.tierMinQuantity}+</span> : null}</p>
+            {line.product.productType === "serial" && <CartSerials serials={line.serialNumbers} onEdit={isOnline && selectedWarehouseId ? () => setSerialPick(line.productId) : undefined} />}
             {line.isLowStock && <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Stock faible · {line.remainingAfterSale} restant · seuil {line.product.minimumQuantity}</p>}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center overflow-hidden rounded-lg border border-border bg-background">
@@ -659,7 +687,7 @@ export default function PointOfSale() {
             <div className="flex flex-col gap-2 xl:flex-row xl:items-center">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input value={query} onChange={event => setQuery(event.target.value)} placeholder="Rechercher un produit ou une référence" className="pl-9" />
+                <Input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key !== "Enter" || !query.trim()) return; event.preventDefault(); const code = query.trim().toLowerCase(); /* Douchette : le code arrive suivi d'Entrée. */ if (!products.some(item => item.reference.toLowerCase() === code) && available.length === 1) { add(available[0]!.id); setQuery(""); return; } handleCode(query); }} placeholder="Rechercher, scanner une référence ou un n° de série" aria-label="Rechercher un produit" className="pl-9" />
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" aria-pressed={showPhotos} onClick={() => setShowPhotos(value => !value)}>{showPhotos ? "Masquer les photos" : "Afficher les photos"}</Button>
@@ -723,6 +751,7 @@ export default function PointOfSale() {
         </div>
       )}
       <BarcodeCameraDialog open={cameraOpen} onOpenChange={setCameraOpen} onDetected={handleCode} />
+      {serialPick && selectedWarehouseId && (() => { const product = products.find(item => item.id === serialPick); const line = cart.find(item => item.productId === serialPick); return product ? <SerialPickDialog productId={product.id} productName={product.name} warehouseId={selectedWarehouseId} initial={line?.serialNumbers ?? []} onClose={() => setSerialPick(null)} onConfirm={serials => { setLineSerials(product.id, serials); setSerialPick(null); }} onAddWithout={() => { setSerialPick(null); add(product.id, { skipSerialPick: true }); }} /> : null; })()}
       {pickerEntry && <VariantPicker open name={pickerEntry.name} axes={pickerEntry.axes} variants={pickerEntry.variants.map(variant => ({ ...variant, quantity: variant.quantity - (pendingProductQuantities[variant.id] ?? 0) }))} inCart={Object.fromEntries(cart.map(item => [item.productId, item.quantity]))} onPick={add} onClose={() => setPickerModelId(null)} />}
       <Dialog open={Boolean(sentTicket)} onOpenChange={open => !open && setSentTicket(null)}><DialogContent className="border-border bg-popover text-center text-foreground sm:max-w-sm"><DialogHeader><DialogTitle className="text-center">Envoyé en caisse</DialogTitle></DialogHeader><p className="text-sm text-muted-foreground">Ticket à présenter à la caisse{sentTicket?.label ? ` · ${sentTicket.label}` : ""}</p><p className="font-mono text-6xl font-bold tracking-wider text-primary">N° {formatQueueNumber(sentTicket?.queueNumber)}</p><p className="text-lg font-semibold">{formatCurrency(sentTicket?.totalCents ?? 0)}</p><p className="text-xs text-faint">Vous serez prévenu quand le client aura payé.</p><DialogFooter className="flex-col gap-2 sm:flex-col sm:justify-center"><Button variant="outline" onClick={() => sentTicket && printStub(sentTicket)} className="h-11 w-full"><Printer className="h-4 w-4" />Imprimer le bon (avec QR code)</Button><Button onClick={() => setSentTicket(null)} className="h-11 w-full">Client suivant</Button></DialogFooter></DialogContent></Dialog>
       <CheckoutSheet

@@ -9,7 +9,7 @@ type ReturnSale = {
 type ReturnItem = {
   id: number; productId: number; productName: string; quantity: number;
   returnedQuantity?: number; lineTotalCents: number; lineCostCents: number;
-  vatRateBasisPoints?: number; vatCents?: number; lotsJson?: string | null;
+  vatRateBasisPoints?: number; vatCents?: number; lotsJson?: string | null; serialsJson?: string | null;
 };
 export type ReturnLineInput = { saleItemId: number; quantity: number; restock: boolean };
 

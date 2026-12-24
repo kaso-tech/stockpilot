@@ -334,6 +334,7 @@ export const productModelsRouter = router({
         if (!variant) throw bad("Une ligne ne correspond à aucune variante de ce modèle.");
         if (seen.has(variant.id)) throw bad(`${variantLabel(model.axes, variant.variantValues)} apparaît deux fois.`);
         seen.add(variant.id);
+        if (variant.productType === "serial") throw bad(`${variantLabel(model.axes, variant.variantValues)} est suivi par numéro de série : enregistrez son entrée dans Mouvements, avec les numéros.`);
         if (variant.productType === "lot" && !input.lot) throw bad("Ces variantes sont suivies par lot : indiquez le numéro de lot et la date de péremption.");
         const local = await creditWarehouseStock(tx, ctx.user.companyId, warehouse.id, variant.id, line.quantity);
         await tx.update(products).set({ quantity: sql`${products.quantity} + ${line.quantity}` }).where(eq(products.id, variant.id));
