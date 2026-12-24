@@ -757,6 +757,13 @@
       "when": 1798147109724,
       "tag": "0107_packagings_barcodes",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "5",
+      "when": 1798148671507,
+      "tag": "0108_decimal_quantities",
+      "breakpoints": true
     }
   ]
 }

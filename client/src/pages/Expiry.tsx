@@ -1,4 +1,5 @@
 import { EmptyState, PageHeader, Panel, StatCard, StatGrid } from "@/components/page";
+import { formatQuantity } from "@shared/quantity";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -84,7 +85,7 @@ function LotList({ rows, canWriteOff, onWriteOff }: { rows: LotRow[]; canWriteOf
       </div>
       <div className="flex items-center gap-3">
         <div className="sm:text-right">
-          <p className="text-sm font-semibold">{row.quantity} {row.unit}</p>
+          <p className="text-sm font-semibold">{formatQuantity(row.quantity)} {row.unit}</p>
           <p className="text-xs text-muted-foreground">{formatCurrency(row.valueCents)}</p>
         </div>
         <div className="flex-1 text-right sm:w-36 sm:flex-none">
@@ -108,7 +109,7 @@ function WriteOffDialog({ rows, onClose }: { rows: LotRow[]; onClose: () => void
   const invalid = single ? !Number.isInteger(quantityValue) || quantityValue < 1 || quantityValue > single.quantity : false;
   const writeOff = trpc.expiry.writeOff.useMutation({
     onSuccess: result => {
-      toast.success(`${result.quantity} unité(s) retirée(s) · perte ${formatCurrency(result.valueCents)}`);
+      toast.success(`${formatQuantity(result.quantity)} unité(s) retirée(s) · perte ${formatCurrency(result.valueCents)}`);
       void utils.expiry.invalidate(); void utils.products.invalidate(); void utils.movements.list.invalidate(); void utils.warehouses.invalidate();
       onClose();
     },
@@ -118,13 +119,13 @@ function WriteOffDialog({ rows, onClose }: { rows: LotRow[]; onClose: () => void
     <DialogContent className="sm:max-w-md">
       <DialogHeader>
         <DialogTitle>{single ? `Retirer le lot ${single.lotNumber}` : `Retirer ${rows.length} lots périmés`}</DialogTitle>
-        <DialogDescription>{single ? `${single.productName} · ${single.warehouseName} · ${single.quantity} ${single.unit} en stock` : "Les unités sortent du stock et la perte est enregistrée avec sa valeur."}</DialogDescription>
+        <DialogDescription>{single ? `${single.productName} · ${single.warehouseName} · ${formatQuantity(single.quantity)} ${single.unit} en stock` : "Les unités sortent du stock et la perte est enregistrée avec sa valeur."}</DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-3">
         {single && <div className="flex flex-col gap-1.5"><Label htmlFor="writeoff-qty">Quantité à retirer</Label><Input id="writeoff-qty" type="number" inputMode="numeric" min={1} max={single.quantity} value={quantity} onChange={event => setQuantity(event.target.value)} /></div>}
         <div className="flex flex-col gap-1.5"><Label>Motif</Label><div className="flex flex-wrap gap-2">{(Object.keys(REASONS) as Reason[]).map(key => <button key={key} type="button" onClick={() => setReason(key)} className={`rounded-lg border px-3 py-1.5 text-sm ${reason === key ? "border-primary bg-primary-soft text-primary" : "border-border"}`}>{REASONS[key]}</button>)}</div></div>
         <div className="flex flex-col gap-1.5"><Label htmlFor="writeoff-note">Note {reason === "other" ? "*" : "(facultatif)"}</Label><Input id="writeoff-note" maxLength={255} value={note} onChange={event => setNote(event.target.value)} placeholder="Ex. détruit en présence du gérant" /></div>
-        {!single && <ul className="max-h-40 overflow-y-auto rounded-lg border border-border text-xs">{rows.map(row => <li key={row.id} className="flex justify-between gap-2 border-b border-border px-3 py-1.5 last:border-0"><span>{row.productName} · lot {row.lotNumber}</span><span>{row.quantity} {row.unit}</span></li>)}</ul>}
+        {!single && <ul className="max-h-40 overflow-y-auto rounded-lg border border-border text-xs">{rows.map(row => <li key={row.id} className="flex justify-between gap-2 border-b border-border px-3 py-1.5 last:border-0"><span>{row.productName} · lot {row.lotNumber}</span><span>{formatQuantity(row.quantity)} {row.unit}</span></li>)}</ul>}
         <p className="rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive">Perte enregistrée : <strong>{formatCurrency(valueCents)}</strong></p>
       </div>
       <DialogFooter>
@@ -164,11 +165,11 @@ function LotRecall() {
             <p className="text-sm font-medium">{sale.customerName ?? "Client de passage"}{sale.customerPhone ? <span className="font-normal text-muted-foreground"> · {sale.customerPhone}</span> : null}</p>
             <p className="text-xs text-muted-foreground"><Link href={`/factures/${sale.saleId}`} className="hover:text-primary">{sale.invoiceNumber}</Link> · {formatDate(sale.createdAt, true)} · {sale.warehouseName ?? ""}</p>
           </div>
-          <div className="text-right text-sm"><p className="font-semibold">{sale.quantity} × {sale.productName}</p>{sale.returnedQuantity ? <p className="text-xs text-muted-foreground">{sale.returnedQuantity} retourné(s)</p> : null}</div>
+          <div className="text-right text-sm"><p className="font-semibold">{formatQuantity(sale.quantity)} × {sale.productName}</p>{sale.returnedQuantity ? <p className="text-xs text-muted-foreground">{formatQuantity(sale.returnedQuantity)} retourné(s)</p> : null}</div>
         </li>)}</ul> : <EmptyState icon={ShieldAlert} title="Aucune vente trouvée pour ce lot" detail="Seules les ventes enregistrées depuis le suivi des lots sont retrouvées." />}
       </Panel>
-      {data.stock.length > 0 && <Panel><h2 className="border-b border-border px-4 py-3 text-sm font-semibold">Stock restant</h2><ul className="divide-y divide-border">{data.stock.map(row => <li key={row.id} className="flex justify-between gap-3 px-4 py-2.5 text-sm"><span>{row.productName} · {row.warehouseName}</span><span>{row.quantity} {row.unit}{row.expiryDate ? ` · exp. ${formatLotDate(row.expiryDate)}` : ""}</span></li>)}</ul></Panel>}
-      {data.transfers.length > 0 && <Panel><h2 className="border-b border-border px-4 py-3 text-sm font-semibold">Transferts</h2><ul className="divide-y divide-border">{data.transfers.map(row => <li key={`${row.transferId}-${row.productName}`} className="flex justify-between gap-3 px-4 py-2.5 text-sm"><Link href="/transferts-stock" className="hover:text-primary">{row.transferNumber}</Link><span>{row.quantity} × {row.productName} · {formatDate(row.createdAt)}</span></li>)}</ul></Panel>}
+      {data.stock.length > 0 && <Panel><h2 className="border-b border-border px-4 py-3 text-sm font-semibold">Stock restant</h2><ul className="divide-y divide-border">{data.stock.map(row => <li key={row.id} className="flex justify-between gap-3 px-4 py-2.5 text-sm"><span>{row.productName} · {row.warehouseName}</span><span>{formatQuantity(row.quantity)} {row.unit}{row.expiryDate ? ` · exp. ${formatLotDate(row.expiryDate)}` : ""}</span></li>)}</ul></Panel>}
+      {data.transfers.length > 0 && <Panel><h2 className="border-b border-border px-4 py-3 text-sm font-semibold">Transferts</h2><ul className="divide-y divide-border">{data.transfers.map(row => <li key={`${row.transferId}-${row.productName}`} className="flex justify-between gap-3 px-4 py-2.5 text-sm"><Link href="/transferts-stock" className="hover:text-primary">{row.transferNumber}</Link><span>{formatQuantity(row.quantity)} × {row.productName} · {formatDate(row.createdAt)}</span></li>)}</ul></Panel>}
     </>)}
   </div>;
 }
@@ -181,7 +182,7 @@ function WriteOffHistory() {
     {isLoading ? <p className="p-4 text-sm text-muted-foreground">Chargement…</p> : rows.length ? <ul className="divide-y divide-border">{rows.map(row => <li key={row.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1"><p className="text-sm font-medium">{row.productName}</p><p className="text-xs text-muted-foreground">Lot {row.lotNumber}{row.expiryDate ? ` · exp. ${formatLotDate(row.expiryDate)}` : ""} · {row.warehouseName} · {formatDate(row.createdAt, true)}{row.note ? ` · ${row.note}` : ""}</p></div>
       <Badge variant="outline">{REASONS[row.reason as Reason]}</Badge>
-      <div className="w-28 text-right"><p className="text-sm font-semibold">{row.quantity} {row.unit}</p><p className="text-xs text-destructive">{formatCurrency(row.valueCents)}</p></div>
+      <div className="w-28 text-right"><p className="text-sm font-semibold">{formatQuantity(row.quantity)} {row.unit}</p><p className="text-xs text-destructive">{formatCurrency(row.valueCents)}</p></div>
     </li>)}</ul> : <EmptyState icon={Trash2} title="Aucun retrait enregistré" />}
   </Panel>;
 }

@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { formatQuantity } from "@shared/quantity";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,7 +30,7 @@ export function PackagingSection({ product, packagings, canManage, showCosts, wh
       <div className="flex flex-wrap gap-2">{onPrintLabels && <Button size="sm" variant="outline" onClick={onPrintLabels}><Printer className="h-4 w-4" />Étiquettes</Button>}{canManage && <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{packagings.length ? "Modifier" : <><Plus className="h-4 w-4" />Ajouter</>}</Button>}</div>
     </div>
     {packagings.length ? <>
-      {breakdown && <p className="mt-3 rounded-lg bg-primary-soft px-3 py-2 text-sm text-primary">Stock : <strong>{breakdown}</strong> ({product.quantity} {plural(product.unit, product.quantity)})</p>}
+      {breakdown && <p className="mt-3 rounded-lg bg-primary-soft px-3 py-2 text-sm text-primary">Stock : <strong>{breakdown}</strong> ({formatQuantity(product.quantity)} {plural(product.unit, product.quantity)})</p>}
       <ul className="mt-3 divide-y divide-border rounded-lg border border-border">{packagings.map(row => { const prices = packagingPrices(row, product); return <li key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2.5 text-sm">
         <span className="min-w-0 flex-1"><span className="font-medium">{packagingLabel(row, product.unit)}</span>{!row.sellable && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">Achat seulement</span>}<span className="block font-mono text-xs text-muted-foreground">{row.barcode ?? "Sans code-barres"}</span></span>
         <span className="text-right text-xs text-muted-foreground"><span className="block text-sm font-semibold text-foreground">{formatCurrency(prices.retailPriceCents)}</span>{wholesale && prices.wholesalePriceCents > 0 && <span className="block">Gros {formatCurrency(prices.wholesalePriceCents)}</span>}{showCosts && <span className="block">Achat {formatCurrency(prices.purchasePriceCents)}</span>}</span>

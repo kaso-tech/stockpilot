@@ -1,4 +1,5 @@
 import type { SoldLot } from "./productTypes";
+import { roundQty } from "./quantity";
 
 /** Règles de péremption communes au serveur et aux écrans (dates « AAAA-MM-JJ »). */
 
@@ -59,12 +60,12 @@ export function restockLots(soldLots: readonly SoldLot[], alreadyReturned: numbe
     const lot = soldLots[index];
     let available = lot.quantity;
     const skipped = Math.min(skip, available);
-    available -= skipped;
-    skip -= skipped;
+    available = roundQty(available - skipped);
+    skip = roundQty(skip - skipped);
     if (available <= 0) continue;
     const taken = Math.min(available, remaining);
     result.push({ lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: taken });
-    remaining -= taken;
+    remaining = roundQty(remaining - taken);
   }
   return result;
 }

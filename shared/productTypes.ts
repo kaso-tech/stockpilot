@@ -1,3 +1,4 @@
+import { formatQuantity } from "./quantity";
 /**
  * Profils de produit : ce que l'application suit pour chaque article.
  * - standard : stock en quantité (comportement historique) ;
@@ -42,7 +43,7 @@ export function withSellableStock<T extends { productType?: string | null; quant
 
 /** Libellé de stock affiché dans les listes (« 12 pièces » ou « Service »). */
 export function stockLabel(product: { productType?: string | null; quantity: number; unit?: string | null }): string {
-  return isStockless(product) ? "Service" : `${product.quantity}${product.unit ? ` ${product.unit}` : ""}`;
+  return isStockless(product) ? "Service" : `${formatQuantity(product.quantity)}${product.unit ? ` ${product.unit}` : ""}`;
 }
 
 /** Réglage entreprise « Types de produits » stocké sous la forme « lot,service ». */

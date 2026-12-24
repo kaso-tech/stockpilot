@@ -5,6 +5,7 @@
  * n'est qu'un multiple avec son propre nom, son code-barres et ses prix. Une ligne vendue « 2 cartons
  * de 24 » sort 48 unités du stock.
  */
+import { formatQuantity, roundQty } from "./quantity";
 
 export const MAX_PACKAGINGS_PER_PRODUCT = 6;
 export const MAX_UNITS_PER_PACKAGE = 100_000;
@@ -53,7 +54,8 @@ export function plural(word: string, count: number) {
   if (Math.abs(count) < 2 || !word) return word;
   const parts = word.split(" ");
   const first = parts[0]!;
-  if (/[sxz]$/i.test(first)) return word;
+  // Symboles d'unité (kg, m, L…) : invariables.
+  if (/[sxz]$/i.test(first) || /^(kg|g|mg|l|ml|cl|dl|m|cm|mm|km|m²|m³|m2|m3|t|ha)$/i.test(first)) return word;
   if (/(au|eau|eu)$/i.test(first)) parts[0] = `${first}x`;
   else if (/al$/i.test(first) && first.length > 3) parts[0] = `${first.slice(0, -2)}aux`;
   else parts[0] = `${first}s`;
@@ -71,11 +73,11 @@ export function packagingLabel(packaging: PackagingLike, unit: string) {
  */
 export function stockBreakdown(quantity: number, packagings: PackagingLike[], unit: string) {
   const parts: Array<{ label: string; count: number }> = [];
-  let rest = Math.max(0, Math.trunc(quantity));
+  let rest = roundQty(Math.max(0, quantity));
   const sorted = [...packagings].filter(item => item.unitsPerPackage > 1).sort((a, b) => b.unitsPerPackage - a.unitsPerPackage);
   for (const packaging of sorted) {
     const count = Math.floor(rest / packaging.unitsPerPackage);
-    if (count > 0) { parts.push({ label: plural(packaging.name.toLowerCase(), count), count }); rest -= count * packaging.unitsPerPackage; }
+    if (count > 0) { parts.push({ label: plural(packaging.name.toLowerCase(), count), count }); rest = roundQty(rest - count * packaging.unitsPerPackage); }
   }
   if (rest > 0 || parts.length === 0) parts.push({ label: plural(unit, rest), count: rest });
   return parts;
@@ -86,7 +88,7 @@ export function stockBreakdownLabel(quantity: number, packagings: PackagingLike[
   if (!packagings.some(item => item.unitsPerPackage > 1) || quantity <= 0) return null;
   const parts = stockBreakdown(quantity, packagings, unit);
   if (parts.length === 1 && parts[0]!.label === plural(unit, quantity)) return null;
-  return parts.map(part => `${part.count} ${part.label}`).join(" + ");
+  return parts.map(part => `${formatQuantity(part.count)} ${part.label}`).join(" + ");
 }
 
 /** Ligne vendue ou commandée : quantité et prix affichés dans le conditionnement choisi. */
@@ -98,14 +100,14 @@ export function isPackagedLine(line: PackagedLine): line is PackagedLine & { pac
 
 /** Quantité et prix à imprimer : « 2 cartons (48 pièces) » au prix du carton, sinon la quantité en unités. */
 export function displayLine(line: PackagedLine, unit = "unité") {
-  if (!isPackagedLine(line)) return { quantity: line.quantity, quantityLabel: String(line.quantity), unitPriceCents: line.unitPriceCents, packagingNote: null as string | null };
-  const packs = line.quantity / line.unitsPerPackage;
+  if (!isPackagedLine(line)) return { quantity: line.quantity, quantityLabel: formatQuantity(line.quantity), unitPriceCents: line.unitPriceCents, packagingNote: null as string | null };
+  const packs = roundQty(line.quantity / line.unitsPerPackage);
   const whole = Number.isInteger(packs);
   return {
     quantity: whole ? packs : line.quantity,
-    quantityLabel: whole ? `${packs} ${plural(line.packagingName.toLowerCase(), packs)}` : String(line.quantity),
+    quantityLabel: whole ? `${packs} ${plural(line.packagingName.toLowerCase(), packs)}` : formatQuantity(line.quantity),
     unitPriceCents: whole ? line.packagePriceCents : line.unitPriceCents,
-    packagingNote: `${line.packagingName} de ${line.unitsPerPackage} ${plural(unit, line.unitsPerPackage)} · ${line.quantity} ${plural(unit, line.quantity)}`,
+    packagingNote: `${line.packagingName} de ${line.unitsPerPackage} ${plural(unit, line.unitsPerPackage)} · ${formatQuantity(line.quantity)} ${plural(unit, line.quantity)}`,
   };
 }
 

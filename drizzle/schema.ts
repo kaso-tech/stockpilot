@@ -1,5 +1,11 @@
 import { boolean, decimal, index, int, json, mysqlEnum, mysqlTable, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
 import type { CategoryAttribute, ProductAttributes } from "../shared/productTypes";
+
+/**
+ * Quantité de stock : décimale (3 chiffres après la virgule) pour vendre au poids ou à la mesure
+ * (2,5 kg, 1,75 m) ; lue comme un nombre JavaScript. Les produits « à l'unité » gardent des entiers.
+ */
+const qty = (name: string) => decimal(name, { precision: 14, scale: 3, mode: "number" });
 import type { VariantAxis, VariantValues } from "../shared/variants";
 
 export const companies = mysqlTable("companies", {
@@ -364,8 +370,8 @@ export const purchaseOrderItems = mysqlTable("purchaseOrderItems", {
   productName: varchar("productName", { length: 200 }).notNull(),
   productReference: varchar("productReference", { length: 80 }).notNull(),
   unit: varchar("unit", { length: 30 }).notNull(),
-  quantity: int("quantity").notNull(),
-  receivedQuantity: int("receivedQuantity").notNull().default(0),
+  quantity: qty("quantity").notNull(),
+  receivedQuantity: qty("receivedQuantity").notNull().default(0),
   purchasePriceCents: int("purchasePriceCents").notNull(),
   lineTotalCents: int("lineTotalCents").notNull(),
   /** Commande par conditionnement : quantités en unités de base, prix d'achat figé du conditionnement. */
@@ -389,8 +395,8 @@ export const products = mysqlTable("products", {
   purchasePriceCents: int("purchasePriceCents").notNull().default(0),
   retailPriceCents: int("retailPriceCents").notNull().default(0),
   wholesalePriceCents: int("wholesalePriceCents").notNull().default(0),
-  quantity: int("quantity").notNull().default(0),
-  minimumQuantity: int("minimumQuantity").notNull().default(0),
+  quantity: qty("quantity").notNull().default(0),
+  minimumQuantity: qty("minimumQuantity").notNull().default(0),
   /** Taux de TVA propre au produit (points de base) ; NULL reprend le taux entreprise. */
   vatRateBasisPoints: int("vatRateBasisPoints"),
   supplierId: int("supplierId"),
@@ -398,6 +404,8 @@ export const products = mysqlTable("products", {
   imageThumbUrl: varchar("imageThumbUrl", { length: 512 }),
   /** Profil : standard (quantité), lot (lot + péremption obligatoires), serial (numéro par unité), service (sans stock). */
   productType: mysqlEnum("productType", ["standard", "lot", "service", "serial"]).notNull().default("standard"),
+  /** Vente au poids ou à la mesure : quantités décimales autorisées (2,5 kg, 1,75 m). */
+  decimalQuantities: boolean("decimalQuantities").notNull().default(false),
   /** Garantie en mois, comptée à partir de la vente (profil numéro de série). */
   warrantyMonths: int("warrantyMonths"),
   /** Code-barres imprimé ou du fabricant (EAN-13, Code 128…), lu en caisse en plus de la référence. */
@@ -444,7 +452,7 @@ export const warehouseStocks = mysqlTable("warehouseStocks", {
   companyId: int("companyId").notNull(),
   warehouseId: int("warehouseId").notNull(),
   productId: int("productId").notNull(),
-  quantity: int("quantity").notNull().default(0),
+  quantity: qty("quantity").notNull().default(0),
   averageCostCents: int("averageCostCents").notNull().default(0),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -462,7 +470,7 @@ export const stockLots = mysqlTable("stockLots", {
   productId: int("productId").notNull(),
   lotNumber: varchar("lotNumber", { length: 80 }).notNull(),
   expiryDate: varchar("expiryDate", { length: 10 }),
-  quantity: int("quantity").notNull(),
+  quantity: qty("quantity").notNull(),
   unitCostCents: int("unitCostCents").notNull().default(0),
   receivedAt: timestamp("receivedAt").defaultNow().notNull(),
 }, table => [
@@ -547,7 +555,7 @@ export const stockLotWriteOffs = mysqlTable("stockLotWriteOffs", {
   productId: int("productId").notNull(),
   lotNumber: varchar("lotNumber", { length: 80 }).notNull(),
   expiryDate: varchar("expiryDate", { length: 10 }),
-  quantity: int("quantity").notNull(),
+  quantity: qty("quantity").notNull(),
   unitCostCents: int("unitCostCents").notNull().default(0),
   valueCents: int("valueCents").notNull().default(0),
   reason: mysqlEnum("reason", ["expired", "damaged", "other"]).notNull(),
@@ -562,7 +570,7 @@ export const warehouseReorderThresholds = mysqlTable("warehouseReorderThresholds
   companyId: int("companyId").notNull(),
   warehouseId: int("warehouseId").notNull(),
   productId: int("productId").notNull(),
-  threshold: int("threshold").notNull().default(0),
+  threshold: qty("threshold").notNull().default(0),
   updatedByUserId: int("updatedByUserId").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -577,8 +585,8 @@ export const warehouseStockAlerts = mysqlTable("warehouseStockAlerts", {
   companyId: int("companyId").notNull(),
   warehouseId: int("warehouseId").notNull(),
   productId: int("productId").notNull(),
-  threshold: int("threshold").notNull(),
-  observedQuantity: int("observedQuantity").notNull(),
+  threshold: qty("threshold").notNull(),
+  observedQuantity: qty("observedQuantity").notNull(),
   coverageDays: decimal("coverageDays", { precision: 10, scale: 1 }),
   urgency: mysqlEnum("urgency", ["critical", "high", "medium"]).notNull().default("medium"),
   status: mysqlEnum("status", ["active", "resolved"]).notNull().default("active"),
@@ -625,7 +633,7 @@ export const stockTransferItems = mysqlTable("stockTransferItems", {
   productName: varchar("productName", { length: 200 }).notNull(),
   productReference: varchar("productReference", { length: 80 }).notNull(),
   unit: varchar("unit", { length: 30 }).notNull(),
-  quantity: int("quantity").notNull(),
+  quantity: qty("quantity").notNull(),
   lotsJson: text("lotsJson"),
   /** Numéros de série expédiés (JSON : liste de numéros). */
   serialsJson: text("serialsJson"),
@@ -1077,7 +1085,7 @@ export const saleItems = mysqlTable("saleItems", {
   productId: int("productId").notNull(),
   productName: varchar("productName", { length: 200 }).notNull(),
   productReference: varchar("productReference", { length: 80 }).notNull(),
-  quantity: int("quantity").notNull(),
+  quantity: qty("quantity").notNull(),
   unitPriceCents: int("unitPriceCents").notNull(),
   purchasePriceCents: int("purchasePriceCents").notNull(),
   discountType: mysqlEnum("discountType", ["none", "percent", "fixed"]).notNull().default("none"),
@@ -1086,7 +1094,7 @@ export const saleItems = mysqlTable("saleItems", {
   lineSubtotalCents: int("lineSubtotalCents").notNull().default(0),
   lineTotalCents: int("lineTotalCents").notNull(),
   lineCostCents: int("lineCostCents").notNull(),
-  returnedQuantity: int("returnedQuantity").notNull().default(0),
+  returnedQuantity: qty("returnedQuantity").notNull().default(0),
   /** Lots sortis à l'encaissement (JSON : lotNumber, expiryDate, quantity) — traçabilité et rappel de lot. */
   lotsJson: text("lotsJson"),
   /** Numéros de série : choisis au panier, puis ceux réellement sortis à l'encaissement (JSON : liste de numéros). */
@@ -1141,7 +1149,7 @@ export const saleReturnItems = mysqlTable("saleReturnItems", {
   returnId: int("returnId").notNull(),
   saleItemId: int("saleItemId").notNull(),
   productId: int("productId").notNull(),
-  quantity: int("quantity").notNull(),
+  quantity: qty("quantity").notNull(),
   restocked: boolean("restocked").notNull().default(true),
   refundCents: int("refundCents").notNull(),
 }, table => [index("sale_return_items_return_idx").on(table.returnId)]);
@@ -1195,8 +1203,8 @@ export const inventoryItems = mysqlTable("inventoryItems", {
   id: int("id").autoincrement().primaryKey(),
   inventorySessionId: int("inventorySessionId").notNull(),
   productId: int("productId").notNull(),
-  expectedQuantity: int("expectedQuantity").notNull(),
-  countedQuantity: int("countedQuantity"),
+  expectedQuantity: qty("expectedQuantity").notNull(),
+  countedQuantity: qty("countedQuantity"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -1208,9 +1216,9 @@ export const stockMovements = mysqlTable("stockMovements", {
   warehouseId: int("warehouseId"),
   supplierId: int("supplierId"),
   type: mysqlEnum("type", ["entry", "exit", "adjustment"]).notNull(),
-  quantity: int("quantity").notNull(),
-  previousQuantity: int("previousQuantity").notNull(),
-  resultingQuantity: int("resultingQuantity").notNull(),
+  quantity: qty("quantity").notNull(),
+  previousQuantity: qty("previousQuantity").notNull(),
+  resultingQuantity: qty("resultingQuantity").notNull(),
   reason: varchar("reason", { length: 255 }).notNull(),
   createdByUserId: int("createdByUserId").notNull(),
   occurredAt: timestamp("occurredAt").defaultNow().notNull(),
@@ -1221,8 +1229,8 @@ export const stockAlerts = mysqlTable("stockAlerts", {
   id: int("id").autoincrement().primaryKey(),
   companyId: int("companyId").notNull(),
   productId: int("productId").notNull().unique(),
-  threshold: int("threshold").notNull(),
-  observedQuantity: int("observedQuantity").notNull(),
+  threshold: qty("threshold").notNull(),
+  observedQuantity: qty("observedQuantity").notNull(),
   status: mysqlEnum("status", ["active", "resolved"]).notNull().default("active"),
   triggeredAt: timestamp("triggeredAt").defaultNow().notNull(),
   resolvedAt: timestamp("resolvedAt"),

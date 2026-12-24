@@ -1,10 +1,11 @@
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { products, saleItems, sales, stockLots, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks, warehouses } from "../drizzle/schema";
 import { companyScope } from "./companyScope";
 import { classifyWarehouseAlertUrgency, normalizeCoverageDays } from "./warehouseAlertUrgency";
 import { allocateFefo, weightedAverageCost } from "./lotRules";
 import { isExpired, todayIso } from "@shared/expiry";
+import { formatQuantity, roundQty } from "@shared/quantity";
 import { takeSerials, type SerialExit } from "./serials";
 
 type DbTransaction = any;
@@ -59,20 +60,20 @@ export async function syncWarehouseStockAlert(tx: DbTransaction, companyId: numb
 
 /** Débite le stock avec une clause conditionnelle pour bloquer les sorties concurrentes insuffisantes. */
 export async function debitWarehouseStock(tx: DbTransaction, companyId: number | null, warehouseId: number, productId: number, quantity: number, options: { /** Ventes et transferts : un lot périmé ne sort pas (il se retire depuis « Péremptions »). */ excludeExpired?: boolean; label?: string; /** Produit à numéros de série : unités choisies et ce qu’elles deviennent (sinon : retrait, unités sans numéro d’abord). */ serials?: SerialExit } = {}) {
-  const allLots = await tx.select().from(stockLots).where(and(companyScope(stockLots.companyId, companyId), eq(stockLots.warehouseId, warehouseId), eq(stockLots.productId, productId), gte(stockLots.quantity, 1))).orderBy(sql`${stockLots.expiryDate} IS NULL`, sql`${stockLots.expiryDate} ASC`, stockLots.receivedAt).for("update");
+  const allLots = await tx.select().from(stockLots).where(and(companyScope(stockLots.companyId, companyId), eq(stockLots.warehouseId, warehouseId), eq(stockLots.productId, productId), gt(stockLots.quantity, 0))).orderBy(sql`${stockLots.expiryDate} IS NULL`, sql`${stockLots.expiryDate} ASC`, stockLots.receivedAt).for("update");
   const sourceStock = (await tx.select().from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, warehouseId), eq(warehouseStocks.productId, productId))).limit(1))[0];
   let lots = allLots;
   if (options.excludeExpired) {
     const today = todayIso();
-    const expiredQuantity = allLots.filter((lot: { expiryDate: string | null }) => isExpired(lot.expiryDate, today)).reduce((sum: number, lot: { quantity: number }) => sum + lot.quantity, 0);
+    const expiredQuantity = allLots.filter((lot: { expiryDate: string | null }) => isExpired(lot.expiryDate, today)).reduce((sum: number, lot: { quantity: number }) => roundQty(sum + lot.quantity), 0);
     lots = allLots.filter((lot: { expiryDate: string | null }) => !isExpired(lot.expiryDate, today));
-    const available = Math.max(0, Number(sourceStock?.quantity ?? 0) - expiredQuantity);
-    if (expiredQuantity > 0 && quantity > available) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `${options.label ? `« ${options.label} » : ` : ""}${expiredQuantity} unité(s) périmée(s) ne peuvent pas sortir. Disponible : ${available}. Retirez les lots périmés depuis Péremptions.` });
+    const available = Math.max(0, roundQty(Number(sourceStock?.quantity ?? 0) - expiredQuantity));
+    if (expiredQuantity > 0 && quantity > available) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `${options.label ? `« ${options.label} » : ` : ""}${formatQuantity(expiredQuantity)} unité(s) périmée(s) ne peuvent pas sortir. Disponible : ${formatQuantity(available)}. Retirez les lots périmés depuis Péremptions.` });
   }
   // Numéros de série : on choisit les unités avant de débiter, sur le stock de l'entrepôt avant la sortie.
   const productRow = (await tx.select({ productType: products.productType }).from(products).where(eq(products.id, productId)).limit(1))[0];
   const serialNumbers = productRow?.productType === "serial" ? await takeSerials(tx, companyId, warehouseId, productId, quantity, Number(sourceStock?.quantity ?? 0), options.serials, options.label) : [];
-  const trackedQuantity = lots.reduce((sum: number, lot: { quantity: number }) => sum + lot.quantity, 0);
+  const trackedQuantity = lots.reduce((sum: number, lot: { quantity: number }) => roundQty(sum + lot.quantity), 0);
   const trackedToConsume = Math.min(quantity, trackedQuantity);
   const lotAllocations: Array<{ lotNumber: string; expiryDate: string | null; quantity: number; unitCostCents: number }> = [];
   if (trackedToConsume > 0) {
@@ -81,7 +82,7 @@ export async function debitWarehouseStock(tx: DbTransaction, companyId: number |
       const lot = lots.find((candidate: { id: number }) => candidate.id === allocation.lotId);
       if (!lot) continue;
       lotAllocations.push({ lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: allocation.quantity, unitCostCents: lot.unitCostCents });
-      const changed = await tx.update(stockLots).set({ quantity: lot.quantity - allocation.quantity }).where(and(eq(stockLots.id, lot.id), companyScope(stockLots.companyId, companyId), gte(stockLots.quantity, allocation.quantity)));
+      const changed = await tx.update(stockLots).set({ quantity: roundQty(lot.quantity - allocation.quantity) }).where(and(eq(stockLots.id, lot.id), companyScope(stockLots.companyId, companyId), gte(stockLots.quantity, allocation.quantity)));
       const lotAffected = Number((changed as Array<{ affectedRows?: number }>)[0]?.affectedRows ?? 0);
       if (!lotAffected) throw new TRPCError({ code: "CONFLICT", message: "Un lot a changé pendant la sortie. Réessayez." });
     }
@@ -93,7 +94,7 @@ export async function debitWarehouseStock(tx: DbTransaction, companyId: number |
   if (!affected) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Stock insuffisant dans l’entrepôt source." });
   const resultingQuantity = await warehouseStockQuantity(tx, companyId, warehouseId, productId);
   await syncWarehouseStockAlert(tx, companyId, warehouseId, productId, resultingQuantity);
-  return { previousQuantity: resultingQuantity + quantity, resultingQuantity, lotAllocations, serialNumbers, unitCostCents: Number(sourceStock?.averageCostCents ?? 0) };
+  return { previousQuantity: roundQty(resultingQuantity + quantity), resultingQuantity, lotAllocations, serialNumbers, unitCostCents: Number(sourceStock?.averageCostCents ?? 0) };
 }
 
 /** Crédit atomiquement une ligne de stock, en la créant au besoin. */
@@ -105,7 +106,7 @@ export async function creditWarehouseStock(tx: DbTransaction, companyId: number 
     .onDuplicateKeyUpdate({ set: { quantity: sql`${warehouseStocks.quantity} + ${quantity}`, averageCostCents } });
   const resultingQuantity = await warehouseStockQuantity(tx, companyId, warehouseId, productId);
   await syncWarehouseStockAlert(tx, companyId, warehouseId, productId, resultingQuantity);
-  return { previousQuantity: resultingQuantity - quantity, resultingQuantity };
+  return { previousQuantity: roundQty(resultingQuantity - quantity), resultingQuantity };
 }
 
 export function transferNumber() {

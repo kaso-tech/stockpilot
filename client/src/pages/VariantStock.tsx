@@ -1,4 +1,5 @@
 import { EmptyState, PageHeader, Panel, StatCard, StatGrid } from "@/components/page";
+import { formatQuantity } from "@shared/quantity";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { Button } from "@/components/ui/button";
 import { downloadCsv } from "@/lib/csv";
@@ -43,7 +44,7 @@ export default function VariantStock() {
             <Button size="sm" variant="outline" onClick={() => exportAxis(axis)}><Download className="h-4 w-4" />Exporter</Button>
           </div>
           <ul className="divide-y divide-border md:hidden">{axis.values.map(row => { const coverage = row.sold > 0 ? Math.round(row.quantity / (row.sold / days)) : null; return <li key={row.value} className="px-4 py-3">
-              <div className="flex items-center justify-between gap-3"><span className="font-semibold">{row.value}</span><span className="text-sm font-bold">{row.quantity} en stock</span></div>
+              <div className="flex items-center justify-between gap-3"><span className="font-semibold">{row.value}</span><span className="text-sm font-bold">{formatQuantity(row.quantity)} en stock</span></div>
               <span className="mt-1.5 block h-1.5 rounded-full bg-muted"><span className={`block h-1.5 rounded-full ${row.quantity <= 0 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${Math.max(row.quantity > 0 ? 3 : 0, (row.quantity / max) * 100)}%` }} /></span>
               <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">{!data.costsHidden && <span>{formatCurrency(row.stockCostCents)}</span>}<span className={row.outOfStock ? "font-semibold text-destructive" : ""}>{row.outOfStock} rupture(s) sur {row.variants}</span><span>{row.sold} vendu(s)</span>{coverage !== null && <span className={coverage < 14 ? "font-semibold text-warning" : ""}>{coverage} j de stock</span>}</p>
             </li>; })}</ul>
@@ -55,7 +56,7 @@ export default function VariantStock() {
                 const coverage = row.sold > 0 ? Math.round(row.quantity / (row.sold / days)) : null;
                 return <tr key={row.value}>
                   <td className="px-4 py-2.5 font-semibold">{row.value}</td>
-                  <td className="px-4 py-2.5"><div className="flex items-center gap-2"><span className="w-12 font-semibold">{row.quantity}</span><span className="h-2 flex-1 rounded-full bg-muted"><span className={`block h-2 rounded-full ${row.quantity <= 0 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${Math.max(row.quantity > 0 ? 3 : 0, (row.quantity / max) * 100)}%` }} /></span></div></td>
+                  <td className="px-4 py-2.5"><div className="flex items-center gap-2"><span className="w-12 font-semibold">{formatQuantity(row.quantity)}</span><span className="h-2 flex-1 rounded-full bg-muted"><span className={`block h-2 rounded-full ${row.quantity <= 0 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${Math.max(row.quantity > 0 ? 3 : 0, (row.quantity / max) * 100)}%` }} /></span></div></td>
                   {!data.costsHidden && <td className="px-4 py-2.5 text-right">{formatCurrency(row.stockCostCents)}</td>}
                   <td className={`px-4 py-2.5 text-right ${row.outOfStock ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{row.outOfStock} sur {row.variants}{row.low ? <span className="ml-1 text-xs text-warning">· {row.low} au seuil</span> : null}</td>
                   <td className="px-4 py-2.5 text-right">{row.sold}<span className="block text-xs text-muted-foreground">{formatCurrency(row.revenueCents)}</span></td>

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { MAX_CENTS, MAX_QUANTITY } from "./numericLimits";
 import { computeVatBreakdown } from "../shared/pricing";
+import { hasAtMostThreeDecimals, roundQty } from "../shared/quantity";
 
 type ReturnSale = {
   totalCents: number; deliveryFeeCents: number; amountPaidCents: number;
@@ -35,7 +36,7 @@ export function calculatePartialReturn(sale: ReturnSale, items: ReturnItem[], li
   const requested = new Map<number, ReturnLineInput>();
   for (const line of lines) {
     if (requested.has(line.saleItemId)) throw new Error("Une ligne ne peut apparaître qu’une fois dans un retour.");
-    if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > MAX_QUANTITY) throw new Error("La quantité retournée est invalide.");
+    if (!Number.isFinite(line.quantity) || !hasAtMostThreeDecimals(line.quantity) || line.quantity <= 0 || line.quantity > MAX_QUANTITY) throw new Error("La quantité retournée est invalide.");
     requested.set(line.saleItemId, line);
   }
   const selected = items.filter(item => requested.has(item.id));
@@ -49,7 +50,7 @@ export function calculatePartialReturn(sale: ReturnSale, items: ReturnItem[], li
   const returned = selected.map(item => {
     const line = requested.get(item.id)!;
     const already = item.returnedQuantity ?? 0;
-    if (!Number.isInteger(item.quantity) || item.quantity < 1 || line.quantity > item.quantity - already) throw new Error(`La quantité rendue dépasse la quantité restante pour ${item.productName}.`);
+    if (!(item.quantity > 0) || line.quantity > roundQty(item.quantity - already)) throw new Error(`La quantité rendue dépasse la quantité restante pour ${item.productName}.`);
     const budget = budgets[items.indexOf(item)] ?? 0;
     const refundCents = Math.round(budget * (already + line.quantity) / item.quantity) - Math.round(budget * already / item.quantity);
     const costCents = Math.round(item.lineCostCents * (already + line.quantity) / item.quantity) - Math.round(item.lineCostCents * already / item.quantity);
@@ -58,7 +59,7 @@ export function calculatePartialReturn(sale: ReturnSale, items: ReturnItem[], li
   });
   const refundCents = Math.min(sale.amountPaidCents, returned.reduce((sum, line) => sum + line.refundCents, 0));
   const costCents = returned.reduce((sum, line) => sum + line.costCents, 0);
-  const fullyReturned = items.every(item => item.quantity - (item.returnedQuantity ?? 0) - (requested.get(item.id)?.quantity ?? 0) <= 0);
+  const fullyReturned = items.every(item => roundQty(item.quantity - (item.returnedQuantity ?? 0) - (requested.get(item.id)?.quantity ?? 0)) <= 0);
   return { returned, refundCents, costCents, fullyReturned };
 }
 

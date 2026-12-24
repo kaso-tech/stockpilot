@@ -1,3 +1,4 @@
+import { formatQuantity } from "@shared/quantity";
 let activeCurrency: "USD" | "EUR" | "XOF" = "XOF";
 export type PriceGrouping = "space" | "comma" | "none";
 export type PriceRounding = "none" | "unit" | "ten" | "hundred" | "thousand";
@@ -36,7 +37,7 @@ export function formatDate(value: Date | string | number | null | undefined, wit
 }
 
 export function formatSignedQuantity(quantity: number) {
-  return `${quantity > 0 ? "+" : ""}${quantity}`;
+  return `${quantity > 0 ? "+" : ""}${formatQuantity(quantity)}`;
 }
 
 export const movementLabels = {

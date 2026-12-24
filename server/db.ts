@@ -29,7 +29,9 @@ let _db: ReturnType<typeof drizzle> | null = null;
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      // decimalNumbers : les colonnes DECIMAL (quantités au poids ou à la mesure) et les SUM()
+      // arrivent en nombres JavaScript plutôt qu'en texte.
+      _db = drizzle({ connection: { uri: process.env.DATABASE_URL, decimalNumbers: true } });
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;

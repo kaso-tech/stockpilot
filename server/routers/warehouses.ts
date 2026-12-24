@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, sql, ne } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { quantitySchema } from "@shared/quantity";
 import { auditLogs, products, sellerCredentials, sellerWarehouseAssignments, stockLots, stockTransfers, userWarehousePreferences, users, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks, warehouses } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { adminProcedure, permissionProcedure, protectedProcedure, router } from "../_core/trpc";
@@ -189,7 +190,7 @@ export const warehousesRouter = router({
       // threshold : seuil propre à l'entrepôt (éditable) ; effectiveThreshold : celui réellement appliqué ; low : même règle que l'accueil.
       return productsWithStock.map(product => ({ ...product, threshold: thresholds.find(item => item.productId === product.productId)?.threshold ?? 0, effectiveThreshold: effective.get(product.productId) ?? 0, low: low.has(product.productId), alert: alerts.find(item => item.productId === product.productId) ?? null, canAcknowledge }));
     }),
-    set: permissionProcedure("stock.adjust").input(z.object({ warehouseId: z.number().int().positive(), productId: z.number().int().positive(), threshold: z.number().int().min(0).max(1_000_000) })).mutation(async ({ ctx, input }) => {
+    set: permissionProcedure("stock.adjust").input(z.object({ warehouseId: z.number().int().positive(), productId: z.number().int().positive(), threshold: quantitySchema({ min: "zero" }) })).mutation(async ({ ctx, input }) => {
       const db = await dbOrThrow();
       await db.transaction(async tx => {
         const warehouse = await assertSellerWarehouseAccess(tx, ctx.user, input.warehouseId, { requireActive: true, permission: "manage_thresholds" });

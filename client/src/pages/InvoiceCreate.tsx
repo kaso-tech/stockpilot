@@ -1,4 +1,6 @@
 import { CartSerials, SerialPickDialog } from "@/components/SerialFields";
+import { QuantityInput } from "@/components/QuantityInput";
+import { formatQuantity, roundQty } from "@shared/quantity";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { SERVICE_SELLABLE_QUANTITY, withSellableStock } from "@shared/productTypes";
 import { DraftNumberInput } from "@/components/DraftNumberInput";
@@ -227,14 +229,14 @@ export default function InvoiceCreate({
           );
       const unitPriceCents =
         line.manualUnitPriceCents ?? pricing.unitPriceCents;
-      const subtotalCents = unitPriceCents * line.quantity;
+      const subtotalCents = Math.round(unitPriceCents * line.quantity);
       const discountCents = calculateDiscount(subtotalCents, line.discount);
       return {
         ...line,
         product,
         packaging,
         unitsPerLine: packaging ? packaging.unitsPerPackage : 1,
-        maxQuantity: Math.floor(product.quantity / (packaging ? packaging.unitsPerPackage : 1)),
+        maxQuantity: packaging ? Math.floor(roundQty(product.quantity / packaging.unitsPerPackage)) : roundQty(product.quantity),
         tariffCents: pricing.unitPriceCents,
         unitPriceCents,
         tierMinQuantity: pricing.tierMinQuantity,
@@ -335,7 +337,7 @@ export default function InvoiceCreate({
   };
   /** Nombre d'unités de base d'une ligne (1 pour la pièce, 24 pour un carton de 24). */
   const unitsOf = (item: CartItem) => item.packagingId ? products.find(product => product.id === item.productId)?.packagings.find(value => value.id === item.packagingId)?.unitsPerPackage ?? 1 : 1;
-  const maxFor = (item: CartItem, stock: number) => Math.floor(stock / unitsOf(item));
+  const maxFor = (item: CartItem, stock: number) => unitsOf(item) > 1 ? Math.floor(roundQty(stock / unitsOf(item))) : roundQty(stock);
   const addUnit = (productId: number, packagingId: number | null = null) =>
     setCart(current => {
       const product = products.find(item => item.id === productId);
@@ -380,10 +382,8 @@ export default function InvoiceCreate({
           : item;
       })
     );
-  const setQuantity = (productId: number, value: string) => {
-    if (!/^\d+$/.test(value)) return;
-    const requested = Number(value);
-    if (!Number.isSafeInteger(requested)) return;
+  const setQuantity = (productId: number, requested: number) => {
+    if (!Number.isFinite(requested) || requested <= 0) return;
     setCart(current =>
       current.map(item => {
         if (item.productId !== productId) return item;
@@ -394,7 +394,8 @@ export default function InvoiceCreate({
               quantity: nextInvoiceQuantity(
                 item.quantity,
                 requested - item.quantity,
-                maxFor(item, product.quantity)
+                maxFor(item, product.quantity),
+                product.decimalQuantities && !item.packagingId ? 0.001 : 1
               ),
             }
           : item;
@@ -479,7 +480,7 @@ export default function InvoiceCreate({
     invoiceDiscount: discountPayload(invoiceDiscount),
     items: cart.map(item => ({
       productId: item.productId,
-      quantity: item.quantity * unitsOf(item),
+      quantity: roundQty(item.quantity * unitsOf(item)),
       ...(item.packagingId ? { packagingId: item.packagingId } : {}),
       manualUnitPriceCents: item.manualUnitPriceCents ?? null,
       discount: discountPayload(item.discount),
@@ -735,11 +736,13 @@ export default function InvoiceCreate({
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </Button>
-                          <DraftNumberInput
+                          <QuantityInput
                             label={`Quantité de ${line.product.name}`}
                             value={line.quantity}
-                            onCommit={next => setQuantity(line.productId, String(Math.floor(next)))}
-                            className="h-7 w-12 rounded-none border-y-0 px-1 text-center text-xs font-semibold"
+                            decimal={Boolean(line.product.decimalQuantities) && !line.packaging}
+                            positive
+                            onChange={next => setQuantity(line.productId, next)}
+                            className={`h-7 rounded-none border-y-0 px-1 text-center text-xs font-semibold ${line.product.decimalQuantities && !line.packaging ? "w-16" : "w-12"}`}
                           />
                           <Button
                             type="button"
@@ -767,7 +770,7 @@ export default function InvoiceCreate({
                             !settings?.sellerCanSellBelowPrice
                           }
                         />
-                        <span>FCFA{line.packaging ? ` le ${line.packaging.name.toLowerCase()}` : ""}</span>
+                        <span>FCFA{line.packaging ? ` le ${line.packaging.name.toLowerCase()}` : line.product.decimalQuantities ? ` le ${line.product.unit}` : ""}</span>
                       </div>
                       {line.product.packagings.some(item => item.sellable) && <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><label className="flex items-center gap-1.5">Vendre en<select aria-label={`Vendre ${line.product.name} en`} value={line.packagingId ?? ""} onChange={event => setLinePackaging(line.productId, event.target.value ? Number(event.target.value) : null)} className="rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"><option value="">{line.product.unit}</option>{line.product.packagings.filter(item => item.sellable).map(item => <option key={item.id} value={item.id}>{packagingLabel(item, line.product.unit)}</option>)}</select></label>{line.packaging && <span>= {line.quantity * line.unitsPerLine} {plural(line.product.unit, line.quantity * line.unitsPerLine)}</span>}</div>}
                     </div>
@@ -981,12 +984,12 @@ export default function InvoiceCreate({
                   <ProductImage product={product} className="h-14 w-14 text-lg" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{product.name}</span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{product.reference} · {product.productType === "service" ? "Service" : `Stock ${product.quantity}`}</span><ExpiryBadge product={product} className="mt-1" />
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{product.reference} · {product.productType === "service" ? "Service" : `Stock ${formatQuantity(product.quantity)}`}</span><ExpiryBadge product={product} className="mt-1" />
                     <span className="mt-1 block font-semibold text-primary">{formatCurrency(basePrice(product))}</span>
                     {showWholesale && !isWholesaleCustomer && <WholesalePriceLine product={product} className="mt-0.5" />}
                     {isWholesaleCustomer && product.wholesalePriceCents > 0 && <span className="mt-0.5 block text-xs text-muted-foreground">Prix de gros · détail {formatCurrency(product.retailPriceCents)}</span>}
                   </span>
-                  {inCart && <span className="absolute right-2 top-2 grid h-6 min-w-6 place-items-center rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground">{inCart.quantity}</span>}
+                  {inCart && <span className="absolute right-2 top-2 grid h-6 min-w-6 place-items-center rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground">{formatQuantity(inCart.quantity)}</span>}
                 </button>
               );
             })(entry.product))}

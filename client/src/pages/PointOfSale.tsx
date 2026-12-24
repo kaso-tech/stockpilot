@@ -1,4 +1,6 @@
 import { CartSerials, SerialPickDialog } from "@/components/SerialFields";
+import { QuantityInput } from "@/components/QuantityInput";
+import { formatQuantity, roundQty } from "@shared/quantity";
 import { parseSerialsJson } from "@shared/serials";
 import { packagingLabel, packagingPrices, plural, resolveCatalogCode } from "@shared/packaging";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
@@ -243,13 +245,15 @@ export default function PointOfSale() {
   const unitsInCart = (items: CartItem[], productId: number, exceptPackagingId?: number | null) => items.reduce((sum, item) => {
     if (item.productId !== productId || (exceptPackagingId !== undefined && (item.packagingId ?? null) === exceptPackagingId)) return sum;
     const units = item.packagingId ? products.find(value => value.id === productId)?.packagings.find(value => value.id === item.packagingId)?.unitsPerPackage ?? 1 : 1;
-    return sum + item.quantity * units;
+    return roundQty(sum + item.quantity * units);
   }, 0);
+  /** Quantité vendable sur une ligne : cartons entiers, ou unités (décimales au poids). */
+  const fit = (available: number, units: number) => units > 1 ? Math.floor(roundQty(Math.max(0, available) / units)) : roundQty(Math.max(0, available));
   const sameLine = (item: CartItem, productId: number, packagingId?: number | null) => item.productId === productId && (item.packagingId ?? null) === (packagingId ?? null);
   /** Ligne envoyée au serveur : quantité toujours en unités de base. */
   const payloadItem = (item: CartItem) => {
     const units = item.packagingId ? products.find(value => value.id === item.productId)?.packagings.find(value => value.id === item.packagingId)?.unitsPerPackage ?? 1 : 1;
-    return { productId: item.productId, quantity: item.quantity * units, discount: discountPayload(item.discount), ...(item.packagingId ? { packagingId: item.packagingId } : {}), ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}) };
+    return { productId: item.productId, quantity: roundQty(item.quantity * units), discount: discountPayload(item.discount), ...(item.packagingId ? { packagingId: item.packagingId } : {}), ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}) };
   };
   const lines = cart
     .map(item => {
@@ -264,7 +268,7 @@ export default function PointOfSale() {
             item.quantity,
             product.retailPriceTiers ?? product.priceTiers
           );
-      const subtotalCents = pricing.unitPriceCents * item.quantity;
+      const subtotalCents = Math.round(pricing.unitPriceCents * item.quantity);
       const discountCents = calculateDiscount(subtotalCents, item.discount);
       const { remainingAfterSale, isLowStock: lineIsLowStock } =
         stockAfterCartSelection(
@@ -277,7 +281,7 @@ export default function PointOfSale() {
         product,
         packaging,
         unitsPerLine: packaging ? packaging.unitsPerPackage : 1,
-        maxQuantity: Math.floor(Math.max(0, product.quantity - (pendingProductQuantities[product.id] ?? 0) - unitsInCart(cart, product.id, item.packagingId ?? null)) / (packaging ? packaging.unitsPerPackage : 1)),
+        maxQuantity: fit(product.quantity - (pendingProductQuantities[product.id] ?? 0) - unitsInCart(cart, product.id, item.packagingId ?? null), packaging ? packaging.unitsPerPackage : 1),
         unitPriceCents: pricing.unitPriceCents,
         tierMinQuantity: pricing.tierMinQuantity,
         subtotalCents,
@@ -343,21 +347,18 @@ export default function PointOfSale() {
       const item = current.find(value => sameLine(value, productId, packagingId));
       if (!product) return current;
       const units = packagingId ? product.packagings.find(value => value.id === packagingId)?.unitsPerPackage ?? 1 : 1;
-      const availableQuantity = Math.floor(Math.max(
-        0,
-        product.quantity - (pendingProductQuantities[productId] ?? 0) - unitsInCart(current, productId, packagingId)
-      ) / units);
+      const availableQuantity = fit(product.quantity - (pendingProductQuantities[productId] ?? 0) - unitsInCart(current, productId, packagingId), units);
       return item
         ? current.map(value =>
             sameLine(value, productId, packagingId)
               ? {
                   ...value,
-                  quantity: Math.min(value.quantity + 1, availableQuantity),
+                  quantity: roundQty(Math.min(value.quantity + 1, availableQuantity)),
                 }
               : value
           )
         : availableQuantity > 0
-          ? [...current, { productId, quantity: 1, discount: noDiscount, ...(packagingId ? { packagingId } : {}) }]
+          ? [...current, { productId, quantity: Math.min(1, availableQuantity), discount: noDiscount, ...(packagingId ? { packagingId } : {}) }]
           : current;
     });
   };
@@ -366,10 +367,10 @@ export default function PointOfSale() {
       if (next <= 0) return current.filter(item => !sameLine(item, productId, packagingId));
       const product = products.find(value => value.id === productId);
       const units = packagingId ? product?.packagings.find(value => value.id === packagingId)?.unitsPerPackage ?? 1 : 1;
-      const max = Math.floor(Math.max(0, (product?.quantity ?? next * units) - (pendingProductQuantities[productId] ?? 0) - unitsInCart(current, productId, packagingId)) / units);
+      const max = fit((product?.quantity ?? next * units) - (pendingProductQuantities[productId] ?? 0) - unitsInCart(current, productId, packagingId), units);
       return current.map(item =>
         sameLine(item, productId, packagingId)
-          ? { ...item, serialNumbers: item.serialNumbers?.slice(0, Math.max(0, next)), quantity: Math.min(next, max) }
+          ? { ...item, serialNumbers: item.serialNumbers?.slice(0, Math.max(0, next)), quantity: roundQty(Math.min(next, max)) }
           : item
       );
     });
@@ -456,7 +457,7 @@ export default function PointOfSale() {
         vatRateBasisPoints: applyVat ? (line.product.vatRateBasisPoints ?? vatRateBasisPoints) : 0,
         unitPriceCents: line.packaging ? Math.round(line.unitPriceCents / line.unitsPerLine) : line.unitPriceCents,
         lineTotalCents: line.totalCents,
-        quantity: line.quantity * line.unitsPerLine,
+        quantity: roundQty(line.quantity * line.unitsPerLine),
         discount: discountPayload(line.discount),
         ...(line.packaging ? { packagingId: line.packaging.id } : {}),
         ...(line.serialNumbers?.length ? { serialNumbers: line.serialNumbers } : {}),
@@ -623,7 +624,8 @@ export default function PointOfSale() {
     return () => window.removeEventListener("keydown", handleShortcut);
   }, [cart.length, draft.isPending, openCheckout, canCheckoutHere, sendToCashier, sendToCashierMutation.isPending]);
 
-  const cartUnits = cart.reduce((sum, item) => sum + item.quantity, 0);
+  // Une ligne au poids (2,75 kg) compte pour un article.
+  const cartUnits = cart.reduce((sum, item) => sum + (Number.isInteger(item.quantity) ? item.quantity : 1), 0);
   // Le panneau n’apparaît que s’il contient quelque chose (ou un ticket rappelé, même vidé).
   const showCart = cart.length > 0 || recalled !== null;
   const closeCheckout = (abandoned: boolean) => {
@@ -643,14 +645,14 @@ export default function PointOfSale() {
               <p className="min-w-0 truncate text-sm font-medium text-foreground">{line.product.name}</p>
               <p className="shrink-0 text-sm font-semibold text-foreground">{formatCurrency(line.totalCents)}</p>
             </div>
-            <p className="text-xs text-muted-foreground">{formatCurrency(line.unitPriceCents)} {line.packaging ? `le ${line.packaging.name.toLowerCase()}` : "l’unité"}{line.tierMinQuantity ? <span className="font-medium text-primary"> · palier {line.tierMinQuantity}+</span> : null}{line.packaging ? <span> · {line.quantity * line.unitsPerLine} {plural(line.product.unit, line.quantity * line.unitsPerLine)}</span> : null}</p>
+            <p className="text-xs text-muted-foreground">{formatCurrency(line.unitPriceCents)} {line.packaging ? `le ${line.packaging.name.toLowerCase()}` : line.product.decimalQuantities ? `le ${line.product.unit}` : "l’unité"}{line.tierMinQuantity ? <span className="font-medium text-primary"> · palier {line.tierMinQuantity}+</span> : null}{line.packaging ? <span> · {line.quantity * line.unitsPerLine} {plural(line.product.unit, line.quantity * line.unitsPerLine)}</span> : null}</p>
             {line.product.packagings.some(item => item.sellable) && <select aria-label={`Vendre ${line.product.name} en`} value={line.packagingId ?? ""} onChange={event => switchPackaging(line.productId, line.packagingId ?? null, event.target.value ? Number(event.target.value) : null)} className="mt-1 max-w-full rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"><option value="">À l’unité ({line.product.unit})</option>{line.product.packagings.filter(item => item.sellable).map(item => <option key={item.id} value={item.id}>{packagingLabel(item, line.product.unit)}</option>)}</select>}
             {line.product.productType === "serial" && <CartSerials serials={line.serialNumbers} onEdit={isOnline && selectedWarehouseId ? () => setSerialPick(line.productId) : undefined} />}
-            {line.isLowStock && <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Stock faible · {line.remainingAfterSale} restant · seuil {line.product.minimumQuantity}</p>}
+            {line.isLowStock && <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Stock faible · {formatQuantity(line.remainingAfterSale)} restant · seuil {formatQuantity(line.product.minimumQuantity)}</p>}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center overflow-hidden rounded-lg border border-border bg-background">
                 <Button aria-label={`Retirer une unité de ${line.product.name}`} size="icon" variant="ghost" className="h-8 w-8 rounded-none" onClick={() => quantity(line.productId, line.quantity - 1, line.packagingId ?? null)}><Minus className="h-3.5 w-3.5" /></Button>
-                <CartQuantityInput label={`Quantité de ${line.product.name}`} value={line.quantity} max={line.quantity + line.maxQuantity - line.quantity} onChange={next => quantity(line.productId, next, line.packagingId ?? null)} />
+                <CartQuantityInput label={`Quantité de ${line.product.name}`} decimal={Boolean(line.product.decimalQuantities) && !line.packaging} value={line.quantity} max={line.maxQuantity} onChange={next => quantity(line.productId, next, line.packagingId ?? null)} />
                 <Button aria-label={`Ajouter une unité de ${line.product.name}`} size="icon" variant="ghost" className="h-8 w-8 rounded-none" onClick={() => quantity(line.productId, line.quantity + 1, line.packagingId ?? null)}><Plus className="h-3.5 w-3.5" /></Button>
               </div>
               <Button aria-label={`Retirer ${line.product.name} du panier`} size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:bg-destructive-soft hover:text-destructive" onClick={() => quantity(line.productId, 0, line.packagingId ?? null)}><Trash2 className="h-4 w-4" /></Button>
@@ -743,7 +745,7 @@ export default function PointOfSale() {
                       {!isOnline && product.productType !== "service" && <p className="mt-1 text-xs font-medium text-warning">Stock estimé : {estimatedQuantity} {product.unit}{pendingQuantity ? ` · ${pendingQuantity} en attente` : ""}</p>}
                       {product.priceTiers?.length ? <p className="mt-1 text-xs font-medium text-primary">Paliers dès {product.priceTiers[0].minQuantity} {product.unit}</p> : null}
                       <ExpiryBadge product={product} className="mt-1" />
-                      {productIsLowStock && <p className="mt-1 inline-flex w-fit items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Seuil {product.minimumQuantity}</p>}
+                      {productIsLowStock && <p className="mt-1 inline-flex w-fit items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Seuil {formatQuantity(product.minimumQuantity)}</p>}
                       {showWholesale && <WholesalePriceLine product={product} className="mt-1" />}<div className="mt-auto flex items-center justify-between pt-2"><span className="font-semibold text-primary">{formatCurrency(product.retailPriceCents)}</span><span className="grid h-7 w-7 place-items-center rounded-full bg-primary-soft text-primary"><Plus className="h-4 w-4" /></span></div>
                     </div>
                   </button>
@@ -822,8 +824,8 @@ export default function PointOfSale() {
                       <div>
                         <p className="font-medium">{item.name}</p>
                         <p className="mt-1 text-xs text-muted-foreground">
-                          {item.reference} · Stock actuel {item.quantity}{" "}
-                          {item.unit} · Seuil {item.minimumQuantity}
+                          {item.reference} · Stock actuel {formatQuantity(item.quantity)}{" "}
+                          {item.unit} · Seuil {formatQuantity(item.minimumQuantity)}
                         </p>
                       </div>
                       <div className="text-right">
@@ -865,11 +867,8 @@ export default function PointOfSale() {
 }
 
 /** Quantité du panier : le champ peut être vidé pendant la saisie ; une valeur vide ou nulle revient à l’ancienne quantité en quittant le champ. */
-function CartQuantityInput({ label, value, max, onChange }: { label: string; value: number; max?: number; onChange: (next: number) => void }) {
-  const [text, setText] = useState(String(value));
-  const [editing, setEditing] = useState(false);
-  useEffect(() => { if (!editing) setText(String(value)); }, [value, editing]);
-  return <Input aria-label={label} type="text" inputMode="numeric" pattern="[0-9]*" value={text} onFocus={event => { setEditing(true); event.target.select(); }} onChange={event => { const digits = event.target.value.replace(/\D/g, "").slice(0, 6); setText(digits); const next = Number(digits); if (digits && Number.isSafeInteger(next) && next > 0) onChange(max ? Math.min(next, Math.max(1, max)) : next); }} onBlur={() => { setEditing(false); setText(String(value)); }} onKeyDown={event => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }} className="h-8 w-14 rounded-none border-y-0 px-1 text-center text-sm font-semibold" />;
+function CartQuantityInput({ label, value, max, decimal = false, onChange }: { label: string; value: number; max?: number; decimal?: boolean; onChange: (next: number) => void }) {
+  return <QuantityInput label={label} value={value} decimal={decimal} positive max={max != null ? Math.max(decimal ? 0.001 : 1, max) : undefined} onChange={onChange} className={`h-8 rounded-none border-y-0 px-1 text-center text-sm font-semibold ${decimal ? "w-20" : "w-14"}`} />;
 }
 
 /** Carte d'un modèle à variantes : stock total, fourchette de prix, ouverture de la grille. */

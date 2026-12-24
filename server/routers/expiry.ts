@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { and, desc, eq, gt, gte, inArray, isNotNull, like, lte, sql } from "drizzle-orm";
 import { z } from "zod";
+import { quantitySchema } from "@shared/quantity";
 import { auditLogs, customers, productCategories, products, saleItems, sales, saleSettings, stockLotWriteOffs, stockLots, stockMovements, stockTransferItems, stockTransfers, warehouses, warehouseStocks } from "../../drizzle/schema";
 import { addDaysIso, effectiveAlertDays, expiryStatus, daysUntil, todayIso } from "@shared/expiry";
 import { parseEnabledProductTypes, parseSoldLots } from "@shared/productTypes";
@@ -49,7 +50,7 @@ async function lotsWithin(db: any, user: any, horizonDays: number, warehouseId?:
     rows: rows.map((row: any) => {
       const alertDays = alert.forCategory(row.categoryId);
       const unitCostCents = row.unitCostCents || row.purchasePriceCents || 0;
-      return { ...row, unitCostCents, valueCents: unitCostCents * row.quantity, alertDays, daysLeft: daysUntil(row.expiryDate, today), status: expiryStatus(row.expiryDate, alertDays, today) };
+      return { ...row, unitCostCents, valueCents: Math.round(unitCostCents * row.quantity), alertDays, daysLeft: daysUntil(row.expiryDate, today), status: expiryStatus(row.expiryDate, alertDays, today) };
     }),
   };
 }
@@ -81,7 +82,7 @@ export const expiryRouter = router({
 
   /** Retire des lots du stock (périmés, abîmés) : sortie tracée et perte valorisée. */
   writeOff: permissionProcedure("stock.adjust").input(z.object({
-    lots: z.array(z.object({ lotId: z.number().int().positive(), quantity: z.number().int().positive().optional() })).min(1).max(200),
+    lots: z.array(z.object({ lotId: z.number().int().positive(), quantity: quantitySchema().optional() })).min(1).max(200),
     reason: z.enum(["expired", "damaged", "other"]),
     note: z.string().trim().max(255).nullable().optional(),
   })).mutation(async ({ ctx, input }) => {

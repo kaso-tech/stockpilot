@@ -1,4 +1,5 @@
 import { AnimatedNumber } from "@/components/AnimatedNumber";
+import { formatQuantity } from "@shared/quantity";
 import { can } from "@shared/permissions";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -203,8 +204,8 @@ function StockPanel({ lowStock, topProducts, loading, onNavigate }: { lowStock: 
   if (lowStock.length) return <Panel className="flex h-full flex-col">
     <PanelHeader title="Stock à réapprovisionner" detail={`${lowStock.length} produit${lowStock.length > 1 ? "s" : ""} au seuil ou en dessous`} action={<Button variant="ghost" size="sm" className="text-primary" onClick={() => onNavigate("/alertes")}>Tout voir <ArrowRight className="h-4 w-4" /></Button>} />
     <div className="divide-y divide-border border-t border-border">{lowStock.map(product => <button key={product.id} type="button" onClick={() => onNavigate(`/produits/${product.id}`)} className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-accent/60">
-      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-foreground">{product.name}</span><span className="block truncate text-xs text-muted-foreground">{product.reference} · seuil {product.minimumQuantity}</span></span>
-      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${product.quantity <= 0 ? "bg-destructive-soft text-destructive" : "bg-warning-soft text-warning"}`}>{product.quantity <= 0 ? "Rupture" : `${product.quantity} en stock`}</span>
+      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-foreground">{product.name}</span><span className="block truncate text-xs text-muted-foreground">{product.reference} · seuil {formatQuantity(product.minimumQuantity)}</span></span>
+      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${product.quantity <= 0 ? "bg-destructive-soft text-destructive" : "bg-warning-soft text-warning"}`}>{product.quantity <= 0 ? "Rupture" : `${formatQuantity(product.quantity)} en stock`}</span>
     </button>)}</div>
   </Panel>;
   if (topProducts.length) return <Panel className="flex h-full flex-col">

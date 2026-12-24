@@ -1,4 +1,5 @@
 import { soldLotsLabel } from "@shared/productTypes";
+import { formatQuantity } from "@shared/quantity";
 import { soldSerialsLabel } from "@shared/serials";
 import { displayLine } from "@shared/packaging";
 import { Button } from "@/components/ui/button";
@@ -52,7 +53,7 @@ export function printOfflinePosReceipt(draft: OfflinePosDraft, checkout: { payme
   if (!popup) return false;
   const width = identity?.ticketWidthMm || "80";
   const paidCents = checkout.payments.reduce((sum, payment) => sum + payment.amountCents, 0);
-  const items = draft.items.map(item => `<div class="item"><div><strong>${escapeHtml(item.productName)}</strong><small>${item.quantity} × ${formatCurrency(item.unitPriceCents)}</small></div><b>${formatCurrency(item.lineTotalCents)}</b></div>`).join("");
+  const items = draft.items.map(item => `<div class="item"><div><strong>${escapeHtml(item.productName)}</strong><small>${formatQuantity(item.quantity)} × ${formatCurrency(item.unitPriceCents)}</small></div><b>${formatCurrency(item.lineTotalCents)}</b></div>`).join("");
   const payments = checkout.payments.map(payment => `<div class="row"><span>${escapeHtml(receiptMethodLabel[payment.method])}</span><b>${formatCurrency(payment.amountCents)}</b></div>`).join("");
   popup.document.write(`<!doctype html><html><head><title>Reçu provisoire</title><style>@page{size:${width}mm auto;margin:0}*{box-sizing:border-box}body{width:${width}mm;margin:0 auto;padding:7mm 5mm;font-family:Arial,sans-serif;color:#14213d;font-size:11px}.center{text-align:center}.muted{color:#5f6b7a;font-size:9px}.divider{border-top:1px dashed #94a3b8;margin:4mm 0}.item,.row{display:flex;justify-content:space-between;gap:3mm;align-items:flex-start;margin:2.5mm 0}.item strong{display:block;font-size:11px}.item small{display:block;color:#5f6b7a;margin-top:1mm}.total{display:flex;justify-content:space-between;font-size:15px;font-weight:700;margin-top:3mm}.badge{display:inline-block;background:#b45309;color:#fff;border-radius:99px;padding:1mm 3mm;font-size:9px;font-weight:bold;letter-spacing:.06em}.notice{margin:3mm 0;padding:2mm;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;font-size:9px;text-align:center}.footer{margin-top:6mm;text-align:center;font-size:9px;color:#5f6b7a}</style></head><body><header class="center"><strong>${escapeHtml(identity?.companyName || "StockPilot")}</strong>${identity?.companyAddress ? `<div class="muted">${escapeHtml(identity.companyAddress)}</div>` : ""}${companyLegalLine(identity as any) ? `<div class="muted" style="font-size:10px">${escapeHtml(companyLegalLine(identity as any))}</div>` : ""}${identity?.companyPhone ? `<div class="muted">${escapeHtml(identity.companyPhone)}</div>` : ""}<div class="divider"></div><span class="badge">REÇU PROVISOIRE</span><h3>PROV-${escapeHtml(operationId.slice(-8).toUpperCase())}</h3><div class="muted">${new Date().toLocaleString("fr-FR")}</div></header><div class="notice">Vente enregistrée hors connexion. Ce reçu sera confirmé après synchronisation.</div><div class="divider"></div>${items}<div class="divider"></div><div class="total"><span>TOTAL</span><span>${formatCurrency(totalCents)}</span></div><div class="divider"></div><strong>Règlement</strong>${payments}<div class="divider"></div><div class="row"><span>Montant encaissé</span><b>${formatCurrency(paidCents)}</b></div><footer class="footer">${escapeHtml(identity?.ticketFooter || identity?.companyFooter || "Merci de votre achat")}</footer></body></html>`);
   popup.document.close(); popup.focus(); window.setTimeout(() => { popup.print(); popup.close(); }, 280); return true;
@@ -134,7 +135,7 @@ export function CheckoutSheet({ open, onOpenChange, onAbandon, sale, agents: age
     if (!done) return;
     const popup = window.open("", "_blank");
     void utils.commerce.sales.detail.fetch({ id: done.saleId }).then(detail => {
-      const lines = (detail.items ?? []).map((item: any) => `• ${item.productName} × ${item.quantity} : ${formatCurrency(item.lineTotalCents)}`).join("\n");
+      const lines = (detail.items ?? []).map((item: any) => `• ${item.productName} × ${formatQuantity(item.quantity)} : ${formatCurrency(item.lineTotalCents)}`).join("\n");
       const text = `${settings?.companyName ?? "Reçu"}\n${done.channel === "pos" ? "Reçu" : "Facture"} ${detail.sale.invoiceNumber}\n${lines}\nTotal : ${formatCurrency(detail.sale.totalCents)}\nPayé : ${formatCurrency(detail.sale.amountPaidCents)}${detail.sale.totalCents > detail.sale.amountPaidCents ? `\nReste à payer : ${formatCurrency(detail.sale.totalCents - detail.sale.amountPaidCents)}` : ""}\nMerci de votre confiance.`;
       const url = whatsappLink(detail.customer?.phone ?? null, text);
       if (popup) popup.location.href = url; else window.location.href = url;

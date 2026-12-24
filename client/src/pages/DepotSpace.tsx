@@ -1,4 +1,5 @@
 import { StatCard } from "@/components/page";
+import { formatQuantity } from "@shared/quantity";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
@@ -53,7 +54,7 @@ export default function DepotSpace() {
 
     <div className="grid gap-5 lg:grid-cols-2">
       <Panel title="Stock sous le seuil" icon={TriangleAlert} action={<Button size="sm" variant="ghost" onClick={() => setLocation("/alertes")}>Tout voir</Button>}>
-        {stock.lowItems.length ? <div className="divide-y divide-border">{stock.lowItems.map(item => <div key={item.productId} className="flex items-center justify-between px-5 py-2.5 text-sm"><span className="min-w-0 truncate">{item.name}</span><span className={item.quantity <= 0 ? "font-semibold text-destructive" : "font-semibold text-warning"}>{item.quantity} / {item.threshold} {item.unit}</span></div>)}</div> : <p className="px-5 py-6 text-center text-sm text-faint">Aucun produit sous le seuil.</p>}
+        {stock.lowItems.length ? <div className="divide-y divide-border">{stock.lowItems.map(item => <div key={item.productId} className="flex items-center justify-between px-5 py-2.5 text-sm"><span className="min-w-0 truncate">{item.name}</span><span className={item.quantity <= 0 ? "font-semibold text-destructive" : "font-semibold text-warning"}>{formatQuantity(item.quantity)} / {formatQuantity(item.threshold)} {item.unit}</span></div>)}</div> : <p className="px-5 py-6 text-center text-sm text-faint">Aucun produit sous le seuil.</p>}
       </Panel>
       <Panel title="Attente en caisse · aujourd’hui" icon={Clock}>
         {wait && (wait.servedCount > 0 || wait.waitingCount > 0) ? <div className="grid grid-cols-3 divide-x divide-border text-center">{[{ label: "Attente moyenne", value: wait.averageWaitMinutes !== null ? `${wait.averageWaitMinutes} min` : "—" }, { label: "Plus longue", value: wait.longestWaitMinutes !== null ? `${wait.longestWaitMinutes} min` : "—" }, { label: "Clients servis", value: String(wait.servedCount) }].map(item => <div key={item.label} className="px-3 py-4"><p className="text-lg font-bold text-foreground">{item.value}</p><p className="text-xs text-muted-foreground">{item.label}</p></div>)}</div> : <p className="px-5 py-6 text-center text-sm text-faint">Aucun ticket envoyé en caisse aujourd’hui.</p>}
@@ -66,7 +67,7 @@ export default function DepotSpace() {
         {data.team.length ? <div className="divide-y divide-border">{data.team.map(member => <div key={member.userId} className="flex items-center justify-between px-5 py-2.5 text-sm"><span className="min-w-0"><span className="block truncate font-medium">{member.name}</span><span className="text-xs text-faint">{member.role}</span></span><span className="text-right"><span className="block font-medium">{formatCurrency(member.revenueTodayCents)}</span><span className="text-xs text-faint">{member.salesToday} vente(s)</span></span></div>)}</div> : <p className="px-5 py-6 text-center text-sm text-faint">Aucun membre affecté à ce dépôt.</p>}
       </Panel>
       <Panel title="Produits les plus vendus · ce mois" icon={ClipboardCheck}>
-        {data.topProducts.length ? <div className="divide-y divide-border">{data.topProducts.map((product, index) => <div key={product.productName} className="flex items-center justify-between px-5 py-2.5 text-sm"><span className="min-w-0 truncate"><span className="mr-2 text-faint">{index + 1}.</span>{product.productName}</span><span className="text-right"><span className="block font-medium">{product.quantity} vendu(s)</span><span className="text-xs text-faint">{formatCurrency(product.revenueCents)}</span></span></div>)}</div> : <p className="px-5 py-6 text-center text-sm text-faint">Aucune vente ce mois-ci.</p>}
+        {data.topProducts.length ? <div className="divide-y divide-border">{data.topProducts.map((product, index) => <div key={product.productName} className="flex items-center justify-between px-5 py-2.5 text-sm"><span className="min-w-0 truncate"><span className="mr-2 text-faint">{index + 1}.</span>{product.productName}</span><span className="text-right"><span className="block font-medium">{formatQuantity(product.quantity)} vendu(s)</span><span className="text-xs text-faint">{formatCurrency(product.revenueCents)}</span></span></div>)}</div> : <p className="px-5 py-6 text-center text-sm text-faint">Aucune vente ce mois-ci.</p>}
       </Panel>
     </div>
     <p className="flex items-center gap-1.5 text-xs text-faint"><ArrowLeftRight className="h-3.5 w-3.5" />Mis à jour automatiquement chaque minute.</p>

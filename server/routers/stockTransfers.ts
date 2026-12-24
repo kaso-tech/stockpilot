@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { quantityError, quantitySchema, roundQty } from "@shared/quantity";
 import { auditLogs, stockLots, stockMovements, stockTransferItems, stockTransfers, warehouses } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { adminProcedure, permissionProcedure, protectedProcedure, router } from "../_core/trpc";
@@ -12,7 +13,7 @@ import { creditWarehouseStock, debitWarehouseStock, getScopedProduct, getScopedW
 import { assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
 import { assignedWarehouseIds } from "../sellerWarehouseAccess";
 
-const transferLineInput = z.object({ productId: z.number().int().positive(), quantity: z.number().int().positive().max(1_000_000), /** Numéros de série à expédier (sinon les plus anciens en stock). */ serialNumbers: z.array(z.string().max(MAX_SERIAL_LENGTH)).max(MAX_SERIALS_PER_OPERATION).optional() });
+const transferLineInput = z.object({ productId: z.number().int().positive(), quantity: quantitySchema(), /** Numéros de série à expédier (sinon les plus anciens en stock). */ serialNumbers: z.array(z.string().max(MAX_SERIAL_LENGTH)).max(MAX_SERIALS_PER_OPERATION).optional() });
 
 async function dbOrThrow() {
   const db = await getDb();
@@ -46,8 +47,8 @@ async function restoreTransferredLots(tx: any, companyId: number, warehouseId: n
   if (!lotsJson) return; // Transfert historique sans traçabilité disponible.
   let lots: unknown;
   try { lots = JSON.parse(lotsJson); } catch { throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Les lots de ce transfert sont invalides." }); }
-  const validated = z.array(z.object({ lotNumber: z.string().min(1).max(80), expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), quantity: z.number().int().positive(), unitCostCents: z.number().int().min(0) })).max(10000).safeParse(lots);
-  if (!validated.success || validated.data.reduce((sum, lot) => sum + lot.quantity, 0) > maximum) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Les quantités de lots du transfert sont incohérentes." });
+  const validated = z.array(z.object({ lotNumber: z.string().min(1).max(80), expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), quantity: z.number().positive(), unitCostCents: z.number().int().min(0) })).max(10000).safeParse(lots);
+  if (!validated.success || roundQty(validated.data.reduce((sum, lot) => sum + lot.quantity, 0)) > maximum) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Les quantités de lots du transfert sont incohérentes." });
   for (const lot of validated.data) await tx.insert(stockLots).values({ ...lot, companyId, warehouseId, productId });
 }
 
@@ -101,6 +102,7 @@ export const stockTransfersRouter = router({
       ]);
       const products = await Promise.all(input.items.map(item => getScopedProduct(tx, ctx.user.companyId, item.productId)));
       for (const product of products) assertStockTracked(product, "un transfert");
+      for (const item of input.items) { const invalid = quantityError(products.find(value => value.id === item.productId)!, item.quantity); if (invalid) throw new TRPCError({ code: "BAD_REQUEST", message: invalid }); }
       const chosenSerials = await assertSerialsAvailable(tx, ctx.user.companyId, sourceWarehouse.id, input.items.map(item => { const product = products.find(value => value.id === item.productId)!; return { productId: item.productId, quantity: item.quantity, serialNumbers: product.productType === "serial" ? item.serialNumbers : undefined, label: product.name }; }));
       const number = transferNumber();
       const result = await tx.insert(stockTransfers).values({ companyId: ctx.user.companyId, transferNumber: number, sourceWarehouseId: sourceWarehouse.id, destinationWarehouseId: destinationWarehouse.id, notes: input.notes?.trim() || null, createdByUserId: ctx.user.id });

@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { formatQuantity } from "@shared/quantity";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatCurrency } from "@/lib/format";
 import { variantKey, variantLabel, type VariantAxis, type VariantValues } from "@shared/variants";
@@ -34,7 +35,7 @@ export function VariantPicker({ open, name, axes, variants, inCart = {}, priceOf
     return <button type="button" disabled={disabled} onClick={() => onPick(variant.id)} title={`${variantLabel(axes, variant.variantValues)} · ${variant.reference}`}
       className={`relative flex h-14 w-full flex-col items-center justify-center rounded-lg border px-1 text-center transition ${count ? "border-primary bg-primary-soft" : "border-border bg-card hover:border-primary/60"} disabled:cursor-not-allowed disabled:opacity-40`}>
       {label && <span className="text-sm font-semibold text-foreground">{label}</span>}
-      <span className={`text-xs ${variant.quantity > 0 ? "text-muted-foreground" : "text-destructive"}`}>{variant.productType === "service" ? "" : variant.quantity > 0 ? `${variant.quantity} en stock` : "Rupture"}</span>
+      <span className={`text-xs ${variant.quantity > 0 ? "text-muted-foreground" : "text-destructive"}`}>{variant.productType === "service" ? "" : variant.quantity > 0 ? `${formatQuantity(variant.quantity)} en stock` : "Rupture"}</span>
       {!label && !samePrice && <span className="text-[11px] font-medium text-primary">{formatCurrency(price(variant))}</span>}
       {count > 0 && <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] font-bold text-primary-foreground">{count}</span>}
     </button>;
