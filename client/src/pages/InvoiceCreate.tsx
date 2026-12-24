@@ -42,6 +42,7 @@ import { salesAgentField } from "@/lib/assignmentRules";
 import { priceForQuantityTier } from "@/lib/priceTiers";
 import { invoiceCustomerPrefill } from "@/lib/invoicePrefill";
 import { parseTicketInvoicePrefill } from "@/lib/ticketInvoicePrefill";
+import { packagingLabel, packagingPrices, plural, resolveCatalogCode } from "@shared/packaging";
 import {
   isMaximumInvoiceQuantity,
   nextInvoiceQuantity,
@@ -79,6 +80,8 @@ type CartItem = {
   discount: DiscountForm;
   /** Produit à numéros de série : unités facturées (IMEI…). */
   serialNumbers?: string[];
+  /** Vente au conditionnement (carton…) : quantity compte des cartons et le prix manuel est celui du carton. */
+  packagingId?: number | null;
 };
 type CommercialDocumentType = "invoice" | "quote";
 export default function InvoiceCreate({
@@ -152,7 +155,12 @@ export default function InvoiceCreate({
     try {
       const prefill = parseTicketInvoicePrefill(raw);
       if (!prefill) throw new Error("Brouillon ticket invalide");
-      const hydratedItems = prefill.items.filter(item => products.some(product => product.id === item.productId)).map(item => ({ productId: item.productId, quantity: item.quantity, manualUnitPriceCents: item.unitPriceCents ?? null, discount: noDiscount }));
+      const hydratedItems = prefill.items.filter(item => products.some(product => product.id === item.productId)).map(item => {
+        // Ligne vendue au carton : reprise au carton, au prix du carton.
+        const packaging = item.packagingId ? products.find(product => product.id === item.productId)?.packagings.find(value => value.id === item.packagingId && value.sellable) : undefined;
+        if (packaging && item.quantity % packaging.unitsPerPackage === 0 && item.packagePriceCents != null) return { productId: item.productId, quantity: item.quantity / packaging.unitsPerPackage, packagingId: packaging.id, manualUnitPriceCents: item.packagePriceCents, discount: noDiscount };
+        return { productId: item.productId, quantity: item.quantity, manualUnitPriceCents: item.unitPriceCents ?? null, discount: noDiscount };
+      });
       if (hydratedItems.length) setCart(hydratedItems);
       if (prefill.customerId && customers.some(customer => customer.id === prefill.customerId)) setCustomerId(String(prefill.customerId));
       if (prefill.salesAgentId) setSalesAgentId(String(prefill.salesAgentId));
@@ -206,13 +214,17 @@ export default function InvoiceCreate({
     .map(line => {
       const product = products.find(item => item.id === line.productId);
       if (!product) return null;
-      const pricing = priceForQuantityTier(
-        basePrice(product),
-        line.quantity,
-        isWholesaleCustomer
-          ? product.wholesalePriceTiers
-          : (product.retailPriceTiers ?? product.priceTiers)
-      );
+      const packaging = line.packagingId ? product.packagings.find(item => item.id === line.packagingId) ?? null : null;
+      if (line.packagingId && !packaging) return null;
+      const pricing = packaging
+        ? { unitPriceCents: basePrice(packagingPrices(packaging, product)), tierMinQuantity: null }
+        : priceForQuantityTier(
+            basePrice(product),
+            line.quantity,
+            isWholesaleCustomer
+              ? product.wholesalePriceTiers
+              : (product.retailPriceTiers ?? product.priceTiers)
+          );
       const unitPriceCents =
         line.manualUnitPriceCents ?? pricing.unitPriceCents;
       const subtotalCents = unitPriceCents * line.quantity;
@@ -220,6 +232,9 @@ export default function InvoiceCreate({
       return {
         ...line,
         product,
+        packaging,
+        unitsPerLine: packaging ? packaging.unitsPerPackage : 1,
+        maxQuantity: Math.floor(product.quantity / (packaging ? packaging.unitsPerPackage : 1)),
         tariffCents: pricing.unitPriceCents,
         unitPriceCents,
         tierMinQuantity: pricing.tierMinQuantity,
@@ -231,6 +246,9 @@ export default function InvoiceCreate({
     .filter(Boolean) as Array<
     CartItem & {
       product: (typeof products)[number];
+      packaging: (typeof products)[number]["packagings"][number] | null;
+      unitsPerLine: number;
+      maxQuantity: number;
       tariffCents: number;
       unitPriceCents: number;
       tierMinQuantity: number | null;
@@ -298,7 +316,7 @@ export default function InvoiceCreate({
       products.filter(
         product =>
           product.quantity > 0 &&
-          matchesSearch(query, product.name, product.reference, product.category, product.description)
+          matchesSearch(query, product.name, product.reference, product.category, product.description, product.barcode ?? "", ...product.packagings.map(packaging => packaging.barcode ?? ""))
       ),
     [products, query]
   );
@@ -315,22 +333,33 @@ export default function InvoiceCreate({
     if (!options?.skipSerialPick && documentType === "invoice" && isOnline && selectedWarehouseId && products.find(item => item.id === productId)?.productType === "serial") { setSerialPick(productId); return; }
     addUnit(productId);
   };
-  const addUnit = (productId: number) =>
+  /** Nombre d'unités de base d'une ligne (1 pour la pièce, 24 pour un carton de 24). */
+  const unitsOf = (item: CartItem) => item.packagingId ? products.find(product => product.id === item.productId)?.packagings.find(value => value.id === item.packagingId)?.unitsPerPackage ?? 1 : 1;
+  const maxFor = (item: CartItem, stock: number) => Math.floor(stock / unitsOf(item));
+  const addUnit = (productId: number, packagingId: number | null = null) =>
     setCart(current => {
       const product = products.find(item => item.id === productId);
       const currentItem = current.find(item => item.productId === productId);
       if (!product) return current;
+      if (currentItem && (currentItem.packagingId ?? null) !== packagingId) {
+        const name = packagingId ? product.packagings.find(value => value.id === packagingId)?.name.toLowerCase() : product.unit;
+        toast.info(`${product.name} est déjà sur le document : changez « Vendre en » sur sa ligne pour passer au ${name ?? "conditionnement"}.`);
+        return current;
+      }
       return currentItem
         ? current.map(item =>
             item.productId === productId
               ? {
                   ...item,
-                  quantity: Math.min(item.quantity + 1, product.quantity),
+                  quantity: Math.min(item.quantity + 1, maxFor(item, product.quantity)),
                 }
               : item
           )
-        : [...current, { productId, quantity: 1, discount: noDiscount }];
+        : [...current, { productId, quantity: 1, discount: noDiscount, ...(packagingId ? { packagingId } : {}) }];
     });
+  /** Change l'unité de vente d'une ligne (pièce ↔ carton) : quantité 1 et prix du tarif. */
+  const setLinePackaging = (productId: number, packagingId: number | null) =>
+    setCart(current => current.map(item => item.productId === productId ? { ...item, packagingId, quantity: 1, manualUnitPriceCents: null } : item));
   const remove = (productId: number) =>
     setCart(current => current.filter(item => item.productId !== productId));
   const adjustQuantity = (productId: number, delta: number) =>
@@ -344,9 +373,9 @@ export default function InvoiceCreate({
               quantity: nextInvoiceQuantity(
                 item.quantity,
                 delta,
-                product.quantity
+                maxFor(item, product.quantity)
               ),
-              serialNumbers: item.serialNumbers?.slice(0, nextInvoiceQuantity(item.quantity, delta, product.quantity)),
+              serialNumbers: item.serialNumbers?.slice(0, nextInvoiceQuantity(item.quantity, delta, maxFor(item, product.quantity))),
             }
           : item;
       })
@@ -365,7 +394,7 @@ export default function InvoiceCreate({
               quantity: nextInvoiceQuantity(
                 item.quantity,
                 requested - item.quantity,
-                product.quantity
+                maxFor(item, product.quantity)
               ),
             }
           : item;
@@ -450,7 +479,8 @@ export default function InvoiceCreate({
     invoiceDiscount: discountPayload(invoiceDiscount),
     items: cart.map(item => ({
       productId: item.productId,
-      quantity: item.quantity,
+      quantity: item.quantity * unitsOf(item),
+      ...(item.packagingId ? { packagingId: item.packagingId } : {}),
       manualUnitPriceCents: item.manualUnitPriceCents ?? null,
       discount: discountPayload(item.discount),
       ...(documentType === "invoice" && item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}),
@@ -537,9 +567,16 @@ export default function InvoiceCreate({
     draft.mutate(next, { onSuccess: result => setCheckoutSale(result) });
   };
   const scanProduct = (code = scan) => {
-    const product = products.find(
-      item => item.reference.toLowerCase() === code.trim().toLowerCase()
-    );
+    // Code d'un carton, code-barres ou référence du produit, sinon numéro de série.
+    const match = resolveCatalogCode(products, code);
+    const product = match?.product;
+    if (match?.packaging) {
+      if (!match.packaging.sellable) return toast.error(`« ${match.packaging.name} » n’est pas vendable.`);
+      addUnit(match.product.id, match.packaging.id);
+      setScan("");
+      setPickerOpen(false);
+      return;
+    }
     if (!product) {
       // Code inconnu : numéro de série (IMEI) d'une unité en stock ?
       if (documentType !== "invoice" || !isOnline || !selectedWarehouseId) return toast.error("Aucun produit ne correspond à ce code.");
@@ -710,7 +747,7 @@ export default function InvoiceCreate({
                             size="icon"
                             variant="ghost"
                             className="h-7 w-7 rounded-l-none"
-                            disabled={line.quantity >= line.product.quantity}
+                            disabled={line.quantity >= line.maxQuantity}
                             onClick={() => adjustQuantity(line.productId, 1)}
                           >
                             <Plus className="h-3.5 w-3.5" />
@@ -718,7 +755,7 @@ export default function InvoiceCreate({
                         </div>
                         <span>×</span>
                         <DraftNumberInput
-                          label={`Prix unitaire de ${line.product.name}`}
+                          label={line.packaging ? `Prix du ${line.packaging.name.toLowerCase()} de ${line.product.name}` : `Prix unitaire de ${line.product.name}`}
                           min={0}
                           commitOnBlur
                           value={Math.round(line.unitPriceCents / 100)}
@@ -730,8 +767,9 @@ export default function InvoiceCreate({
                             !settings?.sellerCanSellBelowPrice
                           }
                         />
-                        <span>FCFA</span>
+                        <span>FCFA{line.packaging ? ` le ${line.packaging.name.toLowerCase()}` : ""}</span>
                       </div>
+                      {line.product.packagings.some(item => item.sellable) && <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><label className="flex items-center gap-1.5">Vendre en<select aria-label={`Vendre ${line.product.name} en`} value={line.packagingId ?? ""} onChange={event => setLinePackaging(line.productId, event.target.value ? Number(event.target.value) : null)} className="rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"><option value="">{line.product.unit}</option>{line.product.packagings.filter(item => item.sellable).map(item => <option key={item.id} value={item.id}>{packagingLabel(item, line.product.unit)}</option>)}</select></label>{line.packaging && <span>= {line.quantity * line.unitsPerLine} {plural(line.product.unit, line.quantity * line.unitsPerLine)}</span>}</div>}
                     </div>
                     <div className="flex items-center gap-3">
                       <p className="font-semibold">

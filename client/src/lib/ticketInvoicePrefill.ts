@@ -2,7 +2,7 @@ export type TicketInvoicePrefill = {
   customerId?: number | null;
   salesAgentId?: number | null;
   cashierId?: number | null;
-  items: Array<{ productId: number; quantity: number; unitPriceCents?: number | null }>;
+  items: Array<{ productId: number; quantity: number; unitPriceCents?: number | null; /** Ligne vendue au carton : conditionnement et prix du carton. */ packagingId?: number | null; packagePriceCents?: number | null }>;
 };
 
 export function parseTicketInvoicePrefill(raw: string | null): TicketInvoicePrefill | null {

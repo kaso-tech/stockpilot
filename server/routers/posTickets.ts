@@ -55,7 +55,7 @@ export const posTicketsRouter = router({
     const sale = (await db.select().from(sales).where(and(eq(sales.id, input.saleId), companyScope(sales.companyId, ctx.user.companyId))).limit(1))[0];
     if (!sale || sale.channel !== "pos" || !["draft", "partial"].includes(sale.status)) throw new TRPCError({ code: "NOT_FOUND", message: "Ticket en attente introuvable." });
     if (sale.sellerUserId !== ctx.user.id && !(sale.warehouseId && await canCheckoutIn(db, ctx.user, sale.warehouseId))) throw new TRPCError({ code: "FORBIDDEN", message: "Ce ticket appartient à un autre vendeur." });
-    const items = await db.select({ productId: saleItems.productId, quantity: saleItems.quantity, discountType: saleItems.discountType, discountValue: saleItems.discountValue, serialsJson: saleItems.serialsJson }).from(saleItems).where(eq(saleItems.saleId, sale.id));
+    const items = await db.select({ productId: saleItems.productId, quantity: saleItems.quantity, discountType: saleItems.discountType, discountValue: saleItems.discountValue, serialsJson: saleItems.serialsJson, packagingId: saleItems.packagingId, unitsPerPackage: saleItems.unitsPerPackage }).from(saleItems).where(eq(saleItems.saleId, sale.id));
     return { id: sale.id, invoiceNumber: sale.invoiceNumber, status: sale.status, posStage: sale.posStage, queueNumber: sale.queueNumber, holdLabel: sale.holdLabel, totalCents: sale.totalCents, amountPaidCents: sale.amountPaidCents, vatCents: sale.vatCents, invoiceDiscountType: sale.invoiceDiscountType, invoiceDiscountValue: sale.invoiceDiscountValue, items };
   }),
 

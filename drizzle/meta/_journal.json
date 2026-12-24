@@ -750,6 +750,13 @@
       "when": 1798145203588,
       "tag": "0106_serial_numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "5",
+      "when": 1798147109724,
+      "tag": "0107_packagings_barcodes",
+      "breakpoints": true
     }
   ]
 }

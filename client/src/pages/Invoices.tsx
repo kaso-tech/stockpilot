@@ -1,5 +1,6 @@
 import { soldLotsLabel } from "@shared/productTypes";
 import { soldSerialsLabel } from "@shared/serials";
+import { displayLine } from "@shared/packaging";
 import { storedFileUrl } from "@/lib/storedFileUrl";
 import { EmptyState, ListSkeleton, Panel, table } from "@/components/page";
 import { withPdfSafeText } from "@/lib/pdfText";
@@ -665,10 +666,11 @@ export function InvoiceDocument({
                 {item.productDetails && <p className="inv-item-detail">{item.productDetails}</p>}
                 {soldLotsLabel(item.lotsJson) && <p className="inv-item-detail">{soldLotsLabel(item.lotsJson)}</p>}
                 {soldSerialsLabel(item.serialsJson, item.warrantyEndsAt) && <p className="inv-item-detail">{soldSerialsLabel(item.serialsJson, item.warrantyEndsAt)}</p>}
-                <p className="inv-item-sub">{item.quantity} × {formatCurrency(item.unitPriceCents)}</p>
+                {displayLine(item).packagingNote && <p className="inv-item-detail">{displayLine(item).packagingNote}</p>}
+                <p className="inv-item-sub">{displayLine(item).quantityLabel} × {formatCurrency(displayLine(item).unitPriceCents)}</p>
               </td>
-              <td className="num col-qty">{item.quantity}</td>
-              <td className="num col-unit">{formatCurrency(item.unitPriceCents)}</td>
+              <td className="num col-qty">{displayLine(item).quantityLabel}</td>
+              <td className="num col-unit">{formatCurrency(displayLine(item).unitPriceCents)}</td>
               <td className="num inv-strong">{formatCurrency(item.lineTotalCents)}</td>
             </tr>
           ))}
@@ -786,10 +788,11 @@ export function createInvoicePdf(
     y += 16;
     doc.setTextColor(30, 41, 59);
     doc.text(item.productName, 44, y, { maxWidth: 300 });
-    doc.text(String(item.quantity), 380, y);
+    doc.text(displayLine(item).quantityLabel, 380, y);
     doc.text(formatCurrency(item.lineTotalCents), 552, y, { align: "right" });
     y += 13;
     if (item.productDetails) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.text(String(item.productDetails), 44, y - 2, { maxWidth: 300 }); doc.setFontSize(9); y += 10; }
+    const packagingNote = displayLine(item).packagingNote; if (packagingNote) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.text(packagingNote, 44, y - 2, { maxWidth: 300 }); doc.setFontSize(9); y += 10; }
     const lotLine = soldLotsLabel(item.lotsJson); if (lotLine) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.text(lotLine, 44, y - 2, { maxWidth: 300 }); doc.setFontSize(9); y += 10; } const serialLine = soldSerialsLabel(item.serialsJson, item.warrantyEndsAt); if (serialLine) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); const wrapped = doc.splitTextToSize(serialLine, 300) as string[]; doc.text(wrapped, 44, y - 2); doc.setFontSize(9); y += 10 * wrapped.length; }
   });
   y += 18;

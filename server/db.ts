@@ -9,6 +9,7 @@ import {
   productCategories,
   productModels,
   productPriceTiers,
+  productPackagings,
   saleSettings,
   stockLots,
   stockMovements,
@@ -118,6 +119,10 @@ export async function listProducts(companyId: number | null, warehouseId?: numbe
     warehouseId ? db.select({ productScope: warehouses.productScope }).from(warehouses).where(and(eq(warehouses.id, warehouseId), companyScope(warehouses.companyId, companyId))).limit(1) : Promise.resolve([]),
   ]);
   const expiry = await productExpirySnapshot(db, companyId, warehouseId);
+  // Conditionnements (carton, pack…) : en caisse, le scan du code d'un carton ajoute le carton, même hors ligne.
+  const packagingRows = await db.select().from(productPackagings).where(companyScope(productPackagings.companyId, companyId)).orderBy(productPackagings.unitsPerPackage);
+  const packagingsByProduct = new Map<number, typeof packagingRows>();
+  for (const row of packagingRows) packagingsByProduct.set(row.productId, [...(packagingsByProduct.get(row.productId) ?? []), row]);
   // Variantes : nom et axes du modèle repris sur chaque article (regroupement en caisse, même hors ligne).
   const models = rows.some(row => row.modelId) ? await db.select({ id: productModels.id, name: productModels.name, axes: productModels.axes }).from(productModels).where(companyScope(productModels.companyId, companyId)) : [];
   const modelById = new Map(models.map(model => [model.id, model]));
@@ -130,7 +135,7 @@ export async function listProducts(companyId: number | null, warehouseId?: numbe
     const localizedQuantity = warehouseId === undefined ? product.quantity : stockRows.find(stock => stock.productId === product.id)?.quantity ?? 0;
     const model = product.modelId ? modelById.get(product.modelId) : undefined;
     const modelFields = model ? { modelName: model.name, modelAxes: model.axes as VariantAxis[], variantLabel: variantLabel(model.axes as VariantAxis[], product.variantValues) } : { modelName: null as string | null, modelAxes: null as VariantAxis[] | null, variantLabel: null as string | null };
-    return { ...product, quantity: localizedQuantity, priceTiers: retailPriceTiers, retailPriceTiers, wholesalePriceTiers, ...(expiry.get(product.id) ?? NO_EXPIRY), ...modelFields };
+    return { ...product, quantity: localizedQuantity, priceTiers: retailPriceTiers, retailPriceTiers, wholesalePriceTiers, ...(expiry.get(product.id) ?? NO_EXPIRY), ...modelFields, packagings: (packagingsByProduct.get(product.id) ?? []).map(({ companyId: _companyId, createdAt: _createdAt, updatedAt: _updatedAt, ...packaging }) => packaging) };
   });
 }
 

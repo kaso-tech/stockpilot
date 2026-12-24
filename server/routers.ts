@@ -20,6 +20,7 @@ import {
   remunerationProfiles,
   agents,
   purchaseOrderItems,
+  productPackagings,
   purchaseOrders,
   saleCommissions,
   saleItems,
@@ -66,6 +67,9 @@ import { duplicatesRouter } from "./routers/duplicates";
 import { expiryRouter } from "./routers/expiry";
 import { productModelsRouter } from "./routers/productModels";
 import { serialsRouter } from "./routers/serials";
+import { packagingsRouter } from "./routers/packagings";
+import { packagingPrices } from "@shared/packaging";
+import { assertBarcodeAvailable, checkedBarcode } from "./barcodes";
 import { DEFAULT_EXPIRY_ALERT_DAYS, MAX_EXPIRY_ALERT_DAYS } from "@shared/expiry";
 import { ATTRIBUTE_TYPES, availableProductTypes, MAX_CATEGORY_ATTRIBUTES, normalizeCategoryAttributes, parseEnabledProductTypes, PRODUCT_TYPE_LABELS, PRODUCT_TYPES, serializeEnabledProductTypes, OPTIONAL_PRODUCT_TYPES, type ProductType } from "@shared/productTypes";
 import { assertStockTracked, validatedProductAttributes } from "./productProfiles";
@@ -182,6 +186,8 @@ const productInput = z.object({
   initialLot: z.object({ lotNumber: z.string().trim().min(1).max(80), expiryDate: z.string().refine(isIsoDateOnly, "Date de péremption invalide.") }).optional(),
   /** Profil « numéro de série » : garantie en mois (0 = aucune) et numéros du stock initial. */
   warrantyMonths: z.number().int().min(0).max(240).nullable().optional(),
+  /** Code-barres du fabricant ou interne (lu en caisse comme la référence). */
+  barcode: z.string().max(80).nullable().optional(),
   initialSerials: z.array(z.string().max(MAX_SERIAL_LENGTH)).max(MAX_SERIALS_PER_OPERATION).optional(),
 }).superRefine((input, ctx) => { for (const [label, tiers] of [["détail", input.retailPriceTiers.length ? input.retailPriceTiers : input.priceTiers], ["grossiste", input.wholesalePriceTiers]] as const) { const seen = new Set<number>(); for (const tier of tiers) { if (seen.has(tier.minQuantity)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Chaque seuil ${label} doit être unique.` }); seen.add(tier.minQuantity); } } });
 
@@ -306,6 +312,7 @@ export const appRouter = router({
   expiry: expiryRouter,
   productModels: productModelsRouter,
   serials: serialsRouter,
+  packagings: packagingsRouter,
   treasury: treasuryRouter,
   finance: financeRouter,
   teamPhotos: teamPhotosRouter,
@@ -707,17 +714,18 @@ export const appRouter = router({
       }
       const rows = await listProducts(ctx.user.companyId, input?.warehouseId, { includeUnlisted: input?.includeUnlisted });
       // Agent commercial : pas de prix d'achat.
-      return (await hidesPurchaseCosts(db, ctx.user)) ? rows.map(row => ({ ...row, purchasePriceCents: 0 })) : rows;
+      return (await hidesPurchaseCosts(db, ctx.user)) ? rows.map(row => ({ ...row, purchasePriceCents: 0, packagings: row.packagings.map(packaging => ({ ...packaging, purchasePriceCents: null })) })) : rows;
     }),
     detail: permissionProcedure("catalog.view").input(z.object({ id: z.number().int().positive() })).query(async ({ ctx, input }) => {
       const db = await requireDb();
       const product = (await db.select().from(products).where(and(eq(products.id, input.id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
       if (!product) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
-      const [tiers, movements, lines, supplier] = await Promise.all([
+      const [tiers, movements, lines, supplier, packagingRows] = await Promise.all([
         db.select().from(productPriceTiers).where(eq(productPriceTiers.productId, product.id)),
         db.select().from(stockMovements).where(eq(stockMovements.productId, product.id)).orderBy(desc(stockMovements.occurredAt)),
         db.select().from(saleItems).where(eq(saleItems.productId, product.id)),
         product.supplierId ? (await db.select().from(suppliers).where(eq(suppliers.id, product.supplierId)).limit(1))[0] ?? null : null,
+        db.select().from(productPackagings).where(and(eq(productPackagings.productId, product.id), companyScope(productPackagings.companyId, ctx.user.companyId))).orderBy(productPackagings.unitsPerPackage),
       ]);
       const uniqueSaleIds = Array.from(new Set(lines.map(line => line.saleId)));
       const saleRows = (await Promise.all(uniqueSaleIds.map(async saleId => (await db.select().from(sales).where(eq(sales.id, saleId)).limit(1))[0] ?? null))).filter((sale): sale is NonNullable<typeof sale> => Boolean(sale)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -725,13 +733,15 @@ export const appRouter = router({
       const costCents = lines.reduce((sum, line) => sum + line.lineCostCents, 0);
       const unitsSold = lines.reduce((sum, line) => sum + line.quantity, 0);
       const forAgent = await hidesPurchaseCosts(db, ctx.user);
-      return { product: forAgent ? { ...product, purchasePriceCents: 0 } : product, supplier, tiers: { retail: tiers.filter(tier => tier.customerType === "retail"), wholesale: tiers.filter(tier => tier.customerType === "wholesale") }, movements: movements.slice(0, 12), sales: saleRows.slice(0, 8).map(sale => forAgent ? { ...sale, netProfitCents: 0, costCents: 0 } : sale), statistics: forAgent ? { revenueCents, costCents: 0, grossMarginCents: 0, marginRate: 0, unitsSold, saleCount: uniqueSaleIds.length, lastSaleAt: saleRows[0]?.createdAt ?? null } : { revenueCents, costCents, grossMarginCents: revenueCents - costCents, marginRate: revenueCents > 0 ? Math.round(((revenueCents - costCents) / revenueCents) * 1000) / 10 : 0, unitsSold, saleCount: uniqueSaleIds.length, lastSaleAt: saleRows[0]?.createdAt ?? null } };
+      return { packagings: forAgent ? packagingRows.map(row => ({ ...row, purchasePriceCents: null })) : packagingRows, product: forAgent ? { ...product, purchasePriceCents: 0 } : product, supplier, tiers: { retail: tiers.filter(tier => tier.customerType === "retail"), wholesale: tiers.filter(tier => tier.customerType === "wholesale") }, movements: movements.slice(0, 12), sales: saleRows.slice(0, 8).map(sale => forAgent ? { ...sale, netProfitCents: 0, costCents: 0 } : sale), statistics: forAgent ? { revenueCents, costCents: 0, grossMarginCents: 0, marginRate: 0, unitsSold, saleCount: uniqueSaleIds.length, lastSaleAt: saleRows[0]?.createdAt ?? null } : { revenueCents, costCents, grossMarginCents: revenueCents - costCents, marginRate: revenueCents > 0 ? Math.round(((revenueCents - costCents) / revenueCents) * 1000) / 10 : 0, unitsSold, saleCount: uniqueSaleIds.length, lastSaleAt: saleRows[0]?.createdAt ?? null } };
     }),
     create: permissionProcedure("catalog.manage").input(productInput).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
       try {
         const { priceTiers, retailPriceTiers, wholesalePriceTiers, warehouseId, categoryId, unitId, attributes, initialLot, initialSerials, ...inputData } = input;
         if (inputData.productType === "serial" && inputData.quantity !== (initialSerials?.length ?? 0)) throw new TRPCError({ code: "BAD_REQUEST", message: `Saisissez un numéro de série par unité du stock initial (${inputData.quantity} attendu(s), ${initialSerials?.length ?? 0} saisi(s)).` });
+        if (inputData.barcode !== undefined) inputData.barcode = checkedBarcode(inputData.barcode);
+        if (inputData.barcode) await assertBarcodeAvailable(db, ctx.user.companyId, inputData.barcode);
         if (inputData.productType === "lot" && inputData.quantity > 0 && !initialLot) throw new TRPCError({ code: "BAD_REQUEST", message: "Indiquez le numéro de lot et la date de péremption du stock initial." });
         // Un service n'a ni stock ni seuil d'alerte.
         const productData = inputData.productType === "service" ? { ...inputData, quantity: 0, minimumQuantity: 0 } : inputData;
@@ -753,6 +763,8 @@ export const appRouter = router({
       const retailTiers = retailPriceTiers.length ? retailPriceTiers : priceTiers;
       const current = (await db.select({ id: products.id, productType: products.productType, quantity: products.quantity, modelId: products.modelId, name: products.name }).from(products).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
       if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
+      if (values.barcode !== undefined) values.barcode = checkedBarcode(values.barcode);
+      if (values.barcode) await assertBarcodeAvailable(db, ctx.user.companyId, values.barcode, { productId: id });
       // Variante : son nom suit le modèle (« T-shirt — Noir / M ») et elle garde du stock.
       if (current.modelId) {
         values.name = current.name;
@@ -983,7 +995,8 @@ export const appRouter = router({
       warehouseId: z.number().int().positive().optional(),
       notes: z.string().trim().max(2000).nullable().optional(),
       expectedDeliveryDate: z.coerce.date().nullable().optional(),
-      items: z.array(z.object({ productId: z.number().int().positive(), quantity: z.number().int().positive().max(MAX_QUANTITY), unitPriceCents: z.number().int().min(0).max(MAX_CENTS).optional() })).min(1).max(100),
+      /** Ligne en conditionnement (carton…) : quantité en unités de base, prix = prix d'achat du conditionnement. */
+      items: z.array(z.object({ productId: z.number().int().positive(), quantity: z.number().int().positive().max(MAX_QUANTITY), unitPriceCents: z.number().int().min(0).max(MAX_CENTS).optional(), packagingId: z.number().int().positive().nullable().optional() })).min(1).max(100),
       deliveryFeeCents: z.number().int().min(0).max(MAX_CENTS).default(0),
     })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
@@ -992,12 +1005,22 @@ export const appRouter = router({
       const receivingWarehouse = await assertSellerWarehouseAccess(db, ctx.user, input.warehouseId ?? (await getDefaultWarehouse(db, ctx.user.companyId)).id, { requireActive: true });
       const settings = (await db.select().from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
       const catalog = await db.select().from(products).where(companyScope(products.companyId, ctx.user.companyId));
+      const packagingIds = input.items.map(item => item.packagingId).filter((id): id is number => id != null);
+      const packagingRows = packagingIds.length ? await db.select().from(productPackagings).where(and(inArray(productPackagings.id, packagingIds), companyScope(productPackagings.companyId, ctx.user.companyId))) : [];
       const selected = input.items.map(item => {
         const product = catalog.find(value => value.id === item.productId);
         if (!product) throw new TRPCError({ code: "BAD_REQUEST", message: "Produit introuvable." });
         assertStockTracked(product, "une commande fournisseur");
+        const packaging = item.packagingId ? packagingRows.find(row => row.id === item.packagingId && row.productId === product.id) : null;
+        if (item.packagingId && !packaging) throw new TRPCError({ code: "BAD_REQUEST", message: `Le conditionnement choisi pour ${product.name} n’existe plus.` });
+        if (packaging) {
+          if (item.quantity % packaging.unitsPerPackage !== 0) throw new TRPCError({ code: "BAD_REQUEST", message: `${product.name} : commandez un nombre entier de « ${packaging.name} ».` });
+          const packagePriceCents = item.unitPriceCents ?? packagingPrices(packaging, product).purchasePriceCents;
+          const packs = item.quantity / packaging.unitsPerPackage;
+          return { product, quantity: item.quantity, unitPriceCents: Math.round(packagePriceCents / packaging.unitsPerPackage), lineTotalCents: packs * packagePriceCents, packagingFields: { packagingName: packaging.name, unitsPerPackage: packaging.unitsPerPackage, packagePriceCents } };
+        }
         const unitPriceCents = item.unitPriceCents ?? product.purchasePriceCents;
-        return { product, quantity: item.quantity, unitPriceCents, lineTotalCents: item.quantity * unitPriceCents };
+        return { product, quantity: item.quantity, unitPriceCents, lineTotalCents: item.quantity * unitPriceCents, packagingFields: {} };
       });
       const subtotalCents = selected.reduce((sum, item) => sum + item.lineTotalCents, 0);
       const totals = calculateCommercialTotals({ subtotalCents, vatRateBasisPoints: settings?.vatEnabled ? settings.vatRateBasisPoints : 0, deliveryFeeCents: input.deliveryFeeCents });
@@ -1005,7 +1028,7 @@ export const appRouter = router({
       const orderId = await db.transaction(async tx => {
         const result = await tx.insert(purchaseOrders).values({ companyId: ctx.user.companyId, orderNumber, supplierId: input.supplierId, warehouseId: receivingWarehouse.id, subtotalCents: totals.subtotalCents, vatRateBasisPoints: totals.vatRateBasisPoints, vatCents: totals.vatCents, deliveryFeeCents: totals.deliveryFeeCents, totalCents: totals.totalCents, notes: input.notes ?? null, expectedDeliveryDate: input.expectedDeliveryDate ?? null, createdByUserId: ctx.user.id });
         const id = Number(result[0].insertId);
-        await tx.insert(purchaseOrderItems).values(selected.map(item => ({ purchaseOrderId: id, productId: item.product.id, productName: item.product.name, productReference: item.product.reference, unit: item.product.unit, quantity: item.quantity, purchasePriceCents: item.unitPriceCents, lineTotalCents: item.lineTotalCents })));
+        await tx.insert(purchaseOrderItems).values(selected.map(item => ({ ...item.packagingFields, purchaseOrderId: id, productId: item.product.id, productName: item.product.name, productReference: item.product.reference, unit: item.product.unit, quantity: item.quantity, purchasePriceCents: item.unitPriceCents, lineTotalCents: item.lineTotalCents })));
         return id;
       });
       await createAudit(ctx.user.id, "Création", "Bon de commande", orderId, `Bon ${orderNumber} créé pour ${supplier.name}`);

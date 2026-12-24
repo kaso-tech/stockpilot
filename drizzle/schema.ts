@@ -368,6 +368,10 @@ export const purchaseOrderItems = mysqlTable("purchaseOrderItems", {
   receivedQuantity: int("receivedQuantity").notNull().default(0),
   purchasePriceCents: int("purchasePriceCents").notNull(),
   lineTotalCents: int("lineTotalCents").notNull(),
+  /** Commande par conditionnement : quantités en unités de base, prix d'achat figé du conditionnement. */
+  packagingName: varchar("packagingName", { length: 60 }),
+  unitsPerPackage: int("unitsPerPackage"),
+  packagePriceCents: int("packagePriceCents"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
@@ -396,6 +400,8 @@ export const products = mysqlTable("products", {
   productType: mysqlEnum("productType", ["standard", "lot", "service", "serial"]).notNull().default("standard"),
   /** Garantie en mois, comptée à partir de la vente (profil numéro de série). */
   warrantyMonths: int("warrantyMonths"),
+  /** Code-barres imprimé ou du fabricant (EAN-13, Code 128…), lu en caisse en plus de la référence. */
+  barcode: varchar("barcode", { length: 80 }),
   /** Valeurs des caractéristiques de la catégorie, par identifiant de caractéristique. */
   attributes: json("attributes").$type<ProductAttributes>(),
   /** Variante d'un modèle (T-shirt col V) : modèle et valeurs de ses axes (Taille, Couleur…). */
@@ -405,6 +411,7 @@ export const products = mysqlTable("products", {
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [
   uniqueIndex("products_company_reference_unique").on(table.companyId, table.reference),
+  uniqueIndex("products_company_barcode_unique").on(table.companyId, table.barcode),
   index("products_company_model_idx").on(table.companyId, table.modelId),
   index("products_company_category_ref_idx").on(table.companyId, table.categoryId),
   index("products_company_unit_ref_idx").on(table.companyId, table.unitId),
@@ -461,6 +468,31 @@ export const stockLots = mysqlTable("stockLots", {
 }, table => [
   index("stock_lots_company_warehouse_product_idx").on(table.companyId, table.warehouseId, table.productId),
   index("stock_lots_company_expiry_idx").on(table.companyId, table.expiryDate),
+]);
+
+/**
+ * Conditionnement d'un produit (carton de 24, pack de 6…). Le stock reste compté en unités de base :
+ * un conditionnement n'est qu'un multiple, avec son propre code-barres et ses propres prix.
+ */
+export const productPackagings = mysqlTable("productPackagings", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  productId: int("productId").notNull(),
+  name: varchar("name", { length: 60 }).notNull(),
+  unitsPerPackage: int("unitsPerPackage").notNull(),
+  barcode: varchar("barcode", { length: 80 }),
+  /** Prix du conditionnement entier ; NULL = prix unitaire × nombre d'unités. */
+  retailPriceCents: int("retailPriceCents"),
+  wholesalePriceCents: int("wholesalePriceCents"),
+  purchasePriceCents: int("purchasePriceCents"),
+  /** Vendable en caisse et sur facture (sinon : achat et réception seulement). */
+  sellable: boolean("sellable").notNull().default(true),
+  sortOrder: int("sortOrder").notNull().default(0),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [
+  index("product_packagings_product_idx").on(table.companyId, table.productId),
+  uniqueIndex("product_packagings_company_barcode_unique").on(table.companyId, table.barcode),
 ]);
 
 /**
@@ -1061,6 +1093,11 @@ export const saleItems = mysqlTable("saleItems", {
   serialsJson: text("serialsJson"),
   /** Fin de garantie des unités vendues (AAAA-MM-JJ), figée à l'encaissement. */
   warrantyEndsAt: varchar("warrantyEndsAt", { length: 10 }),
+  /** Vente par conditionnement : quantité toujours en unités de base, prix figé du conditionnement. */
+  packagingId: int("packagingId"),
+  packagingName: varchar("packagingName", { length: 60 }),
+  unitsPerPackage: int("unitsPerPackage"),
+  packagePriceCents: int("packagePriceCents"),
   /** Caractéristiques imprimées sous le nom du produit, figées à la création de la vente. */
   productDetails: varchar("productDetails", { length: 500 }),
   /** Taux et montant TVA figés lors de la création de la vente, après remise globale. */
@@ -1266,6 +1303,7 @@ export const cashClosures = mysqlTable("cashClosures", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 export type Product = typeof products.$inferSelect;
+export type ProductPackaging = typeof productPackagings.$inferSelect;
 export type Customer = typeof customers.$inferSelect;
 export type Agent = typeof agents.$inferSelect;
 export type Sale = typeof sales.$inferSelect;

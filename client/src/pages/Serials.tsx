@@ -9,12 +9,13 @@ import { downloadCsv } from "@/lib/csv";
 import { trpc } from "@/lib/trpc";
 import { can } from "@shared/permissions";
 import { SERIAL_EVENT_LABELS, SERIAL_STATUS_LABELS, type SerialStatus } from "@shared/serials";
-import { ArrowLeftRight, Download, PencilLine, ScanBarcode, Search, ShieldCheck, ShieldOff } from "lucide-react";
+import { ArrowLeftRight, Download, Tags, PencilLine, ScanBarcode, Search, ShieldCheck, ShieldOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { toast } from "sonner";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
+import { queueLabels } from "@/lib/labels";
 
 const STATUS_TONES: Record<SerialStatus, string> = {
   in_stock: "bg-success-soft text-success",
@@ -41,6 +42,7 @@ export default function Serials() {
   const { user } = useAuth();
   const { warehouses } = useActiveWarehouse();
   const params = new URLSearchParams(useSearch());
+  const [, setLocation] = useLocation();
   const [code, setCode] = useState(params.get("numero") ?? "");
   const [lookupCode, setLookupCode] = useState(params.get("numero") ?? "");
   const [status, setStatus] = useState<SerialStatus | "all">("in_stock");
@@ -82,7 +84,7 @@ export default function Serials() {
           <Input value={search} onChange={event => setSearch(event.target.value)} placeholder="Filtrer par numéro" aria-label="Filtrer par numéro" className="font-mono" />
           <SearchableSelect ariaLabel="Produit" value={productId} onValueChange={setProductId} options={[{ value: "all", label: "Tous les produits" }, ...serialProducts.map(product => ({ value: String(product.id), label: product.name, hint: product.reference }))]} />
           {warehouses.length > 1 ? <SearchableSelect ariaLabel="Entrepôt" value={warehouseId} onValueChange={setWarehouseId} options={[{ value: "all", label: "Tous les entrepôts" }, ...warehouses.map(warehouse => ({ value: String(warehouse.id), label: warehouse.name }))]} /> : <span className="hidden sm:block" />}
-          <Button variant="outline" onClick={exportRows} disabled={!rows.length}><Download className="h-4 w-4" />Exporter</Button>
+          <div className="flex gap-2"><Button variant="outline" onClick={exportRows} disabled={!rows.length} className="flex-1"><Download className="h-4 w-4" />Exporter</Button><Button variant="outline" disabled={!rows.some(row => row.status === "in_stock")} onClick={() => { queueLabels(rows.filter(row => row.status === "in_stock").map(row => ({ key: `s${row.id}`, title: row.productName, subtitle: row.productReference, code: row.serialNumber, priceCents: null, copies: 1 }))); setLocation("/etiquettes"); }} className="flex-1"><Tags className="h-4 w-4" />Étiquettes</Button></div>
         </div>
       </div>
       {isLoading ? <p className="p-6 text-sm text-muted-foreground">Chargement…</p> : !rows.length ? <EmptyState icon={ScanBarcode} title="Aucune unité" detail={serialProducts.length ? "Aucun numéro ne correspond à ces filtres." : "Activez le type « Numéro de série » dans Paramètres › Types de produits, puis créez un produit de ce type."} /> : <ul className="divide-y divide-border">{rows.map(row => <li key={row.id}>

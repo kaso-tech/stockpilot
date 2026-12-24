@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { parseSerialsJson } from "@shared/serials";
 import { toast } from "sonner";
 
-type Item = { id: number; productName: string; quantity: number; returnedQuantity?: number; lineTotalCents: number; serialsJson?: string | null };
+type Item = { id: number; productName: string; quantity: number; returnedQuantity?: number; lineTotalCents: number; serialsJson?: string | null; packagingName?: string | null; unitsPerPackage?: number | null };
 type Method = "cash" | "card" | "mobile_money" | "bank_transfer" | "credit";
 const methods: Array<{ value: Method; label: string }> = [
   { value: "cash", label: "Espèces" }, { value: "card", label: "Carte" },
@@ -52,7 +52,7 @@ export function ReturnItemsDialog({ open, onOpenChange, saleId, items, defaultMe
         {items.map(item => {
           const available = Math.max(0, item.quantity - (item.returnedQuantity ?? 0));
           return <div key={item.id} className="grid gap-3 rounded-xl border border-border p-3 text-sm sm:grid-cols-[1fr_auto]">
-            <div className="min-w-0"><p className="font-medium text-foreground">{item.productName}</p><p className="mt-1 text-xs text-muted-foreground">Vendu : {item.quantity} · déjà retourné : {item.returnedQuantity ?? 0} · restant : {available}</p>
+            <div className="min-w-0"><p className="font-medium text-foreground">{item.productName}</p><p className="mt-1 text-xs text-muted-foreground">Vendu : {item.quantity} · déjà retourné : {item.returnedQuantity ?? 0} · restant : {available}</p>{item.unitsPerPackage && item.unitsPerPackage > 1 ? <p className="mt-0.5 text-xs text-primary">Vendu en {item.packagingName?.toLowerCase()} de {item.unitsPerPackage} : quantités en unités ({item.unitsPerPackage} = 1 {item.packagingName?.toLowerCase()})</p> : null}
               {parseSerialsJson(item.serialsJson).length > 0 && available > 0 && <div className="mt-2 flex flex-wrap gap-1.5" aria-label={`Numéros de série rapportés pour ${item.productName}`}>{parseSerialsJson(item.serialsJson).map(serial => { const on = serials[item.id]?.includes(serial) ?? false; return <button key={serial} type="button" aria-pressed={on} onClick={() => { const next = on ? (serials[item.id] ?? []).filter(value => value !== serial) : [...(serials[item.id] ?? []), serial].slice(0, available); setSerials(current => ({ ...current, [item.id]: next })); setQuantities(current => ({ ...current, [item.id]: Math.max(next.length, on ? next.length : current[item.id] ?? 0) })); }} className={`rounded-md border px-2 py-1 font-mono text-xs ${on ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"}`}>{serial}</button>; })}<span className="w-full text-[11px] text-muted-foreground">Touchez le numéro de l’appareil rapporté.</span></div>}
             </div>
             <div className="flex flex-wrap items-center gap-3 sm:justify-end">

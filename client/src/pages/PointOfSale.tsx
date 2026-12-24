@@ -1,5 +1,6 @@
 import { CartSerials, SerialPickDialog } from "@/components/SerialFields";
 import { parseSerialsJson } from "@shared/serials";
+import { packagingLabel, packagingPrices, plural, resolveCatalogCode } from "@shared/packaging";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { stockLabel, withSellableStock } from "@shared/productTypes";
 import { ProductImage } from "@/components/ProductImage";
@@ -69,7 +70,7 @@ import { VariantPicker } from "@/components/VariantPicker";
 import { isNetworkFailure } from "@/lib/offlineSession";
 import { confirmServerUnreachable } from "@/lib/serverReachability";
 
-type CartItem = { productId: number; quantity: number; discount: DiscountForm; /** Produit à numéros de série : unités choisies (IMEI…). */ serialNumbers?: string[] };
+type CartItem = { productId: number; quantity: number; discount: DiscountForm; /** Produit à numéros de série : unités choisies (IMEI…). */ serialNumbers?: string[]; /** Vente au conditionnement (carton…) : quantity compte alors des cartons. */ packagingId?: number | null };
 type PurchaseItem = {
   id: number;
   name: string;
@@ -184,7 +185,7 @@ export default function PointOfSale() {
   const available = useMemo(
     () =>
       products.filter(product => {
-        const matchesQuery = matchesSearch(query, product.name, product.reference, product.category, product.description);
+        const matchesQuery = matchesSearch(query, product.name, product.reference, product.category, product.description, product.barcode ?? "", ...product.packagings.map(packaging => packaging.barcode ?? ""));
         return (
           product.quantity - (pendingProductQuantities[product.id] ?? 0) > 0 &&
           matchesQuery &&
@@ -238,26 +239,45 @@ export default function PointOfSale() {
     (sum, item) => sum + item.estimateCents,
     0
   );
+  /** Unités de base d'un produit déjà au panier (pièces + cartons), hors la ligne `exceptPackagingId` si donnée. */
+  const unitsInCart = (items: CartItem[], productId: number, exceptPackagingId?: number | null) => items.reduce((sum, item) => {
+    if (item.productId !== productId || (exceptPackagingId !== undefined && (item.packagingId ?? null) === exceptPackagingId)) return sum;
+    const units = item.packagingId ? products.find(value => value.id === productId)?.packagings.find(value => value.id === item.packagingId)?.unitsPerPackage ?? 1 : 1;
+    return sum + item.quantity * units;
+  }, 0);
+  const sameLine = (item: CartItem, productId: number, packagingId?: number | null) => item.productId === productId && (item.packagingId ?? null) === (packagingId ?? null);
+  /** Ligne envoyée au serveur : quantité toujours en unités de base. */
+  const payloadItem = (item: CartItem) => {
+    const units = item.packagingId ? products.find(value => value.id === item.productId)?.packagings.find(value => value.id === item.packagingId)?.unitsPerPackage ?? 1 : 1;
+    return { productId: item.productId, quantity: item.quantity * units, discount: discountPayload(item.discount), ...(item.packagingId ? { packagingId: item.packagingId } : {}), ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}) };
+  };
   const lines = cart
     .map(item => {
       const product = products.find(value => value.id === item.productId);
       if (!product) return null;
-      const pricing = priceForQuantityTier(
-        product.retailPriceCents,
-        item.quantity,
-        product.retailPriceTiers ?? product.priceTiers
-      );
+      const packaging = item.packagingId ? product.packagings.find(value => value.id === item.packagingId) ?? null : null;
+      if (item.packagingId && !packaging) return null;
+      const pricing = packaging
+        ? { unitPriceCents: packagingPrices(packaging, product).retailPriceCents, tierMinQuantity: null }
+        : priceForQuantityTier(
+            product.retailPriceCents,
+            item.quantity,
+            product.retailPriceTiers ?? product.priceTiers
+          );
       const subtotalCents = pricing.unitPriceCents * item.quantity;
       const discountCents = calculateDiscount(subtotalCents, item.discount);
       const { remainingAfterSale, isLowStock: lineIsLowStock } =
         stockAfterCartSelection(
           product.quantity,
-          item.quantity,
+          unitsInCart(cart, product.id),
           product.minimumQuantity
         );
       return {
         ...item,
         product,
+        packaging,
+        unitsPerLine: packaging ? packaging.unitsPerPackage : 1,
+        maxQuantity: Math.floor(Math.max(0, product.quantity - (pendingProductQuantities[product.id] ?? 0) - unitsInCart(cart, product.id, item.packagingId ?? null)) / (packaging ? packaging.unitsPerPackage : 1)),
         unitPriceCents: pricing.unitPriceCents,
         tierMinQuantity: pricing.tierMinQuantity,
         subtotalCents,
@@ -270,6 +290,9 @@ export default function PointOfSale() {
     .filter(Boolean) as Array<
     CartItem & {
       product: (typeof products)[number];
+      packaging: (typeof products)[number]["packagings"][number] | null;
+      unitsPerLine: number;
+      maxQuantity: number;
       unitPriceCents: number;
       tierMinQuantity: number | null;
       subtotalCents: number;
@@ -310,22 +333,23 @@ export default function PointOfSale() {
     if (!serials.length) return existing ? current.map(item => item.productId === productId ? { ...item, serialNumbers: [] } : item) : current;
     return existing ? current.map(item => item.productId === productId ? { ...item, serialNumbers: serials, quantity: Math.max(item.quantity, serials.length) } : item) : [...current, { productId, quantity: serials.length, discount: noDiscount, serialNumbers: serials }];
   });
-  const add = (productId: number, options?: { skipSerialPick?: boolean }) => {
+  const add = (productId: number, options?: { skipSerialPick?: boolean; packagingId?: number | null }) => {
+    const packagingId = options?.packagingId ?? null;
     if (Date.now() < tapGuardUntil.current) return;
     if (!options?.skipSerialPick && isOnline && selectedWarehouseId && products.find(item => item.id === productId)?.productType === "serial") { setSerialPick(productId); return; }
     if (!cart.length && typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches) tapGuardUntil.current = Date.now() + 450;
     setCart(current => {
       const product = products.find(item => item.id === productId);
-      const item = current.find(value => value.productId === productId);
+      const item = current.find(value => sameLine(value, productId, packagingId));
       if (!product) return current;
-      const availableQuantity = Math.max(
+      const units = packagingId ? product.packagings.find(value => value.id === packagingId)?.unitsPerPackage ?? 1 : 1;
+      const availableQuantity = Math.floor(Math.max(
         0,
-        product.quantity - (pendingProductQuantities[productId] ?? 0)
-      );
-      
+        product.quantity - (pendingProductQuantities[productId] ?? 0) - unitsInCart(current, productId, packagingId)
+      ) / units);
       return item
         ? current.map(value =>
-            value.productId === productId
+            sameLine(value, productId, packagingId)
               ? {
                   ...value,
                   quantity: Math.min(value.quantity + 1, availableQuantity),
@@ -333,38 +357,41 @@ export default function PointOfSale() {
               : value
           )
         : availableQuantity > 0
-          ? [...current, { productId, quantity: 1, discount: noDiscount }]
+          ? [...current, { productId, quantity: 1, discount: noDiscount, ...(packagingId ? { packagingId } : {}) }]
           : current;
     });
   };
-  const quantity = (productId: number, next: number) =>
-    setCart(current =>
-      next <= 0
-        ? current.filter(item => item.productId !== productId)
-        : current.map(item =>
-            item.productId === productId
-              ? {
-                  ...item,
-                  serialNumbers: item.serialNumbers?.slice(0, Math.max(0, next)),
-                  quantity: Math.min(
-                    next,
-                    Math.max(
-                      0,
-                      (products.find(product => product.id === productId)
-                        ?.quantity ?? next) -
-                        (pendingProductQuantities[productId] ?? 0)
-                    )
-                  ),
-                }
-              : item
-          )
-    );
-  const setLineDiscount = (productId: number, discount: DiscountForm) =>
+  const quantity = (productId: number, next: number, packagingId: number | null = null) =>
+    setCart(current => {
+      if (next <= 0) return current.filter(item => !sameLine(item, productId, packagingId));
+      const product = products.find(value => value.id === productId);
+      const units = packagingId ? product?.packagings.find(value => value.id === packagingId)?.unitsPerPackage ?? 1 : 1;
+      const max = Math.floor(Math.max(0, (product?.quantity ?? next * units) - (pendingProductQuantities[productId] ?? 0) - unitsInCart(current, productId, packagingId)) / units);
+      return current.map(item =>
+        sameLine(item, productId, packagingId)
+          ? { ...item, serialNumbers: item.serialNumbers?.slice(0, Math.max(0, next)), quantity: Math.min(next, max) }
+          : item
+      );
+    });
+  const setLineDiscount = (productId: number, discount: DiscountForm, packagingId: number | null = null) =>
     setCart(current =>
       current.map(item =>
-        item.productId === productId ? { ...item, discount } : item
+        sameLine(item, productId, packagingId) ? { ...item, discount } : item
       )
     );
+  /** Passe une ligne de la pièce au carton (ou l'inverse) : la quantité repart à 1, fusion si la ligne existe déjà. */
+  const switchPackaging = (productId: number, from: number | null, to: number | null) =>
+    setCart(current => {
+      const source = current.find(item => sameLine(item, productId, from));
+      if (!source || from === to) return current;
+      const rest = current.filter(item => !sameLine(item, productId, from));
+      const product = products.find(value => value.id === productId);
+      const units = to ? product?.packagings.find(value => value.id === to)?.unitsPerPackage ?? 1 : 1;
+      if (Math.max(0, (product?.quantity ?? 0) - (pendingProductQuantities[productId] ?? 0) - unitsInCart(rest, productId)) < units) { toast.error("Stock insuffisant pour ce conditionnement."); return current; }
+      const target = rest.find(item => sameLine(item, productId, to));
+      if (target) return rest.map(item => item === target ? { ...item, quantity: item.quantity + 1 } : item);
+      return [...rest, { productId, quantity: 1, discount: source.discount, ...(to ? { packagingId: to } : {}) }];
+    });
   const clearCart = () => {
     setCart([]);
     setInvoiceDiscount(noDiscount);
@@ -427,10 +454,11 @@ export default function PointOfSale() {
         productName: line.product.name,
         productReference: line.product.reference,
         vatRateBasisPoints: applyVat ? (line.product.vatRateBasisPoints ?? vatRateBasisPoints) : 0,
-        unitPriceCents: line.unitPriceCents,
+        unitPriceCents: line.packaging ? Math.round(line.unitPriceCents / line.unitsPerLine) : line.unitPriceCents,
         lineTotalCents: line.totalCents,
-        quantity: line.quantity,
+        quantity: line.quantity * line.unitsPerLine,
         discount: discountPayload(line.discount),
+        ...(line.packaging ? { packagingId: line.packaging.id } : {}),
         ...(line.serialNumbers?.length ? { serialNumbers: line.serialNumbers } : {}),
       })),
     };
@@ -459,12 +487,7 @@ export default function PointOfSale() {
       invoiceDiscount: discountPayload(invoiceDiscount),
       applyVat,
       vatRateBasisPoints: applyVat ? vatRateBasisPoints : undefined,
-      items: cart.map(item => ({
-        productId: item.productId,
-        quantity: item.quantity,
-        discount: discountPayload(item.discount),
-        ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}),
-      })),
+      items: cart.map(payloadItem),
     });
   }, [cart, draft, holdLabel, invoiceDiscount, isOnline, lines, recalled, selectedWarehouseId, totalCents]);
   const cancelTicket = trpc.transactions.removeDraft.useMutation({
@@ -485,7 +508,7 @@ export default function PointOfSale() {
       const toForm = (type: string | null | undefined, value: number | null | undefined): DiscountForm => type === "percent" || type === "fixed" ? { type, value: String((value ?? 0) / 100) } : noDiscount;
       const items = detail.items.filter(item => products.some(product => product.id === item.productId));
       if (items.length < detail.items.length) toast.warning("Certains produits du ticket ne sont plus disponibles dans cet entrepôt.");
-      setCart(items.map(item => ({ productId: item.productId, quantity: item.quantity, discount: toForm(item.discountType, item.discountValue), serialNumbers: parseSerialsJson(item.serialsJson) })));
+      setCart(items.map(item => { const packaging = item.packagingId ? products.find(product => product.id === item.productId)?.packagings.find(value => value.id === item.packagingId) : undefined; const units = packaging?.unitsPerPackage ?? 1; return { productId: item.productId, quantity: packaging && item.quantity % units === 0 ? item.quantity / units : item.quantity, ...(packaging && item.quantity % units === 0 ? { packagingId: packaging.id } : {}), discount: toForm(item.discountType, item.discountValue), serialNumbers: parseSerialsJson(item.serialsJson) }; }));
       setInvoiceDiscount(toForm(detail.invoiceDiscountType, detail.invoiceDiscountValue));
       if (settings?.vatEnabled) setPosApplyVat(detail.vatCents > 0);
       setRecalled({ id: detail.id, invoiceNumber: detail.invoiceNumber });
@@ -494,9 +517,15 @@ export default function PointOfSale() {
     } catch (error) { toast.error(error instanceof Error ? error.message : "Ticket introuvable."); }
   };
   const handleCode = (code: string) => {
-    const product = products.find(
-      item => item.reference.toLowerCase() === code.trim().toLowerCase()
-    );
+    // Code d'un carton, code-barres ou référence du produit, sinon numéro de série.
+    const match = resolveCatalogCode(products, code);
+    const product = match?.product;
+    if (match?.packaging) {
+      if (!match.packaging.sellable) return toast.error(`« ${match.packaging.name} » n’est pas vendable en caisse.`);
+      add(match.product.id, { packagingId: match.packaging.id });
+      setQuery("");
+      return toast.success(`${match.product.name} · ${match.packaging.name} ajouté au panier.`);
+    }
     if (!product) {
       // Code inconnu : c'est peut-être le numéro de série (IMEI) d'une unité en stock.
       if (!isOnline || !selectedWarehouseId) return toast.error("Aucun produit ne correspond à ce code.");
@@ -504,7 +533,7 @@ export default function PointOfSale() {
         const owner = found && products.find(item => item.id === found.productId);
         if (!found || !owner) return toast.error("Aucun produit ni numéro de série ne correspond à ce code.");
         if (!found.available) return toast.error(`Le numéro ${found.serialNumber} n’est pas en stock dans cet entrepôt (${found.status === "sold" ? "déjà vendu" : found.status === "in_transit" ? "en transfert" : found.status === "removed" ? "retiré du stock" : "autre entrepôt"}).`);
-        const line = cart.find(item => item.productId === owner.id);
+        const line = cart.find(item => sameLine(item, owner.id));
         if (line?.serialNumbers?.some(serial => serial.toUpperCase() === found.serialNumber.toUpperCase())) return toast.info(`${found.serialNumber} est déjà dans le panier.`);
         setLineSerials(owner.id, [...(line?.serialNumbers ?? []), found.serialNumber]);
         setQuery("");
@@ -542,7 +571,7 @@ export default function PointOfSale() {
       invoiceDiscount: discountPayload(invoiceDiscount),
       applyVat,
       vatRateBasisPoints: applyVat ? vatRateBasisPoints : undefined,
-      items: cart.map(item => ({ productId: item.productId, quantity: item.quantity, discount: discountPayload(item.discount), ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}) })),
+      items: cart.map(payloadItem),
     });
   };
   const recallFromCashier = trpc.posTickets.recall.useMutation({ onError: error => toast.error(error.message) });
@@ -567,7 +596,7 @@ export default function PointOfSale() {
       invoiceDiscount: discountPayload(invoiceDiscount),
       applyVat,
       vatRateBasisPoints: applyVat ? vatRateBasisPoints : undefined,
-      items: cart.map(item => ({ productId: item.productId, quantity: item.quantity, discount: discountPayload(item.discount), ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}) })),
+      items: cart.map(payloadItem),
     });
   };
 
@@ -607,25 +636,26 @@ export default function PointOfSale() {
   const cartLines = (
     <div className="divide-y divide-border">
       {lines.map(line => (
-        <div key={line.productId} className="animate-slide-in flex gap-3 px-4 py-3">
+        <div key={`${line.productId}:${line.packagingId ?? 0}`} className="animate-slide-in flex gap-3 px-4 py-3">
           <ProductImage product={line.product} className="h-12 w-12 text-base" rounded="rounded-lg" />
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
               <p className="min-w-0 truncate text-sm font-medium text-foreground">{line.product.name}</p>
               <p className="shrink-0 text-sm font-semibold text-foreground">{formatCurrency(line.totalCents)}</p>
             </div>
-            <p className="text-xs text-muted-foreground">{formatCurrency(line.unitPriceCents)} l’unité{line.tierMinQuantity ? <span className="font-medium text-primary"> · palier {line.tierMinQuantity}+</span> : null}</p>
+            <p className="text-xs text-muted-foreground">{formatCurrency(line.unitPriceCents)} {line.packaging ? `le ${line.packaging.name.toLowerCase()}` : "l’unité"}{line.tierMinQuantity ? <span className="font-medium text-primary"> · palier {line.tierMinQuantity}+</span> : null}{line.packaging ? <span> · {line.quantity * line.unitsPerLine} {plural(line.product.unit, line.quantity * line.unitsPerLine)}</span> : null}</p>
+            {line.product.packagings.some(item => item.sellable) && <select aria-label={`Vendre ${line.product.name} en`} value={line.packagingId ?? ""} onChange={event => switchPackaging(line.productId, line.packagingId ?? null, event.target.value ? Number(event.target.value) : null)} className="mt-1 max-w-full rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"><option value="">À l’unité ({line.product.unit})</option>{line.product.packagings.filter(item => item.sellable).map(item => <option key={item.id} value={item.id}>{packagingLabel(item, line.product.unit)}</option>)}</select>}
             {line.product.productType === "serial" && <CartSerials serials={line.serialNumbers} onEdit={isOnline && selectedWarehouseId ? () => setSerialPick(line.productId) : undefined} />}
             {line.isLowStock && <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Stock faible · {line.remainingAfterSale} restant · seuil {line.product.minimumQuantity}</p>}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center overflow-hidden rounded-lg border border-border bg-background">
-                <Button aria-label={`Retirer une unité de ${line.product.name}`} size="icon" variant="ghost" className="h-8 w-8 rounded-none" onClick={() => quantity(line.productId, line.quantity - 1)}><Minus className="h-3.5 w-3.5" /></Button>
-                <CartQuantityInput label={`Quantité de ${line.product.name}`} value={line.quantity} max={line.product.quantity} onChange={next => quantity(line.productId, next)} />
-                <Button aria-label={`Ajouter une unité de ${line.product.name}`} size="icon" variant="ghost" className="h-8 w-8 rounded-none" onClick={() => quantity(line.productId, line.quantity + 1)}><Plus className="h-3.5 w-3.5" /></Button>
+                <Button aria-label={`Retirer une unité de ${line.product.name}`} size="icon" variant="ghost" className="h-8 w-8 rounded-none" onClick={() => quantity(line.productId, line.quantity - 1, line.packagingId ?? null)}><Minus className="h-3.5 w-3.5" /></Button>
+                <CartQuantityInput label={`Quantité de ${line.product.name}`} value={line.quantity} max={line.quantity + line.maxQuantity - line.quantity} onChange={next => quantity(line.productId, next, line.packagingId ?? null)} />
+                <Button aria-label={`Ajouter une unité de ${line.product.name}`} size="icon" variant="ghost" className="h-8 w-8 rounded-none" onClick={() => quantity(line.productId, line.quantity + 1, line.packagingId ?? null)}><Plus className="h-3.5 w-3.5" /></Button>
               </div>
-              <Button aria-label={`Retirer ${line.product.name} du panier`} size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:bg-destructive-soft hover:text-destructive" onClick={() => quantity(line.productId, 0)}><Trash2 className="h-4 w-4" /></Button>
+              <Button aria-label={`Retirer ${line.product.name} du panier`} size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:bg-destructive-soft hover:text-destructive" onClick={() => quantity(line.productId, 0, line.packagingId ?? null)}><Trash2 className="h-4 w-4" /></Button>
             </div>
-            {canLineDiscount && <div className="mt-2"><DiscountEditor compact label="Remise" value={line.discount} onChange={discount => setLineDiscount(line.productId, discount)} /></div>}
+            {canLineDiscount && <div className="mt-2"><DiscountEditor compact label="Remise" value={line.discount} onChange={discount => setLineDiscount(line.productId, discount, line.packagingId ?? null)} /></div>}
           </div>
         </div>
       ))}
@@ -685,9 +715,9 @@ export default function PointOfSale() {
           )}
           <section className="surface rounded-xl border border-border bg-card p-4">
             <div className="flex flex-col gap-2 xl:flex-row xl:items-center">
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1 xl:min-w-[260px]">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key !== "Enter" || !query.trim()) return; event.preventDefault(); const code = query.trim().toLowerCase(); /* Douchette : le code arrive suivi d'Entrée. */ if (!products.some(item => item.reference.toLowerCase() === code) && available.length === 1) { add(available[0]!.id); setQuery(""); return; } handleCode(query); }} placeholder="Rechercher, scanner une référence ou un n° de série" aria-label="Rechercher un produit" className="pl-9" />
+                <Input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key !== "Enter" || !query.trim()) return; event.preventDefault(); /* Douchette : le code arrive suivi d'Entrée. */ if (!resolveCatalogCode(products, query) && available.length === 1) { add(available[0]!.id); setQuery(""); return; } handleCode(query); }} placeholder="Rechercher, scanner une référence ou un n° de série" aria-label="Rechercher un produit" className="pl-9" />
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" aria-pressed={showPhotos} onClick={() => setShowPhotos(value => !value)}>{showPhotos ? "Masquer les photos" : "Afficher les photos"}</Button>

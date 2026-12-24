@@ -43,6 +43,7 @@ const ProductDetail = lazy(() => import("./pages/ProductDetail"));
 const ProductModel = lazy(() => import("./pages/ProductModel"));
 const VariantStock = lazy(() => import("./pages/VariantStock"));
 const Serials = lazy(() => import("./pages/Serials"));
+const Labels = lazy(() => import("./pages/Labels"));
 const Suppliers = lazy(() => import("./pages/Suppliers"));
 const SupplierDetail = lazy(() => import("./pages/SupplierDetail"));
 const PurchaseOrderDetail = lazy(() => import("./pages/PurchaseOrderDetail"));
@@ -173,6 +174,7 @@ function DashboardRouter() {
         <Route path={"/peremptions"} component={Expiry} />
         <Route path={"/stock-variantes"} component={VariantStock} />
         <Route path={"/numeros-serie"} component={Serials} />
+        <Route path={"/etiquettes"} component={Labels} />
         <Route path={"/journal"} component={AuditLog} />
         <Route path={"/synchronisation"} component={SyncJournal} />
         <Route path={"/abonnement"} component={SubscriptionBilling} />

@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, like, not } from "drizzle-orm";
 import {
-  inventoryItems, productPriceTiers, products, purchaseOrderItems, saleItems, saleReturnItems, stockAlerts, stockLots, stockLotWriteOffs, productModels, productSerials, productSerialEvents,
+  inventoryItems, productPriceTiers, products, purchaseOrderItems, saleItems, saleReturnItems, stockAlerts, stockLots, stockLotWriteOffs, productModels, productSerials, productSerialEvents, productPackagings,
   stockMovements, stockTransferItems, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks,
 } from "../drizzle/schema";
 import { companyScope } from "./companyScope";
@@ -77,6 +77,7 @@ export async function deleteProductsInTx(tx: Db, companyId: CompanyId, ids: read
     const serialIds = (await tx.select({ id: productSerials.id }).from(productSerials).where(and(inArray(productSerials.productId, owned), companyScope(productSerials.companyId, companyId)))).map((row: { id: number }) => row.id);
     if (serialIds.length) await tx.delete(productSerialEvents).where(and(inArray(productSerialEvents.serialId, serialIds), companyScope(productSerialEvents.companyId, companyId)));
     await tx.delete(productSerials).where(and(inArray(productSerials.productId, owned), companyScope(productSerials.companyId, companyId)));
+    await tx.delete(productPackagings).where(and(inArray(productPackagings.productId, owned), companyScope(productPackagings.companyId, companyId)));
     await tx.delete(stockLotWriteOffs).where(and(inArray(stockLotWriteOffs.productId, owned), companyScope(stockLotWriteOffs.companyId, companyId)));
     await tx.delete(products).where(and(inArray(products.id, owned), companyScope(products.companyId, companyId)));
     // Modèle à variantes devenu vide : il disparaît avec sa dernière variante.
