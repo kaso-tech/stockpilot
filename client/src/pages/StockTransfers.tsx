@@ -30,7 +30,9 @@ export default function StockTransfers() {
   const canAccessTransfers = Boolean(user);
   const utils = trpc.useUtils();
   const { data: warehouses = [] } = trpc.warehouses.list.useQuery(undefined, { enabled: canAccessTransfers });
-  const { data: products = [] } = trpc.products.list.useQuery(undefined, { enabled: canAccessTransfers });
+  const { data: catalogProducts = [] } = trpc.products.list.useQuery(undefined, { enabled: canAccessTransfers });
+  // Les services n'ont pas de stock : ni achat, ni transfert, ni mouvement.
+  const products = useMemo(() => catalogProducts.filter(product => product.productType !== "service"), [catalogProducts]);
   const { data: transfers = [], isLoading } = trpc.stockTransfers.list.useQuery(undefined, { enabled: canAccessTransfers });
   const activeWarehouses = useMemo(() => warehouses.filter(warehouse => warehouse.active), [warehouses]);
   const [open, setOpen] = useState(false);

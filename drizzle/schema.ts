@@ -1,4 +1,5 @@
-import { boolean, decimal, index, int, mysqlEnum, mysqlTable, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
+import { boolean, decimal, index, int, json, mysqlEnum, mysqlTable, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
+import type { CategoryAttribute, ProductAttributes } from "../shared/productTypes";
 
 export const companies = mysqlTable("companies", {
   id: int("id").autoincrement().primaryKey(),
@@ -390,6 +391,10 @@ export const products = mysqlTable("products", {
   supplierId: int("supplierId"),
   imageUrl: varchar("imageUrl", { length: 512 }),
   imageThumbUrl: varchar("imageThumbUrl", { length: 512 }),
+  /** Profil : standard (quantité), lot (lot + péremption obligatoires), service (sans stock). */
+  productType: mysqlEnum("productType", ["standard", "lot", "service"]).notNull().default("standard"),
+  /** Valeurs des caractéristiques de la catégorie, par identifiant de caractéristique. */
+  attributes: json("attributes").$type<ProductAttributes>(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [
@@ -543,6 +548,8 @@ export const productCategories = mysqlTable("productCategories", {
   id: int("id").autoincrement().primaryKey(),
   companyId: int("companyId").notNull(),
   name: varchar("name", { length: 100 }).notNull(),
+  /** Caractéristiques à renseigner pour les produits de la catégorie (marque, dosage, garantie…). */
+  attributes: json("attributes").$type<CategoryAttribute[]>(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [uniqueIndex("product_categories_company_name_unique").on(table.companyId, table.name)]);
@@ -694,6 +701,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   sellerCanRefund: boolean("sellerCanRefund").notNull().default(false),
   sellerCanCorrectStock: boolean("sellerCanCorrectStock").notNull().default(false),
   sellerCanEditPurchasePrice: boolean("sellerCanEditPurchasePrice").notNull().default(false),
+  /** Profils de produit activés (« lot,service ») ; le profil simple est toujours disponible. */
+  enabledProductTypes: varchar("enabledProductTypes", { length: 120 }).notNull().default(""),
   vatEnabled: boolean("vatEnabled").notNull().default(false),
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   defaultDeliveryFeeCents: int("defaultDeliveryFeeCents").notNull().default(0),
@@ -958,6 +967,10 @@ export const saleItems = mysqlTable("saleItems", {
   lineTotalCents: int("lineTotalCents").notNull(),
   lineCostCents: int("lineCostCents").notNull(),
   returnedQuantity: int("returnedQuantity").notNull().default(0),
+  /** Lots sortis à l'encaissement (JSON : lotNumber, expiryDate, quantity) — traçabilité et rappel de lot. */
+  lotsJson: text("lotsJson"),
+  /** Caractéristiques imprimées sous le nom du produit, figées à la création de la vente. */
+  productDetails: varchar("productDetails", { length: 500 }),
   /** Taux et montant TVA figés lors de la création de la vente, après remise globale. */
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   vatCents: int("vatCents").notNull().default(0),

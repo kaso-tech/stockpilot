@@ -722,6 +722,13 @@
       "when": 1798131077734,
       "tag": "0102_party_duplicates",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "5",
+      "when": 1798136119086,
+      "tag": "0103_product_profiles",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import { auditLogs, stockLots, stockMovements, stockTransferItems, stockTransfer
 import { getDb } from "../db";
 import { adminProcedure, permissionProcedure, protectedProcedure, router } from "../_core/trpc";
 import { companyScope } from "../companyScope";
+import { assertStockTracked } from "../productProfiles";
 import { creditWarehouseStock, debitWarehouseStock, getScopedProduct, getScopedWarehouse, transferNumber } from "../warehouseStock";
 import { assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
 import { assignedWarehouseIds } from "../sellerWarehouseAccess";
@@ -97,6 +98,7 @@ export const stockTransfersRouter = router({
         assertSellerWarehouseAccess(tx, ctx.user, input.destinationWarehouseId, { requireActive: true, permission: "view_stock" }),
       ]);
       const products = await Promise.all(input.items.map(item => getScopedProduct(tx, ctx.user.companyId, item.productId)));
+      for (const product of products) assertStockTracked(product, "un transfert");
       const number = transferNumber();
       const result = await tx.insert(stockTransfers).values({ companyId: ctx.user.companyId, transferNumber: number, sourceWarehouseId: sourceWarehouse.id, destinationWarehouseId: destinationWarehouse.id, notes: input.notes?.trim() || null, createdByUserId: ctx.user.id });
       const id = Number(result[0].insertId);
@@ -125,6 +127,7 @@ export const stockTransfersRouter = router({
       if (!affectedRows(lock)) throw new TRPCError({ code: "CONFLICT", message: "Ce transfert a été modifié. Actualisez la page avant de poursuivre." });
       for (const item of items) {
         const product = await getScopedProduct(tx, ctx.user.companyId, item.productId);
+        assertStockTracked(product, "un transfert");
         const movement = await debitWarehouseStock(tx, ctx.user.companyId, sourceWarehouse.id, product.id, item.quantity);
         await tx.update(stockTransferItems).set({ lotsJson: JSON.stringify(movement.lotAllocations), unitCostCents: movement.unitCostCents || product.purchasePriceCents }).where(and(eq(stockTransferItems.id, item.id), eq(stockTransferItems.stockTransferId, transfer.id)));
         await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: product.id, warehouseId: sourceWarehouse.id, type: "exit", quantity: -item.quantity, previousQuantity: movement.previousQuantity, resultingQuantity: movement.resultingQuantity, reason: `Expédition transfert ${transfer.transferNumber} vers ${destinationWarehouse.code}`, createdByUserId: ctx.user.id });

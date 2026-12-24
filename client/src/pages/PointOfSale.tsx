@@ -1,3 +1,4 @@
+import { stockLabel, withSellableStock } from "@shared/productTypes";
 import { ProductImage } from "@/components/ProductImage";
 import { WholesalePriceLine, useWholesaleVisibility } from "@/components/WholesalePrice";
 import { printTicketStub } from "@/lib/posTicketStub";
@@ -96,7 +97,9 @@ export default function PointOfSale() {
   const showWholesale = useWholesaleVisibility(warehouses.find(warehouse => warehouse.id === selectedWarehouseId) ?? null);
   useEffect(() => { if (selectedWarehouseId === null && warehouses.length) setSelectedWarehouseId(warehouses.find(warehouse => warehouse.isDefault)?.id ?? warehouses.find(warehouse => warehouse.active)?.id ?? null); }, [selectedWarehouseId, warehouses]);
   useEffect(() => { if (isAdmin && activeWarehouseId && activeWarehouseId !== selectedWarehouseId) { setCart([]); setSelectedWarehouseId(activeWarehouseId); } }, [activeWarehouseId, isAdmin, selectedWarehouseId]);
-  const { data: products = [] } = trpc.products.list.useQuery(selectedWarehouseId ? { warehouseId: selectedWarehouseId } : undefined);
+  const { data: catalogProducts = [] } = trpc.products.list.useQuery(selectedWarehouseId ? { warehouseId: selectedWarehouseId } : undefined);
+  // Un service se vend sans stock : disponibilité illimitée côté panier.
+  const products = useMemo(() => catalogProducts.map(withSellableStock), [catalogProducts]);
   const pendingProductQuantities = pendingProductQuantitiesByWarehouse[selectedWarehouseId ?? 0] ?? {};
   const { data: suppliers = [] } = trpc.suppliers.list.useQuery();
   const { data: agents = [] } = trpc.commerce.agents.list.useQuery(selectedWarehouseId ? { warehouseId: selectedWarehouseId } : undefined);
@@ -670,8 +673,8 @@ export default function PointOfSale() {
                     {showPhotos && <ProductImage product={product} full className="aspect-square w-full border-b border-border text-3xl" rounded="rounded-none" />}
                     <div className="flex flex-1 flex-col p-3">
                       <p className="line-clamp-2 text-sm font-medium leading-snug text-foreground">{product.name}</p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{product.reference} · {product.quantity} {product.unit}</p>
-                      {!isOnline && <p className="mt-1 text-xs font-medium text-warning">Stock estimé : {estimatedQuantity} {product.unit}{pendingQuantity ? ` · ${pendingQuantity} en attente` : ""}</p>}
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{product.reference} · {stockLabel(product)}</p>
+                      {!isOnline && product.productType !== "service" && <p className="mt-1 text-xs font-medium text-warning">Stock estimé : {estimatedQuantity} {product.unit}{pendingQuantity ? ` · ${pendingQuantity} en attente` : ""}</p>}
                       {product.priceTiers?.length ? <p className="mt-1 text-xs font-medium text-primary">Paliers dès {product.priceTiers[0].minQuantity} {product.unit}</p> : null}
                       {productIsLowStock && <p className="mt-1 inline-flex w-fit items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Seuil {product.minimumQuantity}</p>}
                       {showWholesale && <WholesalePriceLine product={product} className="mt-1" />}<div className="mt-auto flex items-center justify-between pt-2"><span className="font-semibold text-primary">{formatCurrency(product.retailPriceCents)}</span><span className="grid h-7 w-7 place-items-center rounded-full bg-primary-soft text-primary"><Plus className="h-4 w-4" /></span></div>

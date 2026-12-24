@@ -50,6 +50,7 @@ const SettingsCurrency = lazy(() => import("./pages/SettingsCurrency"));
 const SettingsIdentity = lazy(() => import("./pages/SettingsIdentity"));
 const SettingsFinance = lazy(() => import("./pages/SettingsFinance"));
 const SettingsFiscal = lazy(() => import("./pages/SettingsFiscal"));
+const SettingsProductTypes = lazy(() => import("./pages/SettingsProductTypes"));
 const Backups = lazy(() => import("./pages/Backups"));
 const Expenses = lazy(() => import("./pages/Expenses"));
 const Categories = lazy(() => import("./pages/Categories"));
@@ -134,6 +135,7 @@ function DashboardRouter() {
         <Route path={"/parametres/apparence"} component={SettingsAppearance} />
         <Route path={"/parametres/devise"} component={SettingsCurrency} />
         <Route path={"/parametres/fiscalite"} component={SettingsFiscal} />
+        <Route path={"/parametres/types-produits"} component={SettingsProductTypes} />
         <Route path={"/parametres/identite"} component={SettingsIdentity} />
         <Route path={"/parametres/finances"} component={SettingsFinance} />
         <Route path={"/parametres/impression"} component={SettingsPrinting} />

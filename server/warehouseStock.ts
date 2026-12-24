@@ -108,11 +108,13 @@ export async function warehouseLowStock(db: DbTransaction, companyId: number | n
   const [stocks, overrides, catalog] = await Promise.all([
     db.select({ productId: warehouseStocks.productId, quantity: warehouseStocks.quantity }).from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, warehouseId))),
     db.select({ productId: warehouseReorderThresholds.productId, threshold: warehouseReorderThresholds.threshold }).from(warehouseReorderThresholds).where(and(companyScope(warehouseReorderThresholds.companyId, companyId), eq(warehouseReorderThresholds.warehouseId, warehouseId))),
-    db.select({ id: products.id, minimumQuantity: products.minimumQuantity }).from(products).where(companyScope(products.companyId, companyId)),
+    db.select({ id: products.id, minimumQuantity: products.minimumQuantity, productType: products.productType }).from(products).where(companyScope(products.companyId, companyId)),
   ]);
   const thresholds = new Map<number, number>();
-  for (const product of catalog) thresholds.set(product.id, product.minimumQuantity);
-  for (const override of overrides) if (override.threshold > 0) thresholds.set(override.productId, override.threshold);
+  // Un service n'a pas de stock : jamais en alerte.
+  const services = new Set(catalog.filter((product: { productType?: string }) => product.productType === "service").map((product: { id: number }) => product.id));
+  for (const product of catalog) if (!services.has(product.id)) thresholds.set(product.id, product.minimumQuantity);
+  for (const override of overrides) if (override.threshold > 0 && !services.has(override.productId)) thresholds.set(override.productId, override.threshold);
   const low = new Map<number, { quantity: number; threshold: number }>();
   for (const stock of stocks) {
     const threshold = thresholds.get(stock.productId);

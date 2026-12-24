@@ -1,3 +1,4 @@
+import { withSellableStock } from "@shared/productTypes";
 import { ProductImage } from "@/components/ProductImage";
 import { WholesalePriceLine, useWholesaleVisibility } from "@/components/WholesalePrice";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,9 @@ export default function AgentQuoteCreate() {
   const utils = trpc.useUtils();
   const { activeWarehouseId, activeWarehouse } = useActiveWarehouse();
   const { data: customers = [] } = trpc.commerce.customers.list.useQuery();
-  const { data: products = [] } = trpc.products.list.useQuery(activeWarehouseId ? { warehouseId: activeWarehouseId } : undefined);
+  const { data: catalogProducts = [] } = trpc.products.list.useQuery(activeWarehouseId ? { warehouseId: activeWarehouseId } : undefined);
+  // Un service se vend sans stock : disponibilité illimitée côté panier.
+  const products = useMemo(() => catalogProducts.map(withSellableStock), [catalogProducts]);
   const { data: overview } = trpc.agentSpace.overview.useQuery();
   const [customerId, setCustomerId] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");

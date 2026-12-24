@@ -11,7 +11,7 @@ import { formatDate, formatSignedQuantity, movementLabels } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { ArrowDownToLine, ArrowUpFromLine, SlidersHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { toast } from "sonner";
 
 type MovementType = "entry" | "exit" | "adjustment";
@@ -29,7 +29,9 @@ export default function Movements() {
   useEffect(() => { if (warehouseId === "unselected" && warehouses.length) setWarehouseId(String(warehouses.find(warehouse => warehouse.isDefault)?.id ?? warehouses.find(warehouse => warehouse.active)?.id ?? "unselected")); }, [warehouseId, warehouses]);
   useEffect(() => { if (canManage && activeWarehouseId) { setWarehouseId(String(activeWarehouseId)); setProductId(""); } }, [activeWarehouseId, canManage]);
   const effectiveWarehouseId = canManage ? activeWarehouseId : warehouseId !== "unselected" ? Number(warehouseId) : null;
-  const { data: products = [] } = trpc.products.list.useQuery(effectiveWarehouseId ? { warehouseId: effectiveWarehouseId, includeUnlisted: true } : undefined, { enabled: canRecordMovement });
+  const { data: catalogProducts = [] } = trpc.products.list.useQuery(effectiveWarehouseId ? { warehouseId: effectiveWarehouseId, includeUnlisted: true } : undefined, { enabled: canRecordMovement });
+  // Les services n'ont pas de stock : ni achat, ni transfert, ni mouvement.
+  const products = useMemo(() => catalogProducts.filter(product => product.productType !== "service"), [catalogProducts]);
   const { data: suppliers = [] } = trpc.suppliers.list.useQuery(undefined, { enabled: canManage });
   const { data: movements = [], isLoading } = trpc.movements.list.useQuery(effectiveWarehouseId ? { warehouseId: effectiveWarehouseId } : undefined);
   const [productId, setProductId] = useState("");

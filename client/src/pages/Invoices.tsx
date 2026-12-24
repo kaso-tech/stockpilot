@@ -563,6 +563,7 @@ export const INVOICE_DOCUMENT_CSS = `
 .invoice-template td{padding:9px 6px;border-bottom:1px solid var(--inv-line);vertical-align:top}
 .invoice-template .num{text-align:right;white-space:nowrap}
 .invoice-template .inv-item-name{font-weight:600;overflow-wrap:anywhere}
+.invoice-template .inv-item-detail{margin-top:1px;font-size:11px;color:#64748b;overflow-wrap:anywhere}
 .invoice-template .inv-item-sub{display:none;font-size:11px;color:var(--inv-muted)}
 .invoice-template .inv-totals{margin:14px 0 0 auto;width:min(100%,280px)}
 .invoice-template .inv-total-row{display:flex;justify-content:space-between;gap:12px;padding:3px 0;color:var(--inv-muted)}
@@ -659,6 +660,7 @@ export function InvoiceDocument({
             <tr key={item.id}>
               <td>
                 <p className="inv-item-name">{item.productName}</p>
+                {item.productDetails && <p className="inv-item-detail">{item.productDetails}</p>}
                 <p className="inv-item-sub">{item.quantity} × {formatCurrency(item.unitPriceCents)}</p>
               </td>
               <td className="num col-qty">{item.quantity}</td>
@@ -783,6 +785,7 @@ export function createInvoicePdf(
     doc.text(String(item.quantity), 380, y);
     doc.text(formatCurrency(item.lineTotalCents), 552, y, { align: "right" });
     y += 13;
+    if (item.productDetails) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.text(String(item.productDetails), 44, y - 2, { maxWidth: 300 }); doc.setFontSize(9); y += 10; }
   });
   y += 18;
   doc.setFontSize(9);

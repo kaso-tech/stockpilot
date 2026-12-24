@@ -1,3 +1,4 @@
+import { SERVICE_SELLABLE_QUANTITY, withSellableStock } from "@shared/productTypes";
 import { DraftNumberInput } from "@/components/DraftNumberInput";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { WholesalePriceLine, useWholesaleVisibility } from "@/components/WholesalePrice";
@@ -89,7 +90,9 @@ export default function InvoiceCreate({
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<number | null>(null);
   useEffect(() => { if (selectedWarehouseId === null && warehouses.length) setSelectedWarehouseId(warehouses.find(warehouse => warehouse.isDefault)?.id ?? warehouses.find(warehouse => warehouse.active)?.id ?? null); }, [selectedWarehouseId, warehouses]);
   useEffect(() => { if (isAdmin && activeWarehouseId && activeWarehouseId !== selectedWarehouseId) { setCart([]); setSelectedWarehouseId(activeWarehouseId); } }, [activeWarehouseId, isAdmin, selectedWarehouseId]);
-  const { data: products = [] } = trpc.products.list.useQuery(selectedWarehouseId ? { warehouseId: selectedWarehouseId } : undefined);
+  const { data: catalogProducts = [] } = trpc.products.list.useQuery(selectedWarehouseId ? { warehouseId: selectedWarehouseId } : undefined);
+  // Un service se vend sans stock : disponibilité illimitée côté panier.
+  const products = useMemo(() => catalogProducts.map(withSellableStock), [catalogProducts]);
   const { data: customers = [] } = trpc.commerce.customers.list.useQuery();
   const { data: agentList } = trpc.commerce.agents.list.useQuery(selectedWarehouseId ? { warehouseId: selectedWarehouseId } : undefined, { enabled: isAdmin, retry: false });
   // Les postes de vente non administrateurs lisent la liste réduite des agents actifs.
@@ -589,8 +592,8 @@ export default function InvoiceCreate({
                       </span>
                       <span className="block text-xs text-muted-foreground">
                         {item.purchaseCount} achat
-                        {item.purchaseCount > 1 ? "s" : ""} · Stock{" "}
-                        {item.availableQuantity}
+                        {item.purchaseCount > 1 ? "s" : ""} ·{" "}
+                        {item.availableQuantity >= SERVICE_SELLABLE_QUANTITY ? "Service" : `Stock ${item.availableQuantity}`}
                       </span>
                     </span>
                     <Plus className="h-4 w-4 shrink-0 text-primary" />
@@ -891,7 +894,7 @@ export default function InvoiceCreate({
                   <ProductImage product={product} className="h-14 w-14 text-lg" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{product.name}</span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{product.reference} · Stock {product.quantity}</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{product.reference} · {product.productType === "service" ? "Service" : `Stock ${product.quantity}`}</span>
                     <span className="mt-1 block font-semibold text-primary">{formatCurrency(basePrice(product))}</span>
                     {showWholesale && !isWholesaleCustomer && <WholesalePriceLine product={product} className="mt-0.5" />}
                     {isWholesaleCustomer && product.wholesalePriceCents > 0 && <span className="mt-0.5 block text-xs text-muted-foreground">Prix de gros · détail {formatCurrency(product.retailPriceCents)}</span>}

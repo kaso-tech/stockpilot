@@ -1,0 +1,48 @@
+import { useAuth } from "@/_core/hooks/useAuth";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
+import { trpc } from "@/lib/trpc";
+import { OPTIONAL_PRODUCT_TYPES, PRODUCT_TYPE_LABELS, type OptionalProductType } from "@shared/productTypes";
+import { Boxes, CalendarClock, ChevronLeft, Package, Save, Tags, Wrench } from "lucide-react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Link } from "wouter";
+import { Restricted } from "./AuditLog";
+
+const ICONS = { standard: Package, lot: CalendarClock, service: Wrench } as const;
+
+/** Paramètres › Types de produits : seuls les profils activés sont proposés dans la fiche produit. */
+export default function SettingsProductTypes() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const utils = trpc.useUtils();
+  const { data } = trpc.productTypes.get.useQuery(undefined, { enabled: isAdmin });
+  const [enabled, setEnabled] = useState<OptionalProductType[]>([]);
+  useEffect(() => { if (data) setEnabled(data.enabled); }, [data]);
+  const save = trpc.productTypes.save.useMutation({ onSuccess: async () => { await utils.productTypes.get.invalidate(); toast.success("Types de produits enregistrés."); }, onError: error => toast.error(error.message) });
+  const dirty = Boolean(data) && [...enabled].sort().join(",") !== [...(data?.enabled ?? [])].sort().join(",");
+  if (!isAdmin) return <Restricted title="Types de produits" description="Ce réglage est réservé aux administrateurs." />;
+  const toggle = (type: OptionalProductType, on: boolean) => setEnabled(current => on ? Array.from(new Set([...current, type])) : current.filter(item => item !== type));
+  return <div className="mx-auto max-w-4xl space-y-6">
+    <Link href="/parametres" className="inline-flex items-center gap-1 text-sm text-primary hover:underline"><ChevronLeft className="h-4 w-4" />Retour aux paramètres</Link>
+    <header><h1 className="text-[22px] font-bold tracking-tight text-foreground">Types de produits</h1><p className="mt-1 text-sm text-muted-foreground">Activez seulement ce dont votre activité a besoin : les autres types restent cachés dans la fiche produit.</p></header>
+    <Card><CardContent className="space-y-3 p-6">
+      <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Boxes className="h-5 w-5" /></span><div><h2 className="font-semibold text-card-foreground">Profils disponibles</h2><p className="mt-1 text-xs text-muted-foreground">Le type « Simple » est toujours disponible. Désactiver un type ne modifie pas les produits qui l’utilisent déjà.</p></div></div>
+      <TypeRow type="standard" checked disabled count={data?.usage.standard} />
+      {OPTIONAL_PRODUCT_TYPES.map(type => <TypeRow key={type} type={type} checked={enabled.includes(type)} count={data?.usage[type]} onChange={value => toggle(type, value)} />)}
+      <div className="flex justify-end pt-2"><Button onClick={() => save.mutate({ enabled })} disabled={!dirty || save.isPending}><Save className="h-4 w-4" />{save.isPending ? "Enregistrement…" : "Enregistrer"}</Button></div>
+    </CardContent></Card>
+    <Card><CardContent className="flex gap-3 p-5 text-sm text-muted-foreground"><Tags className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>Pour demander des informations propres à un métier (marque, dosage, garantie, matière…), ajoutez des <strong className="text-foreground">caractéristiques</strong> à vos catégories dans <Link href="/categories" className="font-medium text-primary hover:underline">Catégories</Link>.</p></CardContent></Card>
+  </div>;
+}
+
+function TypeRow({ type, checked, disabled = false, count, onChange }: { type: keyof typeof ICONS; checked: boolean; disabled?: boolean; count?: number; onChange?: (value: boolean) => void }) {
+  const Icon = ICONS[type];
+  const info = PRODUCT_TYPE_LABELS[type];
+  const id = `product-type-${type}`;
+  return <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-muted/20 p-4">
+    <div className="flex min-w-0 gap-3"><Icon className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div className="min-w-0"><label htmlFor={id} className="text-sm font-semibold text-foreground">{info.label}</label><p className="mt-1 text-xs text-muted-foreground">{info.description}</p><p className="mt-1 text-xs text-faint">{info.examples}{count ? ` · ${count} produit${count > 1 ? "s" : ""}` : ""}</p></div></div>
+    <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
+  </div>;
+}

@@ -2,7 +2,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { matchesSearch } from "@/lib/search";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Building2, ChevronRight, CircleDollarSign, DatabaseBackup, History, KeyRound, LayoutDashboard, Palette, Printer, Search, Settings2, ShieldCheck, Tags, UsersRound } from "lucide-react";
+import { Boxes, Building2, ChevronRight, CircleDollarSign, DatabaseBackup, History, KeyRound, LayoutDashboard, Palette, Printer, Search, Settings2, ShieldCheck, Tags, UsersRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
@@ -18,6 +18,7 @@ export const settingsSections: SettingsSection[] = [
     { href: "/parametres/pos/paiements", icon: Settings2, label: "Moyens de paiement", keywords: "paiement encaissement cash carte mobile money" },
     { href: "/parametres/pos/actions-vendeurs", icon: ShieldCheck, label: "Autorisations des vendeurs", keywords: "vendeur sécurité permission remise remboursement prix" },
   ] },
+  { id: "catalog", label: "Catalogue", links: [{ href: "/parametres/types-produits", icon: Boxes, label: "Types de produits", keywords: "produit lot péremption date service caractéristiques catalogue" }] },
   { id: "printing", label: "Impression", links: [{ href: "/parametres/impression", icon: Printer, label: "Documents, tickets et imprimante", keywords: "impression imprimante thermique ticket caisse reçu facture a4 signature" }] },
   { id: "fiscal", label: "Fiscalité", links: [{ href: "/parametres/fiscalite", icon: Tags, label: "TVA, taxes et livraison", keywords: "taxe tva fiscalité taux livraison" }] },
   { id: "appearance", label: "Expérience de travail", links: [

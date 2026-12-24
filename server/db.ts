@@ -112,7 +112,8 @@ export async function listProducts(companyId: number | null, warehouseId?: numbe
     warehouseId ? db.select({ productScope: warehouses.productScope }).from(warehouses).where(and(eq(warehouses.id, warehouseId), companyScope(warehouses.companyId, companyId))).limit(1) : Promise.resolve([]),
   ]);
   const listed = warehouseId && !options.includeUnlisted && warehouseRow[0]?.productScope === "selected" ? new Set(stockRows.map(stock => stock.productId)) : null;
-  return rows.filter(product => !listed || listed.has(product.id)).map(product => {
+  // Un service se vend partout, même dans un dépôt qui ne propose que des produits choisis.
+  return rows.filter(product => !listed || listed.has(product.id) || product.productType === "service").map(product => {
     const productTiers = tiers.filter(tier => tier.productId === product.id).sort((left, right) => left.minQuantity - right.minQuantity);
     const retailPriceTiers = productTiers.filter(tier => tier.customerType === "retail");
     const wholesalePriceTiers = productTiers.filter(tier => tier.customerType === "wholesale");

@@ -39,7 +39,9 @@ export default function PurchaseOrders() {
   const { data: bills = [] } = trpc.supplierBills.list.useQuery({ status: "all" }, { enabled: can(user?.role, "purchasing.manage", user?.permissions) || can(user?.role, "expenses.manage", user?.permissions) });
   const billByOrder = new Map(bills.filter(bill => bill.purchaseOrderId).map(bill => [bill.purchaseOrderId as number, bill]));
   const { data: suppliers = [] } = trpc.suppliers.list.useQuery();
-  const { data: products = [] } = trpc.products.list.useQuery();
+  const { data: catalogProducts = [] } = trpc.products.list.useQuery();
+  // Les services n'ont pas de stock : ni achat, ni transfert, ni mouvement.
+  const products = useMemo(() => catalogProducts.filter(product => product.productType !== "service"), [catalogProducts]);
   const { data: settings } = trpc.commerce.settings.get.useQuery();
   const [search, setSearch] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("all");

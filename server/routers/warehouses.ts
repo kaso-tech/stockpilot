@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, sql, ne } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { auditLogs, products, sellerCredentials, sellerWarehouseAssignments, stockLots, stockTransfers, userWarehousePreferences, users, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks, warehouses } from "../../drizzle/schema";
@@ -104,7 +104,7 @@ export const warehousesRouter = router({
       quantity: sql<number>`coalesce(${warehouseStocks.quantity}, 0)`,
     }).from(products)
       .leftJoin(warehouseStocks, and(eq(warehouseStocks.productId, products.id), eq(warehouseStocks.warehouseId, warehouse.id), companyScope(warehouseStocks.companyId, ctx.user.companyId)))
-      .where(companyScope(products.companyId, ctx.user.companyId))
+      .where(and(companyScope(products.companyId, ctx.user.companyId), ne(products.productType, "service")))
       .orderBy(asc(products.name));
     return { warehouse, products: rows };
   }),

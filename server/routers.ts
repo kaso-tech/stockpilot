@@ -61,6 +61,8 @@ import { inventoryRouter } from "./routers/inventory";
 import { loadPayrollOverview, payrollRouter } from "./routers/payroll";
 import { supplierBillsRouter, syncBillForPurchaseOrder } from "./routers/supplierBills";
 import { duplicatesRouter } from "./routers/duplicates";
+import { ATTRIBUTE_TYPES, availableProductTypes, MAX_CATEGORY_ATTRIBUTES, normalizeCategoryAttributes, parseEnabledProductTypes, PRODUCT_TYPE_LABELS, PRODUCT_TYPES, serializeEnabledProductTypes, OPTIONAL_PRODUCT_TYPES, type ProductType } from "@shared/productTypes";
+import { assertStockTracked, validatedProductAttributes } from "./productProfiles";
 import { treasuryRouter } from "./routers/treasury";
 import { financeRouter } from "./routers/finance";
 import { teamPhotosRouter } from "./routers/teamPhotos";
@@ -164,6 +166,9 @@ const productInput = z.object({
   priceTiers: z.array(z.object({ minQuantity: z.number().int().min(2), unitPriceCents: z.number().int().min(0) })).max(12).default([]),
   retailPriceTiers: z.array(z.object({ minQuantity: z.number().int().min(2), unitPriceCents: z.number().int().min(0) })).max(12).default([]),
   wholesalePriceTiers: z.array(z.object({ minQuantity: z.number().int().min(2), unitPriceCents: z.number().int().min(0) })).max(12).default([]),
+  productType: z.enum(PRODUCT_TYPES).default("standard"),
+  /** Valeurs des caractéristiques de la catégorie (identifiant → valeur). */
+  attributes: z.record(z.string().max(40), z.string().max(200)).optional(),
 }).superRefine((input, ctx) => { for (const [label, tiers] of [["détail", input.retailPriceTiers.length ? input.retailPriceTiers : input.priceTiers], ["grossiste", input.wholesalePriceTiers]] as const) { const seen = new Set<number>(); for (const tier of tiers) { if (seen.has(tier.minQuantity)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Chaque seuil ${label} doit être unique.` }); seen.add(tier.minQuantity); } } });
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -190,7 +195,24 @@ const supplierInput = z.object({
   /** Délai de paiement habituel en jours (0 = comptant). */
   paymentTermsDays: z.number().int().min(0).max(365).optional(),
 });
-const categoryInput = z.object({ name: z.string().trim().min(2).max(100) });
+const categoryAttributeInput = z.object({ id: z.string().trim().min(1).max(40), label: z.string().max(80), type: z.enum(ATTRIBUTE_TYPES), options: z.array(z.string().max(80)).max(50).optional(), required: z.boolean().optional(), showOnInvoice: z.boolean().optional() });
+const categoryInput = z.object({ name: z.string().trim().min(2).max(100), attributes: z.array(categoryAttributeInput).max(MAX_CATEGORY_ATTRIBUTES).optional() });
+function checkedCategoryAttributes(attributes: z.infer<typeof categoryAttributeInput>[] | undefined) {
+  if (attributes === undefined) return undefined;
+  try { const normalized = normalizeCategoryAttributes(attributes); return normalized.length ? normalized : null; } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Caractéristiques invalides." }); }
+}
+/** Ajoute le profil du produit aux lignes de commande (lot et péremption obligatoires à la réception). */
+async function withProductTypes<T extends { productId: number }>(db: any, companyId: number | null, rows: T[]): Promise<Array<T & { productType: ProductType }>> {
+  const ids = Array.from(new Set(rows.map(row => row.productId)));
+  const types = ids.length ? ((await db.select({ id: products.id, productType: products.productType }).from(products).where(and(inArray(products.id, ids), companyScope(products.companyId, companyId)))) ?? []) as Array<{ id: number; productType?: ProductType }> : [];
+  return rows.map(row => ({ ...row, productType: types.find(type => type.id === row.productId)?.productType ?? "standard" }));
+}
+/** Le profil choisi doit être activé dans Paramètres (sauf s'il est déjà celui du produit). */
+async function assertProductTypeAllowed(tx: any, companyId: number | null, productType: ProductType, current?: ProductType) {
+  if (productType === "standard" || productType === current) return;
+  const settings = (await tx.select({ enabledProductTypes: saleSettings.enabledProductTypes }).from(saleSettings).where(companyScope(saleSettings.companyId, companyId)).limit(1))[0];
+  if (!availableProductTypes(parseEnabledProductTypes(settings?.enabledProductTypes), current).includes(productType)) throw new TRPCError({ code: "BAD_REQUEST", message: `Le type « ${PRODUCT_TYPE_LABELS[productType].label} » n'est pas activé. Activez-le dans Paramètres › Types de produits.` });
+}
 const unitInput = z.object({ name: z.string().trim().min(1).max(30).regex(/^[A-Za-zÀ-ÖØ-öø-ÿ0-9\s'-]+$/, "Caractères non autorisés") });
 
 /** Rattache les libellés libres/CSV au catalogue de l'entreprise, ou valide les IDs fournis. */
@@ -292,7 +314,7 @@ async function syncStockAlert(productId: number, companyId: number) {
   const product = row[0];
   if (!product) return;
   const existing = await db.select().from(stockAlerts).where(and(eq(stockAlerts.productId, productId), companyScope(stockAlerts.companyId, companyId))).limit(1);
-  const isBelowThreshold = product.quantity <= product.minimumQuantity;
+  const isBelowThreshold = product.productType !== "service" && product.quantity <= product.minimumQuantity;
 
   if (isBelowThreshold) {
     if (existing[0]) {
@@ -596,7 +618,7 @@ export const appRouter = router({
       // Entrepôt affiché : seuls les produits réellement stockés ici peuvent être « sous le seuil »
       // (un entrepôt neuf ou remis à zéro ne signale pas tout le catalogue).
       const warehouseLow = input?.warehouseId ? (await warehouseLowStock(db, companyId, input.warehouseId)).low : null;
-      const lowStock = productRows.filter(product => warehouseLow ? warehouseLow.has(product.id) : product.quantity <= product.minimumQuantity);
+      const lowStock = productRows.filter(product => product.productType !== "service" && (warehouseLow ? warehouseLow.has(product.id) : product.quantity <= product.minimumQuantity));
       const totalValueCents = productRows.reduce(
         (sum, product) => sum + product.quantity * product.purchasePriceCents,
         0,
@@ -681,7 +703,7 @@ export const appRouter = router({
         db.select().from(expenses).where(companyScope(expenses.companyId, companyId)),
         db.select().from(agentPayments).where(companyScope(agentPayments.companyId, companyId)),
         db.select().from(expenseBudgets).where(companyScope(expenseBudgets.companyId, companyId)),
-        db.select({ id: products.id, purchasePriceCents: products.purchasePriceCents, minimumQuantity: products.minimumQuantity }).from(products).where(companyScope(products.companyId, companyId)),
+        db.select({ id: products.id, purchasePriceCents: products.purchasePriceCents, minimumQuantity: products.minimumQuantity, productType: products.productType }).from(products).where(companyScope(products.companyId, companyId)),
         db.select().from(warehouseStocks).where(companyScope(warehouseStocks.companyId, companyId)),
       ]);
       const rows = warehouseRows.map(warehouse => {
@@ -690,7 +712,7 @@ export const appRouter = router({
         const monthlyPayroll = paymentRows.filter(payment => payment.warehouseId === warehouse.id && payment.paidAt.toISOString().slice(0, 7) === yearMonth).reduce((sum, payment) => sum + payment.amountCents, 0);
         const localizedStocks = stockRows.filter(stock => stock.warehouseId === warehouse.id);
         const stockValueCents = localizedStocks.reduce((sum, stock) => sum + stock.quantity * (catalog.find(product => product.id === stock.productId)?.purchasePriceCents ?? 0), 0);
-        const lowStockCount = localizedStocks.filter(stock => stock.quantity <= (catalog.find(product => product.id === stock.productId)?.minimumQuantity ?? 0)).length;
+        const lowStockCount = localizedStocks.filter(stock => { const product = catalog.find(item => item.id === stock.productId); return product?.productType !== "service" && stock.quantity <= (product?.minimumQuantity ?? 0); }).length;
         const revenueCents = monthlyPaidSales.reduce((sum, sale) => sum + sale.totalCents, 0);
         const marginCents = monthlyPaidSales.reduce((sum, sale) => sum + sale.netProfitCents, 0);
         const expenseCents = monthlyExpenses + monthlyPayroll;
@@ -769,9 +791,11 @@ export const appRouter = router({
     create: permissionProcedure("catalog.manage").input(productInput).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
       try {
-        const { priceTiers, retailPriceTiers, wholesalePriceTiers, warehouseId, categoryId, unitId, ...productData } = input;
+        const { priceTiers, retailPriceTiers, wholesalePriceTiers, warehouseId, categoryId, unitId, attributes, ...inputData } = input;
+        // Un service n'a ni stock ni seuil d'alerte.
+        const productData = inputData.productType === "service" ? { ...inputData, quantity: 0, minimumQuantity: 0 } : inputData;
         const retailTiers = retailPriceTiers.length ? retailPriceTiers : priceTiers;
-        const productId = await db.transaction(async tx => { await assertProductReferenceAvailable(tx, ctx.user.companyId, productData.reference); await assertSubscriptionQuota(tx, ctx.user.companyId, "products"); const refs = await resolveCatalogRefs(tx, ctx.user.companyId, productData, { categoryId, unitId }); const result = await tx.insert(products).values({ ...productData, category: refs.category, unit: refs.unit, categoryId: refs.categoryId, unitId: refs.unitId, companyId: ctx.user.companyId }); const id = Number(result[0].insertId); const targetWarehouse = warehouseId ? await getScopedWarehouse(tx, ctx.user.companyId, warehouseId, { requireActive: true }) : await getDefaultWarehouse(tx, ctx.user.companyId); await tx.insert(warehouseStocks).values({ companyId: ctx.user.companyId, warehouseId: targetWarehouse.id, productId: id, quantity: productData.quantity }); const tiers = [...retailTiers.map(tier => ({ ...tier, productId: id, customerType: "retail" as const })), ...wholesalePriceTiers.map(tier => ({ ...tier, productId: id, customerType: "wholesale" as const }))]; if (tiers.length) await tx.insert(productPriceTiers).values(tiers); return id; });
+        const productId = await db.transaction(async tx => { await assertProductReferenceAvailable(tx, ctx.user.companyId, productData.reference); await assertSubscriptionQuota(tx, ctx.user.companyId, "products"); await assertProductTypeAllowed(tx, ctx.user.companyId, productData.productType); const refs = await resolveCatalogRefs(tx, ctx.user.companyId, productData, { categoryId, unitId }); const productAttributes = attributes === undefined ? null : await validatedProductAttributes(tx, ctx.user.companyId, refs.categoryId, attributes); const result = await tx.insert(products).values({ ...productData, attributes: productAttributes, category: refs.category, unit: refs.unit, categoryId: refs.categoryId, unitId: refs.unitId, companyId: ctx.user.companyId }); const id = Number(result[0].insertId); const targetWarehouse = warehouseId ? await getScopedWarehouse(tx, ctx.user.companyId, warehouseId, { requireActive: true }) : await getDefaultWarehouse(tx, ctx.user.companyId); await tx.insert(warehouseStocks).values({ companyId: ctx.user.companyId, warehouseId: targetWarehouse.id, productId: id, quantity: productData.quantity }); const tiers = [...retailTiers.map(tier => ({ ...tier, productId: id, customerType: "retail" as const })), ...wholesalePriceTiers.map(tier => ({ ...tier, productId: id, customerType: "wholesale" as const }))]; if (tiers.length) await tx.insert(productPriceTiers).values(tiers); return id; });
         await syncStockAlert(productId, ctx.user.companyId);
         await createAudit(ctx.user.id, "Création", "Produit", productId, `Produit ${input.reference} créé`);
         return { success: true, id: productId };
@@ -783,17 +807,19 @@ export const appRouter = router({
     }),
     update: permissionProcedure("catalog.manage").input(productInput.safeExtend({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
-      const { id, priceTiers, retailPriceTiers, wholesalePriceTiers, warehouseId, categoryId, unitId, quantity: requestedQuantity, ...values } = input;
+      const { id, priceTiers, retailPriceTiers, wholesalePriceTiers, warehouseId, categoryId, unitId, quantity: requestedQuantity, attributes, ...inputValues } = input;
+      const values = inputValues.productType === "service" ? { ...inputValues, minimumQuantity: 0 } : inputValues;
       const retailTiers = retailPriceTiers.length ? retailPriceTiers : priceTiers;
-      const current = (await db.select({ id: products.id }).from(products).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
+      const current = (await db.select({ id: products.id, productType: products.productType, quantity: products.quantity }).from(products).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
       if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
+      if (values.productType === "service" && current.productType !== "service" && current.quantity > 0) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Ce produit a encore ${current.quantity} en stock. Sortez ou transférez ce stock avant d'en faire un service.` });
       try {
-        await db.transaction(async tx => { await assertProductReferenceAvailable(tx, ctx.user.companyId, values.reference, id); const refs = await resolveCatalogRefs(tx, ctx.user.companyId, values, { categoryId, unitId }); await tx.update(products).set({ ...values, category: refs.category, unit: refs.unit, categoryId: refs.categoryId, unitId: refs.unitId }).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))); await tx.delete(productPriceTiers).where(eq(productPriceTiers.productId, id)); const tiers = [...retailTiers.map(tier => ({ ...tier, productId: id, customerType: "retail" as const })), ...wholesalePriceTiers.map(tier => ({ ...tier, productId: id, customerType: "wholesale" as const }))]; if (tiers.length) await tx.insert(productPriceTiers).values(tiers);
+        await db.transaction(async tx => { await assertProductReferenceAvailable(tx, ctx.user.companyId, values.reference, id); await assertProductTypeAllowed(tx, ctx.user.companyId, values.productType, current.productType); const refs = await resolveCatalogRefs(tx, ctx.user.companyId, values, { categoryId, unitId }); const productAttributes = attributes === undefined ? undefined : await validatedProductAttributes(tx, ctx.user.companyId, refs.categoryId, attributes); await tx.update(products).set({ ...values, ...(productAttributes !== undefined ? { attributes: productAttributes } : {}), category: refs.category, unit: refs.unit, categoryId: refs.categoryId, unitId: refs.unitId }).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))); await tx.delete(productPriceTiers).where(eq(productPriceTiers.productId, id)); const tiers = [...retailTiers.map(tier => ({ ...tier, productId: id, customerType: "retail" as const })), ...wholesalePriceTiers.map(tier => ({ ...tier, productId: id, customerType: "wholesale" as const }))]; if (tiers.length) await tx.insert(productPriceTiers).values(tiers);
         // Le stock saisi sur la fiche est celui de l'entrepôt actif : l'écart devient un ajustement tracé
         // (stock de l'entrepôt, total du produit et mouvement), comme une correction manuelle.
         const warehouse = warehouseId ? await getScopedWarehouse(tx, ctx.user.companyId, warehouseId, { requireActive: true }) : await getDefaultWarehouse(tx, ctx.user.companyId);
         const localQuantity = await warehouseStockQuantity(tx, ctx.user.companyId, warehouse.id, id);
-        const delta = requestedQuantity - localQuantity;
+        const delta = values.productType === "service" ? 0 : requestedQuantity - localQuantity;
         if (delta !== 0) {
           const localStock = delta > 0 ? await creditWarehouseStock(tx, ctx.user.companyId, warehouse.id, id, delta) : await debitWarehouseStock(tx, ctx.user.companyId, warehouse.id, id, -delta);
           // Total du produit = somme des stocks d'entrepôt (corrige aussi les totaux faussés par d'anciennes modifications).
@@ -851,17 +877,18 @@ export const appRouter = router({
 
   categories: router({
     list: permissionProcedure("catalog.view").query(async ({ ctx }) => (await requireDb()).select().from(productCategories).where(companyScope(productCategories.companyId, ctx.user.companyId)).orderBy(productCategories.name)),
-    create: permissionProcedure("catalog.manage").input(categoryInput).mutation(async ({ ctx, input }) => { const db = await requireDb(); try { const result = await db.insert(productCategories).values({ ...input, companyId: ctx.user.companyId }); const id = Number(result[0].insertId); await createAudit(ctx.user.id, "Création", "Catégorie", id, `Catégorie ${input.name} créée`); return { id }; } catch (error) { throw new TRPCError({ code: "CONFLICT", message: "Cette catégorie existe déjà.", cause: error }); } }),
+    create: permissionProcedure("catalog.manage").input(categoryInput).mutation(async ({ ctx, input }) => { const db = await requireDb(); const attributes = checkedCategoryAttributes(input.attributes) ?? null; try { const result = await db.insert(productCategories).values({ name: input.name, attributes, companyId: ctx.user.companyId }); const id = Number(result[0].insertId); await createAudit(ctx.user.id, "Création", "Catégorie", id, `Catégorie ${input.name} créée`); return { id }; } catch (error) { throw new TRPCError({ code: "CONFLICT", message: "Cette catégorie existe déjà.", cause: error }); } }),
     update: permissionProcedure("catalog.manage").input(categoryInput.extend({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
       const current = (await db.select().from(productCategories).where(and(eq(productCategories.id, input.id), companyScope(productCategories.companyId, ctx.user.companyId))).limit(1))[0];
       if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Catégorie introuvable." });
+      const attributes = checkedCategoryAttributes(input.attributes);
       try {
         await db.transaction(async tx => {
-          await tx.update(productCategories).set({ name: input.name }).where(and(eq(productCategories.id, input.id), companyScope(productCategories.companyId, ctx.user.companyId)));
+          await tx.update(productCategories).set({ name: input.name, ...(attributes !== undefined ? { attributes } : {}) }).where(and(eq(productCategories.id, input.id), companyScope(productCategories.companyId, ctx.user.companyId)));
           await tx.update(products).set({ category: input.name, categoryId: input.id }).where(and(or(eq(products.categoryId, input.id), and(isNull(products.categoryId), eq(products.category, current.name))), companyScope(products.companyId, ctx.user.companyId)));
         });
-        await createAudit(ctx.user.id, "Modification", "Catégorie", input.id, `Catégorie ${current.name} renommée en ${input.name}`);
+        await createAudit(ctx.user.id, "Modification", "Catégorie", input.id, current.name === input.name ? `Catégorie ${input.name} modifiée${attributes !== undefined ? ` (${attributes?.length ?? 0} caractéristique(s))` : ""}` : `Catégorie ${current.name} renommée en ${input.name}`);
         return { success: true };
       } catch (error) { throw new TRPCError({ code: "CONFLICT", message: "Cette catégorie existe déjà.", cause: error }); }
     }),
@@ -874,6 +901,25 @@ export const appRouter = router({
       await db.delete(productCategories).where(and(eq(productCategories.id, input.id), companyScope(productCategories.companyId, ctx.user.companyId)));
       await createAudit(ctx.user.id, "Suppression", "Catégorie", input.id, `Catégorie ${current.name} supprimée`);
       return { success: true };
+    }),
+  }),
+
+  /** Paramètres › Types de produits : profils proposés dans la fiche produit. */
+  productTypes: router({
+    get: protectedProcedure.query(async ({ ctx }) => {
+      const db = await requireDb();
+      const row = (await db.select({ enabledProductTypes: saleSettings.enabledProductTypes }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
+      const usage = await db.select({ productType: products.productType, count: sql<number>`count(*)` }).from(products).where(companyScope(products.companyId, ctx.user.companyId)).groupBy(products.productType);
+      return { enabled: parseEnabledProductTypes(row?.enabledProductTypes), usage: Object.fromEntries(usage.map(item => [item.productType, Number(item.count)])) as Partial<Record<ProductType, number>> };
+    }),
+    save: adminProcedure.input(z.object({ enabled: z.array(z.enum(OPTIONAL_PRODUCT_TYPES)).max(OPTIONAL_PRODUCT_TYPES.length) })).mutation(async ({ ctx, input }) => {
+      const db = await requireDb();
+      const value = serializeEnabledProductTypes(input.enabled);
+      const row = (await db.select({ id: saleSettings.id }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
+      if (row) await db.update(saleSettings).set({ enabledProductTypes: value, updatedByUserId: ctx.user.id }).where(eq(saleSettings.id, row.id));
+      else await db.insert(saleSettings).values({ companyId: ctx.user.companyId!, enabledProductTypes: value, updatedByUserId: ctx.user.id });
+      await createAudit(ctx.user.id, "Modification", "Paramètres", null, `Types de produits : ${input.enabled.length ? input.enabled.map(type => PRODUCT_TYPE_LABELS[type].label).join(", ") : "simple uniquement"}`);
+      return { enabled: parseEnabledProductTypes(value) };
     }),
   }),
 
@@ -955,7 +1001,7 @@ export const appRouter = router({
       if (!orders.length) return [];
       const orderIds = new Set(orders.map(order => order.id));
       const [rows, supplierRows] = await Promise.all([
-        db.select().from(purchaseOrderItems).where(inArray(purchaseOrderItems.purchaseOrderId, orders.map(order => order.id))),
+        db.select().from(purchaseOrderItems).where(inArray(purchaseOrderItems.purchaseOrderId, orders.map(order => order.id))).then(items => withProductTypes(db, ctx.user.companyId, items)),
         db.select().from(suppliers).where(companyScope(suppliers.companyId, ctx.user.companyId)),
       ]);
       return orders.map(order => ({ ...order, supplier: supplierRows.find(supplier => supplier.id === order.supplierId) ?? null, items: rows.filter(item => orderIds.has(item.purchaseOrderId) && item.purchaseOrderId === order.id) }));
@@ -966,7 +1012,7 @@ export const appRouter = router({
       if (!supplier) return [];
       const orders = await db.select().from(purchaseOrders).where(and(eq(purchaseOrders.supplierId, input.supplierId), companyScope(purchaseOrders.companyId, ctx.user.companyId))).orderBy(desc(purchaseOrders.createdAt));
       if (!orders.length) return [];
-      const rows = await db.select().from(purchaseOrderItems).where(inArray(purchaseOrderItems.purchaseOrderId, orders.map(order => order.id)));
+      const rows = await withProductTypes(db, ctx.user.companyId, await db.select().from(purchaseOrderItems).where(inArray(purchaseOrderItems.purchaseOrderId, orders.map(order => order.id))));
       return orders.map(order => ({ ...order, items: rows.filter(item => item.purchaseOrderId === order.id) }));
     }),
     get: permissionProcedure("customers.view").input(z.object({ id: z.number().int().positive() })).query(async ({ ctx, input }) => {
@@ -975,7 +1021,7 @@ export const appRouter = router({
       if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." });
       const [supplier, items] = await Promise.all([
         db.select().from(suppliers).where(and(eq(suppliers.id, order.supplierId), companyScope(suppliers.companyId, ctx.user.companyId))).limit(1),
-        db.select().from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, order.id)),
+        db.select().from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, order.id)).then(rows => withProductTypes(db, ctx.user.companyId, rows)),
       ]);
       return { ...order, supplier: supplier[0] ?? null, items };
     }),
@@ -996,6 +1042,7 @@ export const appRouter = router({
       const selected = input.items.map(item => {
         const product = catalog.find(value => value.id === item.productId);
         if (!product) throw new TRPCError({ code: "BAD_REQUEST", message: "Produit introuvable." });
+        assertStockTracked(product, "une commande fournisseur");
         const unitPriceCents = item.unitPriceCents ?? product.purchasePriceCents;
         return { product, quantity: item.quantity, unitPriceCents, lineTotalCents: item.quantity * unitPriceCents };
       });
@@ -1076,6 +1123,9 @@ export const appRouter = router({
           const receivedNow = requestedByItemId.get(item.id) ?? 0;
           const product = (await tx.select().from(products).where(and(eq(products.id, item.productId), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
           if (!product) throw new TRPCError({ code: "NOT_FOUND", message: `Produit ${item.productName} introuvable.` });
+          assertStockTracked(product, "une réception");
+          // Profil « Lot et péremption » : chaque entrée garde son lot et sa date.
+          if (receivedNow > 0 && product.productType === "lot") { const lot = lotByItemId.get(item.id); if (!lot?.lotNumber || !lot.expiryDate) throw new TRPCError({ code: "BAD_REQUEST", message: `${item.productName} : le numéro de lot et la date de péremption sont obligatoires.` }); }
           const resultingQuantity = product.quantity + receivedNow;
           const localStock = await creditWarehouseStock(tx, ctx.user.companyId, receivingWarehouse.id, product.id, receivedNow, item.purchasePriceCents);
           const receiptLine = lotByItemId.get(item.id);
@@ -1131,6 +1181,7 @@ export const appRouter = router({
         if (!product) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
         const signedQuantity = signedMovementQuantity(input.type, input.quantity);
         let resultingQuantity: number;
+        assertStockTracked(product, "un mouvement de stock");
         try {
           resultingQuantity = resultingStock(product.quantity, input.type, input.quantity);
         } catch (error) {
