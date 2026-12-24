@@ -13,6 +13,7 @@ import {
   expenses,
   inventorySessions,
   productCategories,
+  productModels,
   productUnits,
   products,
   productPriceTiers,
@@ -62,6 +63,7 @@ import { loadPayrollOverview, payrollRouter } from "./routers/payroll";
 import { supplierBillsRouter, syncBillForPurchaseOrder } from "./routers/supplierBills";
 import { duplicatesRouter } from "./routers/duplicates";
 import { expiryRouter } from "./routers/expiry";
+import { productModelsRouter } from "./routers/productModels";
 import { DEFAULT_EXPIRY_ALERT_DAYS, MAX_EXPIRY_ALERT_DAYS } from "@shared/expiry";
 import { ATTRIBUTE_TYPES, availableProductTypes, MAX_CATEGORY_ATTRIBUTES, normalizeCategoryAttributes, parseEnabledProductTypes, PRODUCT_TYPE_LABELS, PRODUCT_TYPES, serializeEnabledProductTypes, OPTIONAL_PRODUCT_TYPES, type ProductType } from "@shared/productTypes";
 import { assertStockTracked, validatedProductAttributes } from "./productProfiles";
@@ -132,6 +134,7 @@ import { COMPANY_CODE_PATTERN, availableCompanyCode, ensureCompanyLoginCode, nor
 import { hashPassword, verifyPassword } from "./passwords";
 import { categoryCanBeRemoved } from "./categoryRules";
 import { resolveCatalogReferences } from "./catalogReferenceRules";
+import { assertProductTypeAllowed, hidesPurchaseCosts, resolveCatalogRefs, syncStockAlert } from "./catalogHelpers";
 import { assertSellerSensitiveAction } from "./sellerActionRules";
 import { companyScope } from "./companyScope";
 import { consumeRateLimit } from "./rateLimit";
@@ -211,41 +214,7 @@ async function withProductTypes<T extends { productId: number }>(db: any, compan
   const types = ids.length ? ((await db.select({ id: products.id, productType: products.productType }).from(products).where(and(inArray(products.id, ids), companyScope(products.companyId, companyId)))) ?? []) as Array<{ id: number; productType?: ProductType }> : [];
   return rows.map(row => ({ ...row, productType: types.find(type => type.id === row.productId)?.productType ?? "standard" }));
 }
-/** Le profil choisi doit être activé dans Paramètres (sauf s'il est déjà celui du produit). */
-async function assertProductTypeAllowed(tx: any, companyId: number | null, productType: ProductType, current?: ProductType) {
-  if (productType === "standard" || productType === current) return;
-  const settings = (await tx.select({ enabledProductTypes: saleSettings.enabledProductTypes }).from(saleSettings).where(companyScope(saleSettings.companyId, companyId)).limit(1))[0];
-  if (!availableProductTypes(parseEnabledProductTypes(settings?.enabledProductTypes), current).includes(productType)) throw new TRPCError({ code: "BAD_REQUEST", message: `Le type « ${PRODUCT_TYPE_LABELS[productType].label} » n'est pas activé. Activez-le dans Paramètres › Types de produits.` });
-}
 const unitInput = z.object({ name: z.string().trim().min(1).max(30).regex(/^[A-Za-zÀ-ÖØ-öø-ÿ0-9\s'-]+$/, "Caractères non autorisés") });
-
-/** Rattache les libellés libres/CSV au catalogue de l'entreprise, ou valide les IDs fournis. */
-async function resolveCatalogRefs(
-  tx: any,
-  companyId: number | null,
-  labels: { category: string; unit: string },
-  ids?: { categoryId?: number; unitId?: number },
-) {
-  const refs = await resolveCatalogReferences(companyId, labels, {
-    findById: async (kind, scopedCompanyId, id) => {
-      const table = kind === "category" ? productCategories : productUnits;
-      return (await tx.select({ id: table.id, name: table.name }).from(table).where(and(eq(table.id, id), companyScope(table.companyId, scopedCompanyId))).limit(1))[0];
-    },
-    findByName: async (kind, scopedCompanyId, name) => {
-      const table = kind === "category" ? productCategories : productUnits;
-      return (await tx.select({ id: table.id }).from(table).where(and(eq(table.name, name), companyScope(table.companyId, scopedCompanyId))).limit(1))[0]?.id;
-    },
-    create: async (kind, scopedCompanyId, name) => {
-      const table = kind === "category" ? productCategories : productUnits;
-      const result = await tx.insert(table).values({ companyId: scopedCompanyId, name });
-      return Number(result[0].insertId);
-    },
-  }, ids);
-  if ((ids?.categoryId !== undefined && refs.categoryId !== ids.categoryId) || (ids?.unitId !== undefined && refs.unitId !== ids.unitId)) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: "Une référence de catégorie ou d’unité n’appartient pas à cette entreprise." });
-  }
-  return refs;
-}
 
 async function requireDb() {
   const db = await getDb();
@@ -312,50 +281,6 @@ async function inspectBulkDeleteSelection(db: any, companyId: number | null, res
   return { resource, requestedCount: ids.length, eligible: candidates.filter(candidate => !protectedIds.has(candidate.id)), blocked: candidates.filter(candidate => protectedIds.has(candidate.id)).map(candidate => ({ ...candidate, reason: "Ce client est lié à un historique de documents commerciaux." })), missingIds: ids.filter(id => !found.has(id)) };
 }
 
-async function syncStockAlert(productId: number, companyId: number) {
-  const db = await requireDb();
-  const row = await db.select().from(products).where(and(eq(products.id, productId), companyScope(products.companyId, companyId))).limit(1);
-  const product = row[0];
-  if (!product) return;
-  const existing = await db.select().from(stockAlerts).where(and(eq(stockAlerts.productId, productId), companyScope(stockAlerts.companyId, companyId))).limit(1);
-  const isBelowThreshold = product.productType !== "service" && product.quantity <= product.minimumQuantity;
-
-  if (isBelowThreshold) {
-    if (existing[0]) {
-      await db.update(stockAlerts).set({
-        threshold: product.minimumQuantity,
-        observedQuantity: product.quantity,
-        status: "active",
-        resolvedAt: null,
-      }).where(and(eq(stockAlerts.id, existing[0].id), companyScope(stockAlerts.companyId, companyId)));
-    } else {
-      await db.insert(stockAlerts).values({
-        companyId,
-        productId,
-        threshold: product.minimumQuantity,
-        observedQuantity: product.quantity,
-        status: "active",
-      });
-    }
-  } else if (existing[0]?.status === "active") {
-    await db.update(stockAlerts).set({
-      observedQuantity: product.quantity,
-      status: "resolved",
-      resolvedAt: new Date(),
-    }).where(and(eq(stockAlerts.id, existing[0].id), companyScope(stockAlerts.companyId, companyId)));
-  }
-}
-
-/** Prix d’achat masqués : rôles sans accès aux coûts, et rôles personnalisés sans la permission « prix et coûts ». */
-async function hidesPurchaseCosts(db: any, user: { role: string; permissions?: string[]; companyId: number | null }) {
-  if (["agent", "cashier", "storekeeper"].includes(user.role)) return true;
-  // Vendeur (y compris gérant de dépôt) : prix d’achat visibles seulement si l’administrateur l’autorise.
-  if (user.role === "seller") {
-    const row = (await db.select({ allowed: saleSettings.sellerCanEditPurchasePrice }).from(saleSettings).where(companyScope(saleSettings.companyId, user.companyId)).limit(1))[0];
-    return !row?.allowed;
-  }
-  return user.role === "custom" && !can(user.role, "catalog.price", user.permissions);
-}
 
 export const appRouter = router({
   platform: platformRouter,
@@ -372,6 +297,7 @@ export const appRouter = router({
   supplierBills: supplierBillsRouter,
   duplicates: duplicatesRouter,
   expiry: expiryRouter,
+  productModels: productModelsRouter,
   treasury: treasuryRouter,
   finance: financeRouter,
   teamPhotos: teamPhotosRouter,
@@ -816,8 +742,13 @@ export const appRouter = router({
       const { id, priceTiers, retailPriceTiers, wholesalePriceTiers, warehouseId, categoryId, unitId, quantity: requestedQuantity, attributes, initialLot: _initialLot, ...inputValues } = input;
       const values = inputValues.productType === "service" ? { ...inputValues, minimumQuantity: 0 } : inputValues;
       const retailTiers = retailPriceTiers.length ? retailPriceTiers : priceTiers;
-      const current = (await db.select({ id: products.id, productType: products.productType, quantity: products.quantity }).from(products).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
+      const current = (await db.select({ id: products.id, productType: products.productType, quantity: products.quantity, modelId: products.modelId, name: products.name }).from(products).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
       if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
+      // Variante : son nom suit le modèle (« T-shirt — Noir / M ») et elle garde du stock.
+      if (current.modelId) {
+        values.name = current.name;
+        if (values.productType === "service") throw new TRPCError({ code: "BAD_REQUEST", message: "Une variante ne peut pas devenir un service. Retirez-la d’abord du modèle." });
+      }
       if (values.productType === "service" && current.productType !== "service" && current.quantity > 0) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Ce produit a encore ${current.quantity} en stock. Sortez ou transférez ce stock avant d'en faire un service.` });
       try {
         await db.transaction(async tx => { await assertProductReferenceAvailable(tx, ctx.user.companyId, values.reference, id); await assertProductTypeAllowed(tx, ctx.user.companyId, values.productType, current.productType); const refs = await resolveCatalogRefs(tx, ctx.user.companyId, values, { categoryId, unitId }); const productAttributes = attributes === undefined ? undefined : await validatedProductAttributes(tx, ctx.user.companyId, refs.categoryId, attributes); await tx.update(products).set({ ...values, ...(productAttributes !== undefined ? { attributes: productAttributes } : {}), category: refs.category, unit: refs.unit, categoryId: refs.categoryId, unitId: refs.unitId }).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))); await tx.delete(productPriceTiers).where(eq(productPriceTiers.productId, id)); const tiers = [...retailTiers.map(tier => ({ ...tier, productId: id, customerType: "retail" as const })), ...wholesalePriceTiers.map(tier => ({ ...tier, productId: id, customerType: "wholesale" as const }))]; if (tiers.length) await tx.insert(productPriceTiers).values(tiers);
@@ -915,18 +846,18 @@ export const appRouter = router({
   productTypes: router({
     get: protectedProcedure.query(async ({ ctx }) => {
       const db = await requireDb();
-      const row = (await db.select({ enabledProductTypes: saleSettings.enabledProductTypes, expiryAlertDays: saleSettings.expiryAlertDays }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
+      const row = (await db.select({ enabledProductTypes: saleSettings.enabledProductTypes, expiryAlertDays: saleSettings.expiryAlertDays, variantsEnabled: saleSettings.variantsEnabled }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
       const usage = await db.select({ productType: products.productType, count: sql<number>`count(*)` }).from(products).where(companyScope(products.companyId, ctx.user.companyId)).groupBy(products.productType);
-      return { enabled: parseEnabledProductTypes(row?.enabledProductTypes), expiryAlertDays: row?.expiryAlertDays ?? DEFAULT_EXPIRY_ALERT_DAYS, usage: Object.fromEntries(usage.map(item => [item.productType, Number(item.count)])) as Partial<Record<ProductType, number>> };
+      return { enabled: parseEnabledProductTypes(row?.enabledProductTypes), expiryAlertDays: row?.expiryAlertDays ?? DEFAULT_EXPIRY_ALERT_DAYS, variantsEnabled: Boolean(row?.variantsEnabled), modelCount: Number((await db.select({ count: sql<number>`count(*)` }).from(productModels).where(companyScope(productModels.companyId, ctx.user.companyId)))[0]?.count ?? 0), usage: Object.fromEntries(usage.map(item => [item.productType, Number(item.count)])) as Partial<Record<ProductType, number>> };
     }),
-    save: adminProcedure.input(z.object({ enabled: z.array(z.enum(OPTIONAL_PRODUCT_TYPES)).max(OPTIONAL_PRODUCT_TYPES.length), expiryAlertDays: z.number().int().min(0).max(MAX_EXPIRY_ALERT_DAYS).optional() })).mutation(async ({ ctx, input }) => {
+    save: adminProcedure.input(z.object({ enabled: z.array(z.enum(OPTIONAL_PRODUCT_TYPES)).max(OPTIONAL_PRODUCT_TYPES.length), expiryAlertDays: z.number().int().min(0).max(MAX_EXPIRY_ALERT_DAYS).optional(), variantsEnabled: z.boolean().optional() })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
       const value = serializeEnabledProductTypes(input.enabled);
-      const changes = { enabledProductTypes: value, ...(input.expiryAlertDays !== undefined ? { expiryAlertDays: input.expiryAlertDays } : {}), updatedByUserId: ctx.user.id };
+      const changes = { enabledProductTypes: value, ...(input.expiryAlertDays !== undefined ? { expiryAlertDays: input.expiryAlertDays } : {}), ...(input.variantsEnabled !== undefined ? { variantsEnabled: input.variantsEnabled } : {}), updatedByUserId: ctx.user.id };
       const row = (await db.select({ id: saleSettings.id }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
       if (row) await db.update(saleSettings).set(changes).where(eq(saleSettings.id, row.id));
       else await db.insert(saleSettings).values({ companyId: ctx.user.companyId!, ...changes });
-      await createAudit(ctx.user.id, "Modification", "Paramètres", null, `Types de produits : ${input.enabled.length ? input.enabled.map(type => PRODUCT_TYPE_LABELS[type].label).join(", ") : "simple uniquement"}${input.expiryAlertDays !== undefined ? ` · alerte péremption ${input.expiryAlertDays} j` : ""}`);
+      await createAudit(ctx.user.id, "Modification", "Paramètres", null, `Types de produits : ${input.enabled.length ? input.enabled.map(type => PRODUCT_TYPE_LABELS[type].label).join(", ") : "simple uniquement"}${input.variantsEnabled !== undefined ? ` · variantes ${input.variantsEnabled ? "activées" : "désactivées"}` : ""}${input.expiryAlertDays !== undefined ? ` · alerte péremption ${input.expiryAlertDays} j` : ""}`);
       return { enabled: parseEnabledProductTypes(value) };
     }),
   }),

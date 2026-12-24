@@ -68,6 +68,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
+import { groupCatalog, priceRange, totalQuantity, type CatalogEntry } from "@/lib/variantGroups";
+import { VariantPicker } from "@/components/VariantPicker";
 
 type CartItem = {
   productId: number;
@@ -114,6 +116,7 @@ export default function InvoiceCreate({
   const [deliveryEnabled, setDeliveryEnabled] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [variantModelId, setVariantModelId] = useState<number | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [scan, setScan] = useState("");
@@ -296,6 +299,8 @@ export default function InvoiceCreate({
       ),
     [products, query]
   );
+  const invoiceEntries = useMemo(() => query.trim() ? filtered.map(product => ({ kind: "product" as const, key: `p${product.id}`, product })) : groupCatalog(filtered), [filtered, query]);
+  const variantEntry = variantModelId === null ? null : groupCatalog(products).find(entry => entry.kind === "model" && entry.modelId === variantModelId) as Extract<CatalogEntry<(typeof products)[number]>, { kind: "model" }> | undefined;
   const add = (productId: number) =>
     setCart(current => {
       const product = products.find(item => item.id === productId);
@@ -881,7 +886,19 @@ export default function InvoiceCreate({
             </div>
           </div>
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            {filtered.map(product => {
+            {invoiceEntries.map(entry => entry.kind === "model" ? (() => {
+              const count = entry.variants.reduce((sum, variant) => sum + (cart.find(item => item.productId === variant.id)?.quantity ?? 0), 0);
+              const range = priceRange(entry.variants.map(variant => ({ retailPriceCents: basePrice(variant) })));
+              return <button key={entry.key} type="button" onClick={() => setVariantModelId(entry.modelId)} className={`relative flex items-center gap-3 rounded-xl border p-3 text-left transition ${count ? "border-primary bg-primary/10 ring-1 ring-primary/40" : "border-border hover:border-primary/50 hover:bg-primary/5"}`}>
+                <ProductImage product={{ ...(entry.variants.find(variant => variant.imageThumbUrl || variant.imageUrl) ?? entry.variants[0]!), name: entry.name }} className="h-14 w-14 text-lg" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{entry.name}</span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">{entry.variants.length} variante(s) disponible(s) · Stock {totalQuantity(entry.variants)}</span>
+                  <span className="mt-1 block font-semibold text-primary">{range.min === range.max ? formatCurrency(range.min) : `dès ${formatCurrency(range.min)}`}</span>
+                </span>
+                {count > 0 && <span className="absolute right-2 top-2 grid h-6 min-w-6 place-items-center rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground">{count}</span>}
+              </button>;
+            })() : (product => {
               // Comme en vente rapide : le produit déjà ajouté est mis en évidence avec sa quantité.
               const inCart = cart.find(item => item.productId === product.id);
               return (
@@ -903,7 +920,7 @@ export default function InvoiceCreate({
                   {inCart && <span className="absolute right-2 top-2 grid h-6 min-w-6 place-items-center rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground">{inCart.quantity}</span>}
                 </button>
               );
-            })}
+            })(entry.product))}
           </div>
           <div className="sticky bottom-0 -mx-6 -mb-6 mt-4 flex items-center justify-between gap-3 border-t border-border bg-background/95 px-6 py-3 backdrop-blur">
             <span className="text-sm text-muted-foreground">{cart.length} produit(s) · {cart.reduce((sum, item) => sum + item.quantity, 0)} unité(s)</span>
@@ -911,6 +928,7 @@ export default function InvoiceCreate({
           </div>
         </DialogContent>
       </Dialog>
+      {variantEntry && <VariantPicker open name={variantEntry.name} axes={variantEntry.axes} variants={variantEntry.variants} priceOf={variant => basePrice(variant as any)} inCart={Object.fromEntries(cart.map(item => [item.productId, item.quantity]))} onPick={add} onClose={() => setVariantModelId(null)} />}
       <BarcodeCameraDialog
         open={cameraOpen}
         onOpenChange={setCameraOpen}

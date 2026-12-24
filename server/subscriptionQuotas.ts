@@ -51,7 +51,9 @@ async function countResource(db: any, companyId: number, resource: QuotaResource
   const spec = resourceTables[resource];
   const predicates = [companyScope(spec.table.companyId, companyId)];
   if ("activeColumn" in spec) predicates.push(eq(spec.activeColumn, true));
-  const rows = await db.select({ total: sql<number>`count(*)` }).from(spec.table).where(and(...predicates));
+  // Un modèle à variantes (T-shirt : 12 tailles/couleurs) compte pour un seul produit.
+  const counted = resource === "products" ? sql<number>`count(distinct coalesce(-${products.modelId}, ${products.id}))` : sql<number>`count(*)`;
+  const rows = await db.select({ total: counted }).from(spec.table).where(and(...predicates));
   return Number(rows[0]?.total ?? 0);
 }
 

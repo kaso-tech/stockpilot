@@ -62,6 +62,8 @@ import { formatQueueNumber, playAlert } from "@/lib/notifySound";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
+import { groupCatalog, priceRange, totalQuantity, type CatalogEntry } from "@/lib/variantGroups";
+import { VariantPicker } from "@/components/VariantPicker";
 import { isNetworkFailure } from "@/lib/offlineSession";
 import { confirmServerUnreachable } from "@/lib/serverReachability";
 
@@ -132,6 +134,8 @@ export default function PointOfSale() {
   // Sur téléphone, le panier reste une barre de total pour laisser la place aux produits.
   const [cartCollapsed, setCartCollapsed] = useState(true);
   const [cameraOpen, setCameraOpen] = useState(false);
+  // Variantes : un modèle (T-shirt) = une carte ; le choix de la taille/couleur se fait dans une grille.
+  const [pickerModelId, setPickerModelId] = useState<number | null>(null);
   const [invoiceDiscount, setInvoiceDiscount] =
     useState<DiscountForm>(noDiscount);
   const [posApplyVat, setPosApplyVat] = useState(true);
@@ -187,6 +191,9 @@ export default function PointOfSale() {
       }),
     [isLowStock, lowStockOnly, pendingProductQuantities, products, query]
   );
+  // Recherche : les variantes s'affichent une à une (« rouge M ») ; sinon regroupées par modèle.
+  const posEntries = useMemo(() => query.trim() || lowStockOnly ? available.map(product => ({ kind: "product" as const, key: `p${product.id}`, product })) : groupCatalog(available), [available, lowStockOnly, query]);
+  const pickerEntry = pickerModelId === null ? null : groupCatalog(products).find(entry => entry.kind === "model" && entry.modelId === pickerModelId) as Extract<CatalogEntry<(typeof products)[number]>, { kind: "model" }> | undefined;
   const purchaseItems = useMemo<PurchaseItem[]>(() => {
     if (!lowStockOnly) return [];
     return available.filter(isLowStock).map(product => {
@@ -663,7 +670,7 @@ export default function PointOfSale() {
             </div>
             {lowStockOnly && <p className="mt-3 text-xs text-muted-foreground">La liste d’achats regroupe les produits filtrés et propose une quantité suffisante pour dépasser le seuil de sécurité.</p>}
             <div className="stagger mt-4 grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(168px,1fr))]">
-              {available.map(product => {
+              {posEntries.map(entry => entry.kind === "model" ? <ModelCard key={entry.key} entry={entry} inCart={entry.variants.reduce((sum, variant) => sum + (cart.find(item => item.productId === variant.id)?.quantity ?? 0), 0)} showPhotos={showPhotos} onOpen={() => setPickerModelId(entry.modelId)} /> : (product => {
                 const productIsLowStock = isLowStock(product);
                 const pendingQuantity = pendingProductQuantities[product.id] ?? 0;
                 const estimatedQuantity = product.quantity - pendingQuantity;
@@ -683,7 +690,7 @@ export default function PointOfSale() {
                     </div>
                   </button>
                 );
-              })}
+              })(entry.product))}
             </div>
             {!isOnline && <p className="mt-3 text-xs text-warning">Les quantités affichées sont une estimation locale{lastLocalSnapshotAt ? ` enregistrée le ${new Date(lastLocalSnapshotAt).toLocaleString("fr-FR")}` : ""}. La validation finale du stock est effectuée lors de la synchronisation.</p>}
             {!available.length && <p className="py-14 text-center text-sm text-muted-foreground">{lowStockOnly ? "Aucun produit en stock faible ne correspond à votre recherche." : "Aucun produit disponible."}</p>}
@@ -716,6 +723,7 @@ export default function PointOfSale() {
         </div>
       )}
       <BarcodeCameraDialog open={cameraOpen} onOpenChange={setCameraOpen} onDetected={handleCode} />
+      {pickerEntry && <VariantPicker open name={pickerEntry.name} axes={pickerEntry.axes} variants={pickerEntry.variants.map(variant => ({ ...variant, quantity: variant.quantity - (pendingProductQuantities[variant.id] ?? 0) }))} inCart={Object.fromEntries(cart.map(item => [item.productId, item.quantity]))} onPick={add} onClose={() => setPickerModelId(null)} />}
       <Dialog open={Boolean(sentTicket)} onOpenChange={open => !open && setSentTicket(null)}><DialogContent className="border-border bg-popover text-center text-foreground sm:max-w-sm"><DialogHeader><DialogTitle className="text-center">Envoyé en caisse</DialogTitle></DialogHeader><p className="text-sm text-muted-foreground">Ticket à présenter à la caisse{sentTicket?.label ? ` · ${sentTicket.label}` : ""}</p><p className="font-mono text-6xl font-bold tracking-wider text-primary">N° {formatQueueNumber(sentTicket?.queueNumber)}</p><p className="text-lg font-semibold">{formatCurrency(sentTicket?.totalCents ?? 0)}</p><p className="text-xs text-faint">Vous serez prévenu quand le client aura payé.</p><DialogFooter className="flex-col gap-2 sm:flex-col sm:justify-center"><Button variant="outline" onClick={() => sentTicket && printStub(sentTicket)} className="h-11 w-full"><Printer className="h-4 w-4" />Imprimer le bon (avec QR code)</Button><Button onClick={() => setSentTicket(null)} className="h-11 w-full">Client suivant</Button></DialogFooter></DialogContent></Dialog>
       <CheckoutSheet
         open={Boolean(checkoutSale)}
@@ -803,4 +811,20 @@ function CartQuantityInput({ label, value, max, onChange }: { label: string; val
   const [editing, setEditing] = useState(false);
   useEffect(() => { if (!editing) setText(String(value)); }, [value, editing]);
   return <Input aria-label={label} type="text" inputMode="numeric" pattern="[0-9]*" value={text} onFocus={event => { setEditing(true); event.target.select(); }} onChange={event => { const digits = event.target.value.replace(/\D/g, "").slice(0, 6); setText(digits); const next = Number(digits); if (digits && Number.isSafeInteger(next) && next > 0) onChange(max ? Math.min(next, Math.max(1, max)) : next); }} onBlur={() => { setEditing(false); setText(String(value)); }} onKeyDown={event => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }} className="h-8 w-14 rounded-none border-y-0 px-1 text-center text-sm font-semibold" />;
+}
+
+/** Carte d'un modèle à variantes : stock total, fourchette de prix, ouverture de la grille. */
+function ModelCard({ entry, inCart, showPhotos, onOpen }: { entry: Extract<CatalogEntry<any>, { kind: "model" }>; inCart: number; showPhotos: boolean; onOpen: () => void }) {
+  const range = priceRange(entry.variants);
+  const pictured = entry.variants.find(variant => variant.imageThumbUrl || variant.imageUrl) ?? entry.variants[0];
+  return <button type="button" onClick={onOpen} className={`lift relative flex flex-col overflow-hidden rounded-xl border bg-card text-left ${inCart ? "border-primary ring-1 ring-primary" : "border-border hover:border-primary/50"}`}>
+    {inCart > 0 && <span className="absolute right-2 top-2 z-10 grid h-6 min-w-6 place-items-center rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground shadow">{inCart}</span>}
+    {showPhotos && <ProductImage product={{ ...pictured, name: entry.name }} full className="aspect-square w-full border-b border-border text-3xl" rounded="rounded-none" />}
+    <div className="flex flex-1 flex-col p-3">
+      <p className="line-clamp-2 text-sm font-medium leading-snug text-foreground">{entry.name}</p>
+      <p className="mt-0.5 truncate text-xs text-muted-foreground">{entry.variants.length} variante{entry.variants.length > 1 ? "s" : ""} dispo. · {totalQuantity(entry.variants)} en stock</p>
+      <p className="mt-1 truncate text-xs font-medium text-primary">{entry.axes.map(axis => axis.name).join(" × ")}</p>
+      <div className="mt-auto flex items-center justify-between pt-2"><span className="font-semibold text-primary">{range.min === range.max ? formatCurrency(range.min) : `dès ${formatCurrency(range.min)}`}</span><span className="rounded-md bg-primary-soft px-1.5 py-0.5 text-xs font-medium text-primary">Choisir</span></div>
+    </div>
+  </button>;
 }

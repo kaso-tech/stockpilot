@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, like, not } from "drizzle-orm";
 import {
-  inventoryItems, productPriceTiers, products, purchaseOrderItems, saleItems, saleReturnItems, stockAlerts, stockLots, stockLotWriteOffs,
+  inventoryItems, productPriceTiers, products, purchaseOrderItems, saleItems, saleReturnItems, stockAlerts, stockLots, stockLotWriteOffs, productModels,
   stockMovements, stockTransferItems, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks,
 } from "../drizzle/schema";
 import { companyScope } from "./companyScope";
@@ -63,7 +63,7 @@ export async function productHistoryBlocks(db: Db, companyId: CompanyId, ids: re
 export async function deleteProductsInTx(tx: Db, companyId: CompanyId, ids: readonly number[]): Promise<Array<string | null>> {
   const images: Array<string | null> = [];
   for (const chunk of chunks(ids)) {
-    const rows = await tx.select({ id: products.id, imageUrl: products.imageUrl, imageThumbUrl: products.imageThumbUrl }).from(products).where(and(inArray(products.id, chunk), companyScope(products.companyId, companyId))).for("update");
+    const rows = await tx.select({ id: products.id, modelId: products.modelId, imageUrl: products.imageUrl, imageThumbUrl: products.imageThumbUrl }).from(products).where(and(inArray(products.id, chunk), companyScope(products.companyId, companyId))).for("update");
     const owned = rows.map((row: { id: number }) => row.id);
     if (!owned.length) continue;
     rows.forEach((row: { imageUrl: string | null; imageThumbUrl: string | null }) => images.push(row.imageUrl, row.imageThumbUrl));
@@ -76,6 +76,12 @@ export async function deleteProductsInTx(tx: Db, companyId: CompanyId, ids: read
     await tx.delete(stockLots).where(and(inArray(stockLots.productId, owned), companyScope(stockLots.companyId, companyId)));
     await tx.delete(stockLotWriteOffs).where(and(inArray(stockLotWriteOffs.productId, owned), companyScope(stockLotWriteOffs.companyId, companyId)));
     await tx.delete(products).where(and(inArray(products.id, owned), companyScope(products.companyId, companyId)));
+    // Modèle à variantes devenu vide : il disparaît avec sa dernière variante.
+    const modelIds: number[] = Array.from(new Set<number>(rows.map((row: { modelId: number | null }) => row.modelId).filter((id: number | null): id is number => id !== null)));
+    for (const modelId of modelIds) {
+      const remaining = await tx.select({ id: products.id }).from(products).where(and(eq(products.modelId, modelId), companyScope(products.companyId, companyId))).limit(1);
+      if (!remaining.length) await tx.delete(productModels).where(and(eq(productModels.id, modelId), companyScope(productModels.companyId, companyId)));
+    }
   }
   return images;
 }

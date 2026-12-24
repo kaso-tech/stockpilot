@@ -736,6 +736,13 @@
       "when": 1798137979683,
       "tag": "0104_expiry_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "5",
+      "when": 1798139689282,
+      "tag": "0105_product_variants",
+      "breakpoints": true
     }
   ]
 }

@@ -40,6 +40,7 @@ const Movements = lazy(() => import("./pages/Movements"));
 const PointOfSale = lazy(() => import("./pages/PointOfSale"));
 const Products = lazy(() => import("./pages/Products"));
 const ProductDetail = lazy(() => import("./pages/ProductDetail"));
+const ProductModel = lazy(() => import("./pages/ProductModel"));
 const Suppliers = lazy(() => import("./pages/Suppliers"));
 const SupplierDetail = lazy(() => import("./pages/SupplierDetail"));
 const PurchaseOrderDetail = lazy(() => import("./pages/PurchaseOrderDetail"));
@@ -154,6 +155,7 @@ function DashboardRouter() {
         <Route path={"/echeances"} component={PaymentDues} />
         <Route path={"/tresorerie"} component={Treasury} />
         <Route path={"/comptabilite"} component={Accounting} />
+        <Route path={"/produits/modeles/:id"} component={ProductModel} />
         <Route path={"/produits/:id"} component={ProductDetail} />
         <Route path={"/produits"} component={Products} />
         <Route path={"/entrepots"} component={Warehouses} />

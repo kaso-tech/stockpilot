@@ -1,5 +1,6 @@
 import { boolean, decimal, index, int, json, mysqlEnum, mysqlTable, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
 import type { CategoryAttribute, ProductAttributes } from "../shared/productTypes";
+import type { VariantAxis, VariantValues } from "../shared/variants";
 
 export const companies = mysqlTable("companies", {
   id: int("id").autoincrement().primaryKey(),
@@ -395,10 +396,14 @@ export const products = mysqlTable("products", {
   productType: mysqlEnum("productType", ["standard", "lot", "service"]).notNull().default("standard"),
   /** Valeurs des caractéristiques de la catégorie, par identifiant de caractéristique. */
   attributes: json("attributes").$type<ProductAttributes>(),
+  /** Variante d'un modèle (T-shirt col V) : modèle et valeurs de ses axes (Taille, Couleur…). */
+  modelId: int("modelId"),
+  variantValues: json("variantValues").$type<VariantValues>(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [
   uniqueIndex("products_company_reference_unique").on(table.companyId, table.reference),
+  index("products_company_model_idx").on(table.companyId, table.modelId),
   index("products_company_category_ref_idx").on(table.companyId, table.categoryId),
   index("products_company_unit_ref_idx").on(table.companyId, table.unitId),
 ]);
@@ -560,6 +565,18 @@ export const productPriceTiers = mysqlTable("productPriceTiers", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
+
+/** Modèle à variantes : nom commun et axes ; chaque variante est un produit (products.modelId). */
+export const productModels = mysqlTable("productModels", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  name: varchar("name", { length: 160 }).notNull(),
+  /** Base des références proposées pour les variantes (TSH-V → TSH-V-NOIR-M). */
+  baseReference: varchar("baseReference", { length: 60 }).notNull(),
+  axes: json("axes").$type<VariantAxis[]>().notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [index("product_models_company_idx").on(table.companyId)]);
 
 export const productCategories = mysqlTable("productCategories", {
   id: int("id").autoincrement().primaryKey(),
@@ -724,6 +741,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   enabledProductTypes: varchar("enabledProductTypes", { length: 120 }).notNull().default(""),
   /** Alerte « à écouler » : nombre de jours avant la date de péremption d'un lot. */
   expiryAlertDays: int("expiryAlertDays").notNull().default(30),
+  /** Produits à variantes (tailles, couleurs…) proposés dans le catalogue. */
+  variantsEnabled: boolean("variantsEnabled").notNull().default(false),
   vatEnabled: boolean("vatEnabled").notNull().default(false),
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   defaultDeliveryFeeCents: int("defaultDeliveryFeeCents").notNull().default(0),
