@@ -83,7 +83,55 @@ async function servePrivateProductImage(req: Request, res: Response, authenticat
   }
 }
 
+const COMPANY_FILE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml", pdf: "application/pdf" };
+
+/** Type servi pour un fichier d’entreprise ; null pour un type inconnu (servi en téléchargement). */
+export function companyFileContentType(key: string): string | null {
+  const extension = key.slice(key.lastIndexOf(".") + 1).toLowerCase();
+  return COMPANY_FILE_TYPES[extension] ?? null;
+}
+
+/** Les sauvegardes contiennent toutes les données de l’entreprise : administrateur uniquement. */
+export function canReadCompanyFile(key: string, user: { companyId: number; role?: string | null; isCron?: boolean }): boolean {
+  if (user.isCron || !canReadCompanyStorageKey(key, user.companyId)) return false;
+  if (/^company\/\d+\/backups\//.test(key)) return user.role === "admin";
+  return true;
+}
+
+/**
+ * Logo, signature, photos de profil, justificatifs, captures du support : comme pour les photos produit,
+ * le domaine publié intercepte /manus-storage/*. Ce relais API lit le fichier côté serveur après contrôle
+ * de la session et de l’entreprise.
+ */
+async function serveCompanyFile(req: Request, res: Response) {
+  const rawKey = (req.params as Record<string, string | string[]>).key;
+  const key = Array.isArray(rawKey) ? rawKey.join("/") : rawKey;
+  if (!key) { res.set("Cache-Control", "no-store").status(404).send("Not found"); return; }
+  let user;
+  try { user = await sdk.authenticateRequest(req); } catch { res.set("Cache-Control", "no-store").status(401).send("Authentication required"); return; }
+  if (parseProductImageKey(key)) { await servePrivateProductImage(req, res, user); return; }
+  if (/^company\/\d+\/products\//.test(key)) { res.set("Cache-Control", "no-store").status(404).send("Not found"); return; }
+  if (!canReadCompanyFile(key, user)) { res.set("Cache-Control", "no-store").status(403).send("File access denied"); return; }
+  try {
+    const body = await storageRead(key);
+    const contentType = companyFileContentType(key);
+    res.set({
+      "Content-Type": contentType ?? "application/octet-stream",
+      "Cache-Control": "private, max-age=300",
+      "Vary": "Cookie, Authorization",
+      "X-Content-Type-Options": "nosniff",
+    });
+    // Un SVG ouvert directement ne doit exécuter aucun script ; un type inconnu est toujours téléchargé.
+    if (contentType === "image/svg+xml") res.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    if (!contentType) res.set("Content-Disposition", "attachment");
+    res.send(body);
+  } catch {
+    res.set("Cache-Control", "no-store").status(404).send("Not found");
+  }
+}
+
 export function registerStorageProxy(app: Express) {
+  app.get("/api/files/{*key}", (req, res) => serveCompanyFile(req, res));
   // Endpoint non intercepté par le stockage public du domaine Manus.
   app.get("/api/product-images/{*key}", (req, res) => servePrivateProductImage(req, res));
 

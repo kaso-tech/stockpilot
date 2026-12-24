@@ -1,3 +1,4 @@
+import { storedFileUrl } from "@/lib/storedFileUrl";
 import { useEffect, useRef, useState } from "react";
 import { Camera, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -16,7 +17,7 @@ export function memberInitials(name: string | null | undefined) {
 export function TeamAvatar({ name, url, className = "h-10 w-10 rounded-xl text-sm" }: { name: string; url?: string | null; className?: string }) {
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [url]);
-  if (url && !broken) return <img src={url} alt={`Photo de ${name}`} loading="lazy" decoding="async" onError={() => setBroken(true)} className={`shrink-0 bg-muted object-cover ${className}`} />;
+  if (url && !broken) return <img src={storedFileUrl(url) ?? undefined} alt={`Photo de ${name}`} loading="lazy" decoding="async" onError={() => setBroken(true)} className={`shrink-0 bg-muted object-cover ${className}`} />;
   return <span aria-hidden="true" className={`grid shrink-0 place-items-center bg-primary/10 font-semibold text-primary ${className}`}>{memberInitials(name)}</span>;
 }
 

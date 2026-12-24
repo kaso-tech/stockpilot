@@ -1,3 +1,4 @@
+import { storedFileUrl } from "@/lib/storedFileUrl";
 import { EmptyState, ListSkeleton, Panel, table } from "@/components/page";
 import { withPdfSafeText } from "@/lib/pdfText";
 import { companyContactLine, companyLegalLine, missingLegalMentions } from "@shared/companyLegal";
@@ -150,7 +151,7 @@ export default function Invoices() {
     if (format === "ticket")
       copy.querySelectorAll(".a4-only").forEach(element => element.remove());
     popup.document.write(
-      `<!doctype html><html><head><title>Facture</title><style>@page{size:${format === "ticket" ? "80mm auto" : "A4"};margin:12mm}body{font-family:Arial,sans-serif;color:#172033;max-width:${format === "ticket" ? "80mm" : "100%"};margin:0 auto}.row{display:flex;justify-content:space-between;gap:12px}.muted{color:#64748b;font-size:12px}.line{border-top:1px solid #dbe3ea;padding-top:12px;margin-top:12px}.signature{margin-top:32px;text-align:right}.signature.center{text-align:center}.signature.left{text-align:left}.signature img{max-width:180px;max-height:80px;object-fit:contain}.invoice-logo{max-height:56px;max-width:150px;object-fit:contain}.invoice-template.modern{border-top:5px solid #2563eb;padding-top:16px}.invoice-template.minimal .line{border-top:0;padding-top:8px;margin-top:8px}.invoice-template.minimal header{padding-bottom:8px;border-bottom:1px solid #dbe3ea}</style></head><body>${copy.innerHTML}</body></html>`
+      `<!doctype html><html><head><title>Facture</title><style>@page{size:${format === "ticket" ? "80mm auto" : "A4"};margin:${format === "ticket" ? "3mm" : "12mm"}}body{margin:0 auto;max-width:${format === "ticket" ? "74mm" : "100%"};-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>${copy.innerHTML}</body></html>`
     );
     let printTriggered = false;
     const triggerPrint = () => {
@@ -382,7 +383,7 @@ export default function Invoices() {
           </DialogHeader>
           {detail ? (
             <>
-              <div id="invoice-print">
+              <div id="invoice-print" className="invoice-paper">
                 <InvoiceDocument detail={detail} identity={identity} />
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
@@ -531,6 +532,60 @@ export function StatusBadge({ status }: { status: Invoice["status"] }) {
   );
 }
 
+/**
+ * Mise en page du document (écran, impression A4 et ticket 80 mm). Les styles accompagnent le document,
+ * pour que l’aperçu à l’écran et la fenêtre d’impression soient identiques. Sous 460 px de large
+ * (téléphone, ticket), l’en-tête et les blocs s’empilent et le prix unitaire passe sous la désignation.
+ */
+export const INVOICE_DOCUMENT_CSS = `
+.invoice-template{--inv-accent:#007b8b;--inv-ink:#172033;--inv-muted:#64748b;--inv-line:#e2e8f0;container-type:inline-size;color:var(--inv-ink);background:#fff;font-family:Inter,Arial,sans-serif;font-size:13px;line-height:1.45;color-scheme:light}
+.invoice-template.modern{--inv-accent:#2563eb}.invoice-template.minimal{--inv-accent:#1e293b}
+.invoice-template *{box-sizing:border-box}
+.invoice-template p{margin:0}
+.invoice-template .inv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:16px;border-bottom:2px solid var(--inv-accent)}
+.invoice-template.minimal .inv-head{border-bottom-width:1px;border-bottom-color:var(--inv-line)}
+.invoice-template.modern{border-top:5px solid var(--inv-accent)}
+.invoice-template .inv-company{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.invoice-template .invoice-logo{width:56px;height:56px;object-fit:contain;flex:none;border-radius:8px}
+.invoice-template .inv-company-name{font-size:17px;font-weight:700;line-height:1.25}
+.invoice-template .inv-small{font-size:11px;color:var(--inv-muted);overflow-wrap:anywhere}
+.invoice-template .inv-doc{text-align:right;flex:none}
+.invoice-template .inv-doc-type{font-size:20px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--inv-accent);line-height:1.1}
+.invoice-template .inv-doc-number{font-weight:600;margin-top:4px;overflow-wrap:anywhere}
+.invoice-template .inv-doc .inv-status{margin-top:8px;display:flex;justify-content:flex-end}
+.invoice-template .inv-label{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--inv-muted);margin-bottom:4px}
+.invoice-template .inv-parties{display:grid;grid-template-columns:1fr auto;gap:16px;margin-top:18px}
+.invoice-template .inv-box{border:1px solid var(--inv-line);border-radius:10px;padding:10px 12px;min-width:0}
+.invoice-template .inv-paid{text-align:right}
+.invoice-template .inv-strong{font-weight:700}
+.invoice-template table{width:100%;border-collapse:collapse;margin-top:18px}
+.invoice-template th{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--inv-muted);text-align:left;padding:8px 6px;border-bottom:1px solid var(--inv-line);background:#f8fafc}
+.invoice-template td{padding:9px 6px;border-bottom:1px solid var(--inv-line);vertical-align:top}
+.invoice-template .num{text-align:right;white-space:nowrap}
+.invoice-template .inv-item-name{font-weight:600;overflow-wrap:anywhere}
+.invoice-template .inv-item-sub{display:none;font-size:11px;color:var(--inv-muted)}
+.invoice-template .inv-totals{margin:14px 0 0 auto;width:min(100%,280px)}
+.invoice-template .inv-total-row{display:flex;justify-content:space-between;gap:12px;padding:3px 0;color:var(--inv-muted)}
+.invoice-template .inv-total-row span:last-child{white-space:nowrap;color:var(--inv-ink)}
+.invoice-template .inv-grand{margin-top:6px;padding:9px 12px;border-radius:8px;background:var(--inv-accent);color:#fff;font-weight:700;font-size:15px}
+.invoice-template .inv-grand span:last-child{color:#fff}
+.invoice-template .signature{margin-top:28px;text-align:right}
+.invoice-template .signature.center{text-align:center}.invoice-template .signature.left{text-align:left}
+.invoice-template .signature img{max-width:180px;max-height:80px;object-fit:contain;margin-top:6px}
+.invoice-template .inv-footer{margin-top:22px;padding-top:10px;border-top:1px solid var(--inv-line);text-align:center;font-size:10.5px;color:var(--inv-muted)}
+@container (max-width:460px){
+.invoice-template .inv-head{flex-direction:column;gap:12px}
+.invoice-template .inv-doc{text-align:left}
+.invoice-template .inv-doc .inv-status{justify-content:flex-start}
+.invoice-template .inv-parties{grid-template-columns:1fr}
+.invoice-template .inv-paid{text-align:left}
+.invoice-template .col-unit,.invoice-template .col-qty{display:none}
+.invoice-template .inv-item-sub{display:block}
+.invoice-template .inv-totals{width:100%}
+}
+@media screen{.invoice-paper .invoice-template{padding:clamp(16px,4vw,36px);border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.08)}}
+`;
+
 export function InvoiceDocument({
   detail,
   identity,
@@ -552,100 +607,112 @@ export function InvoiceDocument({
   const showSignature = identity?.invoiceShowSignature !== false;
   const showPaymentDetails = identity?.invoiceShowPaymentDetails !== false;
   const showDelivery = identity?.invoiceShowDelivery !== false;
+  const logoUrl = showLogo ? storedFileUrl(identity?.companyLogoUrl) : null;
+  const docType = documentLabel || (detail.sale.channel === "quote" ? "Devis" : "Facture");
   return (
     <article className={`invoice-template ${template}`}>
-      <header className="row">
-        <div>
-          <p className="font-semibold">{identity?.companyName || "StockPilot"}</p>
-          {companyContactLine(identity) && <p className="muted text-xs">{companyContactLine(identity)}</p>}
-          {companyLegalLine(identity) && <p className="muted text-xs">{companyLegalLine(identity)}</p>}
-          <h2 className="mt-2">
-            {documentLabel ||
-              (detail.sale.channel === "quote" ? "Devis" : "Facture")}{" "}
-            {detail.sale.invoiceNumber}
-          </h2>
-          <p className="muted">{formatDate(detail.sale.createdAt, true)}</p>
+      <style>{INVOICE_DOCUMENT_CSS}</style>
+      <header className="inv-head">
+        <div className="inv-company">
+          {logoUrl && <img className="invoice-logo a4-only" src={logoUrl} alt="Logo de l’entreprise" />}
+          <div style={{ minWidth: 0 }}>
+            <p className="inv-company-name">{identity?.companyName || "StockPilot"}</p>
+            {companyContactLine(identity) && <p className="inv-small">{companyContactLine(identity)}</p>}
+            {companyLegalLine(identity) && <p className="inv-small">{companyLegalLine(identity)}</p>}
+          </div>
         </div>
-        <div className="flex items-start gap-3">
-          {showLogo && identity?.companyLogoUrl && <img className="invoice-logo a4-only" src={identity.companyLogoUrl} alt="Logo de l’entreprise" />}
-          <StatusBadge status={detail.sale.status} />
+        <div className="inv-doc">
+          <p className="inv-doc-type">{docType}</p>
+          <p className="inv-doc-number">N° {detail.sale.invoiceNumber}</p>
+          <p className="inv-small">{formatDate(detail.sale.createdAt, true)}</p>
+          <div className="inv-status"><StatusBadge status={detail.sale.status} /></div>
         </div>
       </header>
-      <section className="line row">
-        <div>
-          <p className="muted">Facturé à</p>
-          <p>
-            <b>{customer?.name || "Client comptoir"}</b>
-          </p>
-          {customer?.address && <p className="muted text-xs">{customer.address}</p>}
-          {customer?.phone && <p className="muted text-xs">{customer.phone}</p>}
-          {customer?.taxNumber && <p className="muted text-xs">IFU : {customer.taxNumber}</p>}
+      <section className="inv-parties">
+        <div className="inv-box">
+          <p className="inv-label">Facturé à</p>
+          <p className="inv-strong">{customer?.name || "Client comptoir"}</p>
+          {customer?.address && <p className="inv-small">{customer.address}</p>}
+          {customer?.phone && <p className="inv-small">{customer.phone}</p>}
+          {customer?.taxNumber && <p className="inv-small">IFU : {customer.taxNumber}</p>}
           {showDelivery && detail.sale.deliveryAddress && (
-            <p className="muted">Livraison : {detail.sale.deliveryAddress}</p>
+            <p className="inv-small">Livraison : {detail.sale.deliveryAddress}</p>
           )}
         </div>
-        {showPaymentDetails && <div className="text-right"><p className="muted">Total encaissé</p><p><b>{formatCurrency(detail.sale.amountPaidCents || 0)} / {formatCurrency(detail.sale.totalCents)}</b></p></div>}
+        {showPaymentDetails && <div className="inv-box inv-paid">
+          <p className="inv-label">Total encaissé</p>
+          <p className="inv-strong">{formatCurrency(detail.sale.amountPaidCents || 0)}</p>
+          <p className="inv-small">sur {formatCurrency(detail.sale.totalCents)}</p>
+        </div>}
       </section>
-      <section className="line space-y-3">
-        {detail.items.map((item: any) => (
-          <div className="row" key={item.id}>
-            <div>
-              <b>{item.productName}</b>
-              <p className="muted">
-                {item.quantity} × {formatCurrency(item.unitPriceCents)}
-              </p>
-            </div>
-            <b>{formatCurrency(item.lineTotalCents)}</b>
-          </div>
-        ))}
-      </section>
-      <section className="line space-y-1">
-        <div className="row muted">
+      <table>
+        <thead>
+          <tr>
+            <th>Désignation</th>
+            <th className="num col-qty">Qté</th>
+            <th className="num col-unit">Prix unitaire</th>
+            <th className="num">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {detail.items.map((item: any) => (
+            <tr key={item.id}>
+              <td>
+                <p className="inv-item-name">{item.productName}</p>
+                <p className="inv-item-sub">{item.quantity} × {formatCurrency(item.unitPriceCents)}</p>
+              </td>
+              <td className="num col-qty">{item.quantity}</td>
+              <td className="num col-unit">{formatCurrency(item.unitPriceCents)}</td>
+              <td className="num inv-strong">{formatCurrency(item.lineTotalCents)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <section className="inv-totals">
+        <div className="inv-total-row">
           <span>Sous-total</span>
           <span>{formatCurrency(detail.sale.subtotalCents || 0)}</span>
         </div>
         {lineDiscounts > 0 && (
-          <div className="row muted">
+          <div className="inv-total-row">
             <span>Remises lignes</span>
             <span>-{formatCurrency(lineDiscounts)}</span>
           </div>
         )}
         {detail.sale.invoiceDiscountCents > 0 && (
-          <div className="row muted">
+          <div className="inv-total-row">
             <span>Remise facture</span>
             <span>-{formatCurrency(detail.sale.invoiceDiscountCents)}</span>
           </div>
         )}
         {vatCents > 0 && (
-          <div className="row">
-            <span>
-              TVA ({invoiceVatLabel(detail)})
-            </span>
+          <div className="inv-total-row">
+            <span>TVA ({invoiceVatLabel(detail)})</span>
             <span>{formatCurrency(vatCents)}</span>
           </div>
         )}
         {deliveryFeeCents > 0 && (
-          <div className="row">
+          <div className="inv-total-row">
             <span>Frais de livraison</span>
             <span>{formatCurrency(deliveryFeeCents)}</span>
           </div>
         )}
-        <div className="row">
+        <div className="inv-total-row inv-grand">
           <span>Total TTC</span>
-          <b>{formatCurrency(detail.sale.totalCents)}</b>
+          <span>{formatCurrency(detail.sale.totalCents)}</span>
         </div>
       </section>
       {showSignature && <section
         className={`a4-only signature ${identity?.companySignatureAlignment || "right"}`}
       >
-        <p className="muted">
+        <p className="inv-small">
           {identity?.companyAgreementLabel || "Bon pour accord"}
         </p>
         {identity?.companySignatureUrl && (
-          <img src={identity.companySignatureUrl} alt="Signature ou cachet" />
+          <img src={storedFileUrl(identity.companySignatureUrl) ?? undefined} alt="Signature ou cachet" />
         )}
       </section>}
-      {(identity?.companyFooter || companyLegalLine(identity)) && <footer className="line muted text-center text-[11px] leading-relaxed">{identity?.companyFooter && <p>{identity.companyFooter}</p>}{companyLegalLine(identity) && <p>{identity?.companyName ? `${identity.companyName} · ` : ""}{companyLegalLine(identity)}</p>}</footer>}
+      {(identity?.companyFooter || companyLegalLine(identity)) && <footer className="inv-footer">{identity?.companyFooter && <p>{identity.companyFooter}</p>}{companyLegalLine(identity) && <p>{identity?.companyName ? `${identity.companyName} · ` : ""}{companyLegalLine(identity)}</p>}</footer>}
     </article>
   );
 }

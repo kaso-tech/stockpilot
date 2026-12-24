@@ -1,3 +1,4 @@
+import { storedFileUrl } from "@/lib/storedFileUrl";
 import { ROLE_LABELS, type Role } from "@shared/permissions";
 import { MOBILE_NAV_PADDING, MobileBottomNav } from "@/components/MobileBottomNav";
 import { hidesMobileNav, mobileNavItems } from "@/lib/mobileNav";
@@ -336,7 +337,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                 className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Avatar className="h-8 w-8 shrink-0 border border-border">
-                  {user?.avatarUrl && <AvatarImage src={user.avatarUrl} alt="" className="object-cover" />}<AvatarFallback className="bg-muted text-[11px] font-semibold text-primary">{initials}</AvatarFallback>
+                  {user?.avatarUrl && <AvatarImage src={storedFileUrl(user.avatarUrl) ?? undefined} alt="" className="object-cover" />}<AvatarFallback className="bg-muted text-[11px] font-semibold text-primary">{initials}</AvatarFallback>
                 </Avatar>
                 {!isCollapsed && (
                   <span className="min-w-0 flex-1">
