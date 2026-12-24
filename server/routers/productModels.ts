@@ -1,14 +1,15 @@
 import { TRPCError } from "@trpc/server";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { auditLogs, products, productModels, saleSettings, warehouses, warehouseStocks } from "../../drizzle/schema";
-import { isCompleteVariant, mergeAxes, MAX_VARIANTS_PER_MODEL, normalizeVariantAxes, variantKey, variantLabel, variantProductName, type VariantAxis, type VariantValues } from "@shared/variants";
+import { auditLogs, products, productModels, saleItems, sales, saleSettings, stockMovements, warehouses, warehouseStocks } from "../../drizzle/schema";
+import { isCompleteVariant, mergeAxes, MAX_VARIANTS_PER_MODEL, normalizeVariantAxes, variantKey, variantLabel, variantProductName, totalsByValue, type VariantAxis, type VariantStockRow, type VariantValues } from "@shared/variants";
 import { assertProductTypeAllowed, hidesPurchaseCosts, resolveCatalogRefs, syncStockAlert } from "../catalogHelpers";
 import { companyScope } from "../companyScope";
 import { getDb } from "../db";
 import { isIsoDateOnly } from "../lotRules";
 import { assertSubscriptionQuota } from "../subscriptionQuotas";
-import { creditLot, getDefaultWarehouse, getScopedWarehouse } from "../warehouseStock";
+import { creditLot, creditWarehouseStock, getDefaultWarehouse, getScopedWarehouse } from "../warehouseStock";
+import { assignedWarehouseIds, assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
 import { permissionProcedure, router } from "../_core/trpc";
 
 async function requireDb() {
@@ -269,6 +270,82 @@ export const productModelsRouter = router({
       await audit(tx, ctx.user.companyId, ctx.user.id, "Suppression", model.id, `Modèle ${model.name} dissous (variantes conservées comme produits)`);
     });
     return { success: true };
+  }),
+
+  /**
+   * Stock et ventes cumulés par taille, couleur… sur tous les modèles (« combien de XL au total ? »).
+   * Portée : un entrepôt, ou tous ceux du compte.
+   */
+  stockByValue: permissionProcedure("stock.view").input(z.object({ warehouseId: z.number().int().positive().optional(), categoryId: z.number().int().positive().optional(), days: z.number().int().min(1).max(365).default(30) })).query(async ({ ctx, input }) => {
+    const db = await requireDb();
+    const companyId = ctx.user.companyId;
+    let ids: number[] | null;
+    if (input.warehouseId) { await assertSellerWarehouseAccess(db, ctx.user, input.warehouseId, { permission: "view_stock" }); ids = [input.warehouseId]; }
+    else ids = await assignedWarehouseIds(db, ctx.user);
+    const empty = { axes: [], models: 0, variants: 0, quantity: 0, stockCostCents: 0, sold: 0, costsHidden: false };
+    if (ids && !ids.length) return empty;
+    const [models, variants] = await Promise.all([
+      db.select({ id: productModels.id, axes: productModels.axes }).from(productModels).where(companyScope(productModels.companyId, companyId)),
+      db.select({ id: products.id, modelId: products.modelId, variantValues: products.variantValues, quantity: products.quantity, minimumQuantity: products.minimumQuantity, purchasePriceCents: products.purchasePriceCents, retailPriceCents: products.retailPriceCents }).from(products).where(and(companyScope(products.companyId, companyId), isNotNull(products.modelId), ...(input.categoryId ? [eq(products.categoryId, input.categoryId)] : []))),
+    ]);
+    if (!variants.length) return empty;
+    const variantIds = variants.map(variant => variant.id);
+    const since = new Date(Date.now() - input.days * 86_400_000);
+    const [stockRows, soldRows] = await Promise.all([
+      ids ? db.select({ productId: warehouseStocks.productId, quantity: sql<number>`coalesce(sum(${warehouseStocks.quantity}), 0)` }).from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), inArray(warehouseStocks.warehouseId, ids), inArray(warehouseStocks.productId, variantIds))).groupBy(warehouseStocks.productId) : Promise.resolve([]),
+      db.select({ productId: saleItems.productId, sold: sql<number>`coalesce(sum(${saleItems.quantity} - ${saleItems.returnedQuantity}), 0)`, revenue: sql<number>`coalesce(sum(${saleItems.lineTotalCents}), 0)` }).from(saleItems).innerJoin(sales, eq(sales.id, saleItems.saleId))
+        .where(and(companyScope(sales.companyId, companyId), inArray(sales.status, ["paid", "partial"]), gte(sales.createdAt, since), inArray(saleItems.productId, variantIds), ...(ids ? [inArray(sales.warehouseId, ids)] : []))).groupBy(saleItems.productId),
+    ]);
+    const hideCosts = await hidesPurchaseCosts(db, ctx.user);
+    const axesOf = new Map(models.map(model => [model.id, model.axes as VariantAxis[]]));
+    const stockOf = new Map(stockRows.map(row => [row.productId, Number(row.quantity)]));
+    const soldOf = new Map(soldRows.map(row => [row.productId, row]));
+    const rows: VariantStockRow[] = variants.map(variant => ({
+      modelId: variant.modelId!, axes: axesOf.get(variant.modelId!) ?? [], values: variant.variantValues,
+      quantity: ids ? stockOf.get(variant.id) ?? 0 : variant.quantity, minimumQuantity: variant.minimumQuantity,
+      costCents: hideCosts ? 0 : variant.purchasePriceCents, retailCents: variant.retailPriceCents,
+      sold: Number(soldOf.get(variant.id)?.sold ?? 0), revenueCents: Number(soldOf.get(variant.id)?.revenue ?? 0),
+    }));
+    return {
+      axes: totalsByValue(rows), models: new Set(rows.map(row => row.modelId)).size, variants: rows.length,
+      quantity: rows.reduce((sum, row) => sum + Math.max(0, row.quantity), 0), stockCostCents: rows.reduce((sum, row) => sum + Math.max(0, row.quantity) * row.costCents, 0),
+      sold: rows.reduce((sum, row) => sum + row.sold, 0), costsHidden: hideCosts,
+    };
+  }),
+
+  /** Arrivage saisi dans la grille du modèle : une entrée de stock tracée par case remplie. */
+  receiveGrid: permissionProcedure("stock.adjust").input(z.object({
+    id: z.number().int().positive(),
+    warehouseId: z.number().int().positive().optional(),
+    reason: z.string().trim().min(3).max(200),
+    lines: z.array(z.object({ productId: z.number().int().positive(), quantity: z.number().int().positive().max(1_000_000) })).min(1, "Saisissez au moins une quantité.").max(MAX_VARIANTS_PER_MODEL),
+    lot: z.object({ lotNumber: z.string().trim().min(1).max(80), expiryDate: z.string().refine(isIsoDateOnly, "Date de péremption invalide.") }).optional(),
+  })).mutation(async ({ ctx, input }) => {
+    if (ctx.user.role === "seller") throw new TRPCError({ code: "FORBIDDEN", message: "Un vendeur ne peut pas enregistrer d’entrée de stock." });
+    const db = await requireDb();
+    const result = await db.transaction(async tx => {
+      const model = await loadModel(tx, ctx.user.companyId, input.id);
+      const warehouse = await assertSellerWarehouseAccess(tx, ctx.user, input.warehouseId ?? (await getDefaultWarehouse(tx, ctx.user.companyId)).id, { requireActive: true, permission: "manage_stock" });
+      const variants = await modelVariants(tx, ctx.user.companyId, model.id);
+      const seen = new Set<number>();
+      let units = 0;
+      for (const line of input.lines) {
+        const variant = variants.find((row: { id: number }) => row.id === line.productId);
+        if (!variant) throw bad("Une ligne ne correspond à aucune variante de ce modèle.");
+        if (seen.has(variant.id)) throw bad(`${variantLabel(model.axes, variant.variantValues)} apparaît deux fois.`);
+        seen.add(variant.id);
+        if (variant.productType === "lot" && !input.lot) throw bad("Ces variantes sont suivies par lot : indiquez le numéro de lot et la date de péremption.");
+        const local = await creditWarehouseStock(tx, ctx.user.companyId, warehouse.id, variant.id, line.quantity);
+        await tx.update(products).set({ quantity: sql`${products.quantity} + ${line.quantity}` }).where(eq(products.id, variant.id));
+        if (variant.productType === "lot" && input.lot) await creditLot(tx, ctx.user.companyId, warehouse.id, variant.id, { ...input.lot, quantity: line.quantity, unitCostCents: variant.purchasePriceCents });
+        await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: variant.id, warehouseId: warehouse.id, supplierId: null, type: "entry", quantity: line.quantity, previousQuantity: local.previousQuantity, resultingQuantity: local.resultingQuantity, reason: `${input.reason}${input.lot ? ` — lot ${input.lot.lotNumber}` : ""}`.slice(0, 255), createdByUserId: ctx.user.id });
+        units += line.quantity;
+      }
+      await audit(tx, ctx.user.companyId, ctx.user.id, "Mouvement enregistré", model.id, `Entrée par grille ${model.name} : ${units} unité(s) sur ${seen.size} variante(s) dans ${warehouse.name} — ${input.reason}`);
+      return { units, variants: seen.size, productIds: Array.from(seen) };
+    });
+    for (const id of result.productIds) await syncStockAlert(id, ctx.user.companyId!);
+    return { units: result.units, variants: result.variants };
   }),
 
   /** Produits vendus seuls qui peuvent être rattachés à un modèle. */

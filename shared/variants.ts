@@ -100,3 +100,45 @@ export function mergeAxes(current: readonly VariantAxis[], next: readonly Varian
     return { ...axis, name: updated.name, values: updated.values };
   });
 }
+
+/** Ligne d'entrée du cumul : une variante avec son stock et ses ventes. */
+export type VariantStockRow = { modelId: number; axes: readonly VariantAxis[]; values: VariantValues | null; quantity: number; minimumQuantity: number; costCents: number; retailCents: number; sold: number; revenueCents: number };
+export type ValueTotals = { value: string; quantity: number; stockCostCents: number; stockRetailCents: number; variants: number; outOfStock: number; low: number; sold: number; revenueCents: number };
+export type AxisTotals = { name: string; values: ValueTotals[]; models: number };
+
+const fold = (text: string) => text.trim().toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+/**
+ * Cumul par axe et par valeur sur plusieurs modèles : « Taille » de deux modèles s'additionne,
+ * « XL » et « xl » aussi. L'ordre des valeurs suit leur première apparition dans les axes (S, M, L, XL…).
+ */
+export function totalsByValue(rows: readonly VariantStockRow[]): AxisTotals[] {
+  const axes = new Map<string, { name: string; models: Set<string>; order: Map<string, number>; values: Map<string, ValueTotals> }>();
+  for (const row of rows) {
+    for (const axis of row.axes) {
+      const axisKey = fold(axis.name);
+      let entry = axes.get(axisKey);
+      if (!entry) { entry = { name: axis.name, models: new Set(), order: new Map(), values: new Map() }; axes.set(axisKey, entry); }
+      entry.models.add(String(row.modelId));
+      axis.values.forEach(value => { if (!entry!.order.has(fold(value))) entry!.order.set(fold(value), entry!.order.size); });
+      const raw = row.values?.[axis.id];
+      if (!raw) continue;
+      const valueKey = fold(raw);
+      const totals = entry.values.get(valueKey) ?? { value: raw, quantity: 0, stockCostCents: 0, stockRetailCents: 0, variants: 0, outOfStock: 0, low: 0, sold: 0, revenueCents: 0 };
+      const quantity = Math.max(0, row.quantity);
+      totals.quantity += quantity;
+      totals.stockCostCents += quantity * row.costCents;
+      totals.stockRetailCents += quantity * row.retailCents;
+      totals.variants += 1;
+      if (quantity <= 0) totals.outOfStock += 1; else if (quantity <= row.minimumQuantity) totals.low += 1;
+      totals.sold += row.sold;
+      totals.revenueCents += row.revenueCents;
+      entry.values.set(valueKey, totals);
+    }
+  }
+  return Array.from(axes.values()).map(entry => ({
+    name: entry.name,
+    models: entry.models.size,
+    values: Array.from(entry.values.entries()).sort(([left], [right]) => (entry.order.get(left) ?? 999) - (entry.order.get(right) ?? 999)).map(([, totals]) => totals),
+  })).sort((left, right) => right.models - left.models);
+}
