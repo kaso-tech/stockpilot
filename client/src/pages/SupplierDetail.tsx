@@ -1,4 +1,5 @@
 import { DuplicateAlert, useDuplicateCheck } from "@/components/DuplicateAlert";
+import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { formatQuantity } from "@shared/quantity";
 import { DraftNumberInput } from "@/components/DraftNumberInput";
 import { SupplierBillsSection } from "@/components/SupplierBills";
@@ -49,6 +50,7 @@ export default function SupplierDetail() {
   // Les services n'ont pas de stock : ni achat, ni transfert, ni mouvement.
   const products = useMemo(() => catalogProducts.filter(product => product.productType !== "service"), [catalogProducts]);
   const { data: movements = [] } = trpc.movements.list.useQuery();
+  const { activeWarehouseId } = useActiveWarehouse();
   const { data: orders = [] } = trpc.purchaseOrders.listBySupplier.useQuery({ supplierId }, { enabled: Number.isInteger(supplierId) && supplierId > 0 });
   const supplier = suppliers.find(value => value.id === supplierId);
   const [editOpen, setEditOpen] = useState(false);
@@ -72,7 +74,7 @@ export default function SupplierDetail() {
   if (!supplier) return <MissingSupplier onBack={() => setLocation("/fournisseurs")} />;
   const phoneDigits = (supplier.phone || "").replace(/[^\d]/g, "");
   const setQuantity = (productId: number, next: number) => setQuantities(current => ({ ...current, [productId]: Math.max(0, Math.floor(next) || 0) }));
-  const startOrder = () => { if (!selectedLines.length) return toast.error("Sélectionnez au moins un produit à commander."); createOrder.mutate({ supplierId, notes: notes.trim() || null, expectedDeliveryDate: expectedDeliveryDate ? new Date(`${expectedDeliveryDate}T12:00:00`) : null, items: selectedLines }); };
+  const startOrder = () => { if (!selectedLines.length) return toast.error("Sélectionnez au moins un produit à commander."); createOrder.mutate({ supplierId, warehouseId: activeWarehouseId ?? undefined, notes: notes.trim() || null, expectedDeliveryDate: expectedDeliveryDate ? new Date(`${expectedDeliveryDate}T12:00:00`) : null, items: selectedLines }); };
   const shareOrder = async (order: PurchaseOrder, channel: "whatsapp" | "email") => {
     const message = buildShareMessage(supplier.name, order);
     if (channel === "email") {

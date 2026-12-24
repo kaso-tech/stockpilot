@@ -18,6 +18,7 @@ import { useLocation } from "wouter";
 type Summary = {
   todayRevenueCents?: number; todaySaleCount?: number; monthlyRevenueCents?: number; previousMonthToDateRevenueCents?: number; monthlyInvoiceCount?: number;
   monthlyMarginCents?: number; monthlyOperatingProfitCents?: number; monthlyExpenseCents?: number; receivableCents?: number; receivableCount?: number; receivableOverdueCount?: number;
+  totalValueCents?: number; stockRetailValueCents?: number; companyStockValueCents?: number; companyStockRetailValueCents?: number; warehouseCount?: number;
   productCount?: number; activeAlerts?: number; draftInventories?: number; duePayrollCents?: number; dueSoonCount?: number; dueSoonCents?: number;
   expenseBudget?: { configured: boolean; exceeded: boolean; warningReached: boolean; percentUsed: number };
 };
@@ -118,17 +119,39 @@ function FinanceKpis({ summary, loading }: { summary: Summary; loading: boolean 
   const marginRate = month > 0 ? (margin / month) * 100 : null;
   const overdue = summary.receivableOverdueCount ?? 0;
   const receivableCount = summary.receivableCount ?? 0;
+  const stockValue = summary.totalValueCents ?? 0;
+  const potentialMargin = (summary.stockRetailValueCents ?? 0) - stockValue;
+  const multiWarehouse = (summary.warehouseCount ?? 1) > 1;
   return <section aria-label="Indicateurs" className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
     <Kpi label="Ventes du jour" loading={loading} cents={summary.todayRevenueCents ?? 0} note={`${summary.todaySaleCount ?? 0} vente${(summary.todaySaleCount ?? 0) > 1 ? "s" : ""} encaissée${(summary.todaySaleCount ?? 0) > 1 ? "s" : ""}`} />
     <Kpi label="Ventes du mois" loading={loading} cents={month} note={change === null ? "Rien à comparer le mois dernier" : <span title="Comparé aux mêmes jours du mois précédent">{change >= 0 ? <ArrowUpRight className="-mt-0.5 inline h-3.5 w-3.5" /> : <ArrowDownRight className="-mt-0.5 inline h-3.5 w-3.5" />}{change >= 0 ? "+" : "−"}{percent(change)} <span className="font-normal text-muted-foreground">vs mois dernier</span></span>} noteTone={change === null ? undefined : change >= 0 ? "success" : "danger"} />
     <Kpi label="Marge du mois" loading={loading} cents={margin} note={`${marginRate === null ? "—" : `Taux ${percent(marginRate)}`} · net ${formatCurrency(summary.monthlyOperatingProfitCents ?? 0)}`} />
     <Kpi label="À encaisser" loading={loading} cents={summary.receivableCents ?? 0} note={receivableCount ? `${receivableCount} facture${receivableCount > 1 ? "s" : ""}${overdue ? ` · ${overdue} de plus de 30 j` : ""}` : "Aucune facture en attente"} noteTone={overdue ? "warning" : undefined} />
+  <StockValueKpi summary={summary} loading={loading} stockValue={stockValue} potentialMargin={potentialMargin} multiWarehouse={multiWarehouse} />
   </section>;
 }
 
+/** Valeur du stock : au prix d'achat, à la vente, marge potentielle et, sur plusieurs entrepôts, total de l'entreprise. */
+function StockValueKpi({ summary, loading, stockValue, potentialMargin, multiWarehouse }: { summary: Summary; loading: boolean; stockValue: number; potentialMargin: number; multiWarehouse: boolean }) {
+  const retail = summary.stockRetailValueCents ?? 0;
+  const items = [
+    { label: multiWarehouse ? "Valeur du stock · entrepôt" : "Valeur du stock", value: stockValue, note: "Au prix d’achat" },
+    { label: "Valeur à la vente", value: retail, note: "Au prix détail" },
+    { label: "Marge potentielle", value: potentialMargin, note: retail > 0 ? `${Math.round((potentialMargin / retail) * 100)} % du prix de vente` : "—" },
+    ...(multiWarehouse && summary.companyStockValueCents != null ? [{ label: "Stock de l’entreprise", value: summary.companyStockValueCents, note: `${summary.warehouseCount} entrepôts · vente ${formatCurrency(summary.companyStockRetailValueCents ?? 0)}` }] : []),
+  ];
+  return <div className="surface col-span-2 grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-border bg-card px-4 py-3.5 sm:px-5 lg:col-span-4 lg:grid-cols-4">
+    {items.map(item => <div key={item.label} className="min-w-0">
+      <p className="truncate text-xs font-medium text-muted-foreground sm:text-[13px]">{item.label}</p>
+      {loading ? <Skeleton className="my-1 h-6 w-24" /> : <p className="truncate text-base font-bold leading-tight tracking-tight text-foreground sm:text-lg">{formatCurrency(item.value)}</p>}
+      <p className="truncate text-xs text-muted-foreground">{item.note}</p>
+    </div>)}
+  </div>;
+}
+
 const noteTones = { success: "text-success", danger: "text-destructive", warning: "text-warning" } as const;
-function Kpi({ label, value, cents, note, noteTone, loading }: { label: string; value?: string; cents?: number; note: ReactNode; noteTone?: keyof typeof noteTones; loading: boolean }) {
-  return <div className="surface flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card px-4 py-3.5 sm:px-5 sm:py-[18px]">
+function Kpi({ label, value, cents, note, noteTone, loading, className = "" }: { label: string; value?: string; cents?: number; note: ReactNode; noteTone?: keyof typeof noteTones; loading: boolean; className?: string }) {
+  return <div className={`${className} surface flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card px-4 py-3.5 sm:px-5 sm:py-[18px]`}>
     <p className="truncate text-xs font-medium text-muted-foreground sm:text-[13px]">{label}</p>
     {loading ? <Skeleton className="my-1 h-7 w-28" /> : <p className="truncate text-lg font-bold leading-tight tracking-tight text-foreground sm:text-[22px]">{cents !== undefined ? <AnimatedNumber value={cents} format={formatCurrency} /> : value}</p>}
     <p className={`text-xs font-medium leading-snug sm:text-[13px] ${noteTone ? noteTones[noteTone] : "text-muted-foreground"}`}>{note}</p>

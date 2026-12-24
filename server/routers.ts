@@ -1,6 +1,6 @@
 import { moneyLabel } from "./moneyLabel";
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, inArray, isNull, like, lte, ne, not, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, like, lte, ne, not, or, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import {
@@ -148,7 +148,7 @@ import { consumeRateLimit } from "./rateLimit";
 import { receiveSerials } from "./serials";
 import { MAX_SERIAL_LENGTH, MAX_SERIALS_PER_OPERATION } from "@shared/serials";
 import { creditLot, creditWarehouseStock, debitWarehouseStock, getDefaultWarehouse, getScopedWarehouse, warehouseLowStock, warehouseStockQuantity } from "./warehouseStock";
-import { assertSellerWarehouseAccess } from "./sellerWarehouseAccess";
+import { assertSellerWarehouseAccess, assignedWarehouseIds } from "./sellerWarehouseAccess";
 import { normalizeAuthEmail } from "./authEmail";
 import { consumePasswordResetToken, issuePasswordResetToken, PASSWORD_RESET_TOKEN_PATTERN } from "./authTokens";
 import { emailVerificationRouter } from "./routers/emailVerification";
@@ -193,6 +193,27 @@ const productInput = z.object({
   barcode: z.string().max(80).nullable().optional(),
   initialSerials: z.array(z.string().max(MAX_SERIAL_LENGTH)).max(MAX_SERIALS_PER_OPERATION).optional(),
 }).superRefine((input, ctx) => { if (input.decimalQuantities && input.productType === "serial") ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["decimalQuantities"], message: "Un produit à numéros de série se compte à l'unité : la vente au poids ou à la mesure n'est pas possible." }); for (const field of ["quantity", "minimumQuantity"] as const) { const invalid = quantityError({ decimalQuantities: input.decimalQuantities }, input[field]); if (invalid) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: field === "quantity" ? invalid.replace("Ce produit", "Le stock de ce produit") : "Le seuil d'alerte doit être un nombre entier pour un produit compté à l'unité." }); } for (const [label, tiers] of [["détail", input.retailPriceTiers.length ? input.retailPriceTiers : input.priceTiers], ["grossiste", input.wholesalePriceTiers]] as const) { const seen = new Set<number>(); for (const tier of tiers) { if (seen.has(tier.minQuantity)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Chaque seuil ${label} doit être unique.` }); seen.add(tier.minQuantity); } } });
+
+/** Entrepôt d'un bon de commande (les bons historiques sans entrepôt relèvent de l'entrepôt principal) ; vérifie l'accès. */
+async function assertPurchaseOrderWarehouse(db: any, user: Parameters<typeof assertSellerWarehouseAccess>[1], order: { warehouseId: number | null }) {
+  const warehouseId = order.warehouseId ?? (await getDefaultWarehouse(db, user.companyId)).id;
+  return assertSellerWarehouseAccess(db, user, warehouseId);
+}
+
+/** Filtre SQL des bons visibles : un entrepôt précis, ou tous ceux attribués à l'utilisateur. */
+async function purchaseOrderWarehouseScope(db: any, user: Parameters<typeof assertSellerWarehouseAccess>[1], warehouseId?: number) {
+  const [defaultWarehouse, allowed, rows] = await Promise.all([
+    // Entreprise sans entrepôt configuré : aucun rattachement par défaut.
+    getDefaultWarehouse(db, user.companyId).catch(() => null),
+    assignedWarehouseIds(db, user) as Promise<number[] | null>,
+    db.select({ id: warehouses.id, name: warehouses.name, code: warehouses.code }).from(warehouses).where(companyScope(warehouses.companyId, user.companyId)) as Promise<Array<{ id: number; name: string; code: string | null }>>,
+  ]);
+  if (warehouseId) await assertSellerWarehouseAccess(db, user, warehouseId);
+  const visible = warehouseId ? [warehouseId] : allowed;
+  const where = visible === null ? undefined : visible.length === 0 ? sql`false` : or(inArray(purchaseOrders.warehouseId, visible), defaultWarehouse && visible.includes(defaultWarehouse.id) ? isNull(purchaseOrders.warehouseId) : sql`false`);
+  const warehouseOf = (id: number | null) => { const row = rows.find(item => item.id === (id ?? defaultWarehouse?.id)); return row ? { id: row.id, name: row.name, code: row.code } : null; };
+  return { where, warehouseOf };
+}
 
 function isDuplicateKeyError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -568,10 +589,15 @@ export const appRouter = router({
       // (un entrepôt neuf ou remis à zéro ne signale pas tout le catalogue).
       const warehouseLow = input?.warehouseId ? (await warehouseLowStock(db, companyId, input.warehouseId)).low : null;
       const lowStock = productRows.filter(product => product.productType !== "service" && (warehouseLow ? warehouseLow.has(product.id) : product.quantity <= product.minimumQuantity));
-      const totalValueCents = productRows.reduce(
-        (sum, product) => sum + Math.round(product.quantity * product.purchasePriceCents),
-        0,
-      );
+      // Valeur du stock de l'entrepôt affiché (ou de toute l'entreprise sans filtre) : au prix d'achat et au prix de vente.
+      const stocked = productRows.filter(product => product.productType !== "service" && product.quantity > 0);
+      const totalValueCents = stocked.reduce((sum, product) => sum + Math.round(product.quantity * product.purchasePriceCents), 0);
+      const stockRetailValueCents = stocked.reduce((sum, product) => sum + Math.round(product.quantity * product.retailPriceCents), 0);
+      // Administrateur sur un entrepôt : valeur de toute l'entreprise en complément.
+      const companyStock = ctx.user.role === "admin" && input?.warehouseId
+        ? (await db.select({ valueCents: sql<number>`coalesce(sum(round(${products.quantity} * ${products.purchasePriceCents})), 0)`, retailCents: sql<number>`coalesce(sum(round(${products.quantity} * ${products.retailPriceCents})), 0)` }).from(products).where(and(companyScope(products.companyId, companyId), ne(products.productType, "service"), gt(products.quantity, 0))))[0]
+        : null;
+      const activeWarehouseCount = (await db.select({ count: sql<number>`count(*)` }).from(warehouses).where(and(companyScope(warehouses.companyId, companyId), eq(warehouses.active, true))))[0]?.count ?? 1;
       const today = new Date().toISOString().slice(0, 10);
       const month = today.slice(0, 7);
       const paidSales = saleRows.filter(sale => sale.status === "paid");
@@ -626,7 +652,7 @@ export const appRouter = router({
       const dueSoon = canSeeFinance ? await db.select({ amountCents: paymentDueOccurrences.amountCents, paidCents: paymentDueOccurrences.paidCents }).from(paymentDueOccurrences).where(and(companyScope(paymentDueOccurrences.companyId, companyId), input?.warehouseId ? eq(paymentDueOccurrences.warehouseId, input.warehouseId) : undefined, inArray(paymentDueOccurrences.status, ["upcoming", "due", "overdue", "partially_paid"]), lte(paymentDueOccurrences.dueAt, new Date(Date.now() + 7 * 86_400_000)))) : [];
       return {
         summary: {
-          ...(canSeeFinance ? { totalValueCents } : {}),
+          ...(canSeeFinance ? { totalValueCents, stockRetailValueCents, stockUnitsCount: stocked.length, warehouseCount: Number(activeWarehouseCount), ...(companyStock ? { companyStockValueCents: Number(companyStock.valueCents), companyStockRetailValueCents: Number(companyStock.retailCents) } : {}) } : {}),
           productCount: productRows.length,
           activeAlerts: lowStock.length,
           movementCount: movements.length,
@@ -967,35 +993,38 @@ export const appRouter = router({
   }),
 
   purchaseOrders: router({
-    list: protectedProcedure.query(async ({ ctx }) => {
+    /** Bons d'un entrepôt (ou de tous ceux de l'utilisateur sans filtre) ; les anciens bons sans entrepôt relèvent de l'entrepôt principal. */
+    list: protectedProcedure.input(z.object({ warehouseId: z.number().int().positive().optional() }).optional()).query(async ({ ctx, input }) => {
       const db = await requireDb();
-      const orders = await db.select().from(purchaseOrders).where(companyScope(purchaseOrders.companyId, ctx.user.companyId)).orderBy(desc(purchaseOrders.createdAt));
+      const scope = await purchaseOrderWarehouseScope(db, ctx.user, input?.warehouseId);
+      const orders = await db.select().from(purchaseOrders).where(and(companyScope(purchaseOrders.companyId, ctx.user.companyId), scope.where)).orderBy(desc(purchaseOrders.createdAt));
       if (!orders.length) return [];
       const orderIds = new Set(orders.map(order => order.id));
       const [rows, supplierRows] = await Promise.all([
         db.select().from(purchaseOrderItems).where(inArray(purchaseOrderItems.purchaseOrderId, orders.map(order => order.id))).then(items => withProductTypes(db, ctx.user.companyId, items)),
         db.select().from(suppliers).where(companyScope(suppliers.companyId, ctx.user.companyId)),
       ]);
-      return orders.map(order => ({ ...order, supplier: supplierRows.find(supplier => supplier.id === order.supplierId) ?? null, items: rows.filter(item => orderIds.has(item.purchaseOrderId) && item.purchaseOrderId === order.id) }));
+      return orders.map(order => ({ ...order, warehouse: scope.warehouseOf(order.warehouseId), supplier: supplierRows.find(supplier => supplier.id === order.supplierId) ?? null, items: rows.filter(item => orderIds.has(item.purchaseOrderId) && item.purchaseOrderId === order.id) }));
     }),
     listBySupplier: protectedProcedure.input(z.object({ supplierId: z.number().int().positive() })).query(async ({ ctx, input }) => {
       const db = await requireDb();
       const supplier = (await db.select().from(suppliers).where(and(eq(suppliers.id, input.supplierId), companyScope(suppliers.companyId, ctx.user.companyId))).limit(1))[0];
       if (!supplier) return [];
-      const orders = await db.select().from(purchaseOrders).where(and(eq(purchaseOrders.supplierId, input.supplierId), companyScope(purchaseOrders.companyId, ctx.user.companyId))).orderBy(desc(purchaseOrders.createdAt));
+      const scope = await purchaseOrderWarehouseScope(db, ctx.user);
+      const orders = await db.select().from(purchaseOrders).where(and(eq(purchaseOrders.supplierId, input.supplierId), companyScope(purchaseOrders.companyId, ctx.user.companyId), scope.where)).orderBy(desc(purchaseOrders.createdAt));
       if (!orders.length) return [];
       const rows = await withProductTypes(db, ctx.user.companyId, await db.select().from(purchaseOrderItems).where(inArray(purchaseOrderItems.purchaseOrderId, orders.map(order => order.id))));
-      return orders.map(order => ({ ...order, items: rows.filter(item => item.purchaseOrderId === order.id) }));
+      return orders.map(order => ({ ...order, warehouse: scope.warehouseOf(order.warehouseId), items: rows.filter(item => item.purchaseOrderId === order.id) }));
     }),
     get: permissionProcedure("customers.view").input(z.object({ id: z.number().int().positive() })).query(async ({ ctx, input }) => {
       const db = await requireDb();
       const order = (await db.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, input.id), companyScope(purchaseOrders.companyId, ctx.user.companyId))).limit(1))[0];
-      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." });
+      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." }); const orderWarehouse = await assertPurchaseOrderWarehouse(db, ctx.user, order);
       const [supplier, items] = await Promise.all([
         db.select().from(suppliers).where(and(eq(suppliers.id, order.supplierId), companyScope(suppliers.companyId, ctx.user.companyId))).limit(1),
         db.select().from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, order.id)).then(rows => withProductTypes(db, ctx.user.companyId, rows)),
       ]);
-      return { ...order, supplier: supplier[0] ?? null, items };
+      return { ...order, warehouse: { id: orderWarehouse.id, name: orderWarehouse.name, code: orderWarehouse.code }, supplier: supplier[0] ?? null, items };
     }),
     create: permissionProcedure("purchasing.manage").input(z.object({
       supplierId: z.number().int().positive(),
@@ -1046,7 +1075,7 @@ export const appRouter = router({
     updateDetails: permissionProcedure("purchasing.manage").input(z.object({ id: z.number().int().positive(), notes: z.string().trim().max(2000).nullable(), expectedDeliveryDate: z.coerce.date().nullable(), deliveryFeeCents: z.number().int().min(0).max(MAX_CENTS).optional() })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
       const order = (await db.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, input.id), companyScope(purchaseOrders.companyId, ctx.user.companyId))).limit(1))[0];
-      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." });
+      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." }); const orderWarehouse = await assertPurchaseOrderWarehouse(db, ctx.user, order);
       if (order.status === "received" || order.status === "cancelled") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Ce bon ne peut plus être modifié." });
       const update = input.deliveryFeeCents === undefined ? { notes: input.notes, expectedDeliveryDate: input.expectedDeliveryDate } : { notes: input.notes, expectedDeliveryDate: input.expectedDeliveryDate, deliveryFeeCents: input.deliveryFeeCents, totalCents: order.subtotalCents + order.vatCents + input.deliveryFeeCents };
       await db.update(purchaseOrders).set(update).where(and(eq(purchaseOrders.id, input.id), companyScope(purchaseOrders.companyId, ctx.user.companyId)));
@@ -1056,7 +1085,7 @@ export const appRouter = router({
     remove: permissionProcedure("purchasing.manage").input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
       const order = (await db.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, input.id), companyScope(purchaseOrders.companyId, ctx.user.companyId))).limit(1))[0];
-      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." });
+      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." }); const orderWarehouse = await assertPurchaseOrderWarehouse(db, ctx.user, order);
       if (order.status !== "draft" && order.status !== "cancelled") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Seuls les bons en attente ou annulés peuvent être supprimés." });
       await db.transaction(async tx => {
         await tx.delete(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, input.id));
@@ -1068,7 +1097,7 @@ export const appRouter = router({
     markSent: permissionProcedure("purchasing.manage").input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
       const order = (await db.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, input.id), companyScope(purchaseOrders.companyId, ctx.user.companyId))).limit(1))[0];
-      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." });
+      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." }); const orderWarehouse = await assertPurchaseOrderWarehouse(db, ctx.user, order);
       if (order.status === "received" || order.status === "cancelled") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Ce bon ne peut plus être marqué comme envoyé." });
       if (order.status !== "sent") {
         await db.update(purchaseOrders).set({ status: "sent" }).where(and(eq(purchaseOrders.id, input.id), companyScope(purchaseOrders.companyId, ctx.user.companyId)));
@@ -1079,7 +1108,7 @@ export const appRouter = router({
     cancel: permissionProcedure("purchasing.manage").input(z.object({ id: z.number().int().positive(), reason: z.string().trim().min(3).max(2000) })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
       const order = (await db.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, input.id), companyScope(purchaseOrders.companyId, ctx.user.companyId))).limit(1))[0];
-      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." });
+      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." }); const orderWarehouse = await assertPurchaseOrderWarehouse(db, ctx.user, order);
       if (order.status === "received") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Un bon entièrement reçu ne peut pas être annulé." });
       await db.update(purchaseOrders).set({ status: "cancelled", cancellationReason: input.reason, cancelledAt: new Date() }).where(and(eq(purchaseOrders.id, input.id), companyScope(purchaseOrders.companyId, ctx.user.companyId)));
       await createAudit(ctx.user.id, "Annulation", "Bon de commande", input.id, `Bon ${order.orderNumber} annulé : ${input.reason}`);
@@ -1088,7 +1117,7 @@ export const appRouter = router({
     receive: permissionProcedure("purchasing.manage").input(z.object({ id: z.number().int().positive(), lines: z.array(z.object({ id: z.number().int().positive(), quantity: quantitySchema({ max: MAX_QUANTITY }), lotNumber: z.string().trim().min(1).max(80).optional(), expiryDate: z.string().refine(isIsoDateOnly, "Date invalide (AAAA-MM-JJ). ").nullable().optional(), serialNumbers: z.array(z.string().max(MAX_SERIAL_LENGTH)).max(MAX_SERIALS_PER_OPERATION).optional() })).min(1).max(100) })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
       const order = (await db.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, input.id), companyScope(purchaseOrders.companyId, ctx.user.companyId))).limit(1))[0];
-      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." });
+      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Bon de commande introuvable." }); const orderWarehouse = await assertPurchaseOrderWarehouse(db, ctx.user, order);
       if (order.status === "cancelled") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Un bon annulé ne peut pas être réceptionné." });
       if (order.status === "received") return { success: true, alreadyReceived: true, status: "received" as const };
       const items = await db.select().from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, input.id));
