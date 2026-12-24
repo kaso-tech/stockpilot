@@ -23,7 +23,7 @@ export type OfflinePosDraft = { channel: "pos"; warehouseId: number; customerId:
 export type OfflineInvoiceDraft = { channel: "invoice" | "quote"; warehouseId: number; customerId: number; salesAgentId: number | null; cashierId: number | null; salesAgentSelectionMade: boolean; cashierSelectionMade: boolean; note: null; deliveryAddress: string | null; deliveryFeeCents: number; invoiceDiscount: Discount; applyVat?: boolean; vatRateBasisPoints?: number; items: Array<{ productId: number; quantity: number; manualUnitPriceCents: number | null; discount: Discount; vatRateBasisPoints?: number }> };
 export type OfflineCheckout = { settlementMode: "full" | "partial"; payments: OfflinePayment[]; salesAgentId: number | null; cashierId: number | null; note: null };
 /** Client créé hors connexion : il reçoit un identifiant provisoire négatif, remplacé à l'envoi. */
-export type OfflineCustomerInput = { name: string; otherReference: null; type: "ordinary" | "wholesale"; email: string | null; phone: string | null; address: string | null; taxNumber: string | null; notes: string | null };
+export type OfflineCustomerInput = { name: string; otherReference: null; type: "ordinary" | "wholesale"; email: string | null; phone: string | null; address: string | null; taxNumber: string | null; notes: string | null; allowSharedPhone?: boolean };
 export type OfflineExpenseInput = { warehouseId: number; category: "rent" | "energy" | "connection" | "salary" | "marketing" | "supplies" | "taxes" | "other" | "food"; description: string; amountCents: number; spentAt: string };
 export type OfflineDueSettlementInput = { occurrenceId: number; operationId: string; amountCents: number; settledAt: string; note: string | null; label: string };
 export type OfflineFoodDayInput = { day: string; warehouseId: number; operationId: string; settledAt: string; count: number; totalCents: number };
@@ -206,7 +206,8 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     const operation = item.operation!;
     if (operation.type === "customer_create") {
       const existing = readCustomerMap()[String(operation.tempCustomerId)];
-      if (!existing) { const created = await syncClient.commerce.customers.create.mutate(operation.input); rememberCustomer(operation.tempCustomerId, created.id); }
+      if (!existing) { // Client déjà créé entre-temps (même IFU, e-mail ou téléphone) : la vente hors connexion est rattachée à la fiche existante.
+        const created = await syncClient.commerce.customers.create.mutate({ ...operation.input, onDuplicate: "skip" }); rememberCustomer(operation.tempCustomerId, created.id); }
       return;
     }
     if (operation.type === "expense_create") { await syncClient.expenses.create.mutate({ ...operation.input, spentAt: new Date(operation.input.spentAt) }); return; }

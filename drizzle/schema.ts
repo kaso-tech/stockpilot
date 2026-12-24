@@ -318,7 +318,7 @@ export const adminFallbackPasswords = mysqlTable("adminFallbackPasswords", {
 export const suppliers = mysqlTable("suppliers", {
   id: int("id").autoincrement().primaryKey(),
   companyId: int("companyId").notNull(),
-  name: varchar("name", { length: 160 }).notNull().unique(),
+  name: varchar("name", { length: 160 }).notNull(),
   otherReference: varchar("otherReference", { length: 80 }),
   contactName: varchar("contactName", { length: 160 }),
   address: text("address"),
@@ -330,7 +330,8 @@ export const suppliers = mysqlTable("suppliers", {
   paymentTermsDays: int("paymentTermsDays").notNull().default(0),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-});
+  // Un nom de fournisseur est unique dans chaque entreprise (et non plus sur toute la plateforme).
+}, table => [uniqueIndex("suppliers_company_name_unique").on(table.companyId, table.name)]);
 
 export const purchaseOrders = mysqlTable("purchaseOrders", {
   id: int("id").autoincrement().primaryKey(),
@@ -553,6 +554,17 @@ export const productUnits = mysqlTable("productUnits", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [uniqueIndex("product_units_company_name_unique").on(table.companyId, table.name)]);
+
+/** Groupes de fiches déclarés « pas des doublons » (ex. deux personnes qui partagent un numéro). */
+export const partyDuplicateDismissals = mysqlTable("partyDuplicateDismissals", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  kind: mysqlEnum("kind", ["customer", "supplier"]).notNull(),
+  /** Identifiants des fiches du groupe, triés (ex. « 12-48 ») : un nouveau membre fait réapparaître le groupe. */
+  groupKey: varchar("groupKey", { length: 255 }).notNull(),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [uniqueIndex("party_duplicate_dismissals_unique").on(table.companyId, table.kind, table.groupKey)]);
 
 export const customers = mysqlTable("customers", {
   id: int("id").autoincrement().primaryKey(),

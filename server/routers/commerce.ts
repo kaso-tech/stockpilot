@@ -14,6 +14,7 @@ import { resultingStock, signedMovementQuantity } from "../stockRules";
 import { hashPassword } from "../passwords";
 import { storagePut } from "../storage";
 import { customerCanBeRemoved } from "../customerRules";
+import { assertUpdateAllowed, duplicateOptionsInput, missingFields, planCreation, splitDuplicateOptions } from "../partyDuplicates";
 import { calculateCommercialTotals } from "../commercialTotals";
 import { MAX_CENTS } from "../numericLimits";
 import { companyScope } from "../companyScope";
@@ -153,8 +154,34 @@ export const commerceRouter = router({
       const outstandingCents = invoices.reduce((sum, invoice) => sum + Math.max(0, invoice.totalCents - invoice.amountPaidCents), 0);
       return { customer, invoices, summary: { invoiceCount: invoices.length, totalSalesCents, outstandingCents, lastInvoiceAt: invoices[0]?.createdAt ?? null } };
     }),
-    create: permissionProcedure("customers.manage").input(customerInput).mutation(async ({ ctx, input }) => { const db = await dbOrThrow(); const result = await db.insert(customers).values({ ...input, companyId: ctx.user.companyId }); const id = Number(result[0].insertId); await audit(ctx.user.id, "Création", "Client", id, `Client ${input.name} créé`); return { id }; }),
-    update: permissionProcedure("customers.manage").input(customerInput.extend({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => { const db = await dbOrThrow(); const { id, ...data } = input; await db.update(customers).set(data).where(and(eq(customers.id, id), companyScope(customers.companyId, ctx.user.companyId))); await audit(ctx.user.id, "Modification", "Client", id, `Client ${data.name} modifié`); return { success: true }; }),
+    create: permissionProcedure("customers.manage").input(customerInput.extend(duplicateOptionsInput)).mutation(async ({ ctx, input }) => {
+      const db = await dbOrThrow();
+      const { options, values } = splitDuplicateOptions(input);
+      const existingRows = await db.select().from(customers).where(companyScope(customers.companyId, ctx.user.companyId));
+      // Doublon : refus clair à la saisie ; à l'import et à la synchronisation, la fiche existante est réutilisée (et complétée si demandé).
+      const plan = planCreation("customer", values, existingRows, options);
+      if (plan.reuse) {
+        const existing = existingRows.find(row => row.id === plan.reuse!.id)!;
+        const patch = options.onDuplicate === "complete" ? missingFields(existing, values, ["email", "phone", "address", "taxNumber", "notes", "otherReference"]) : {};
+        if (Object.keys(patch).length) { await db.update(customers).set(patch).where(and(eq(customers.id, existing.id), companyScope(customers.companyId, ctx.user.companyId))); await audit(ctx.user.id, "Modification", "Client", existing.id, `Client ${existing.name} complété (import)`); }
+        return { id: existing.id, duplicateOf: existing.id, action: Object.keys(patch).length ? "completed" as const : "skipped" as const };
+      }
+      const result = await db.insert(customers).values({ ...values, companyId: ctx.user.companyId });
+      const id = Number(result[0].insertId);
+      await audit(ctx.user.id, "Création", "Client", id, `Client ${values.name} créé${options.allowSharedPhone ? " (téléphone partagé confirmé)" : ""}`);
+      return { id, duplicateOf: null, action: "created" as const };
+    }),
+    update: permissionProcedure("customers.manage").input(customerInput.extend({ id: z.number().int().positive(), allowSharedPhone: z.boolean().optional() })).mutation(async ({ ctx, input }) => {
+      const db = await dbOrThrow();
+      const { id, allowSharedPhone, ...data } = input;
+      const rows = await db.select().from(customers).where(companyScope(customers.companyId, ctx.user.companyId));
+      const current = rows.find(row => row.id === id);
+      if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Client introuvable." });
+      assertUpdateAllowed("customer", id, current, data, rows, allowSharedPhone);
+      await db.update(customers).set(data).where(and(eq(customers.id, id), companyScope(customers.companyId, ctx.user.companyId)));
+      await audit(ctx.user.id, "Modification", "Client", id, `Client ${data.name} modifié`);
+      return { success: true };
+    }),
     remove: permissionProcedure("customers.manage").input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => { const db = await dbOrThrow(); const current = (await db.select().from(customers).where(and(eq(customers.id, input.id), companyScope(customers.companyId, ctx.user.companyId))).limit(1))[0]; if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Client introuvable." }); const invoices = await db.select({ id: sales.id }).from(sales).where(and(eq(sales.customerId, input.id), companyScope(sales.companyId, ctx.user.companyId))).limit(1); if (!customerCanBeRemoved(invoices.length)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Ce client est lié à des factures et ne peut pas être supprimé." }); await db.delete(customers).where(and(eq(customers.id, input.id), companyScope(customers.companyId, ctx.user.companyId))); await audit(ctx.user.id, "Suppression", "Client", input.id, `Client ${current.name} supprimé`); return { success: true }; }),
   }),
   documentParticipants: permissionProcedure("team.view").input(z.object({ warehouseId: z.number().int().positive().optional() }).optional()).query(async ({ ctx, input }) => {

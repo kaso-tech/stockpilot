@@ -56,9 +56,11 @@ import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, permissionProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 import { commerceRouter } from "./routers/commerce";
+import { assertUpdateAllowed, duplicateOptionsInput, missingFields, planCreation, splitDuplicateOptions } from "./partyDuplicates";
 import { inventoryRouter } from "./routers/inventory";
 import { loadPayrollOverview, payrollRouter } from "./routers/payroll";
 import { supplierBillsRouter, syncBillForPurchaseOrder } from "./routers/supplierBills";
+import { duplicatesRouter } from "./routers/duplicates";
 import { treasuryRouter } from "./routers/treasury";
 import { financeRouter } from "./routers/finance";
 import { teamPhotosRouter } from "./routers/teamPhotos";
@@ -342,6 +344,7 @@ export const appRouter = router({
   inventory: inventoryRouter,
   payroll: payrollRouter,
   supplierBills: supplierBillsRouter,
+  duplicates: duplicatesRouter,
   treasury: treasuryRouter,
   finance: financeRouter,
   teamPhotos: teamPhotosRouter,
@@ -904,16 +907,29 @@ export const appRouter = router({
 
   suppliers: router({
     list: protectedProcedure.query(({ ctx }) => listSuppliers(ctx.user.companyId)),
-    create: permissionProcedure("purchasing.manage").input(supplierInput).mutation(async ({ ctx, input }) => {
+    create: permissionProcedure("purchasing.manage").input(supplierInput.extend(duplicateOptionsInput)).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
-      const result = await db.insert(suppliers).values({ ...input, companyId: ctx.user.companyId });
+      const { options, values } = splitDuplicateOptions(input);
+      const existingRows = await db.select().from(suppliers).where(companyScope(suppliers.companyId, ctx.user.companyId));
+      const plan = planCreation("supplier", values, existingRows, options);
+      if (plan.reuse) {
+        const existing = existingRows.find(row => row.id === plan.reuse!.id)!;
+        const patch = options.onDuplicate === "complete" ? missingFields(existing, values, ["email", "phone", "address", "taxNumber", "notes", "otherReference"]) : {};
+        if (Object.keys(patch).length) { await db.update(suppliers).set(patch).where(and(eq(suppliers.id, existing.id), companyScope(suppliers.companyId, ctx.user.companyId))); await createAudit(ctx.user.id, "Modification", "Fournisseur", existing.id, `Fournisseur ${existing.name} complété (import)`); }
+        return { success: true, id: existing.id, duplicateOf: existing.id, action: Object.keys(patch).length ? "completed" as const : "skipped" as const };
+      }
+      const result = await db.insert(suppliers).values({ ...values, companyId: ctx.user.companyId });
       const supplierId = Number(result[0].insertId);
-      await createAudit(ctx.user.id, "Création", "Fournisseur", supplierId, `Fournisseur ${input.name} créé`);
-      return { success: true, id: supplierId };
+      await createAudit(ctx.user.id, "Création", "Fournisseur", supplierId, `Fournisseur ${values.name} créé${options.allowSharedPhone ? " (téléphone partagé confirmé)" : ""}`);
+      return { success: true, id: supplierId, duplicateOf: null, action: "created" as const };
     }),
-    update: adminProcedure.input(supplierInput.extend({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+    update: adminProcedure.input(supplierInput.extend({ id: z.number().int().positive(), allowSharedPhone: z.boolean().optional() })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
-      const { id, ...values } = input;
+      const { id, allowSharedPhone, ...values } = input;
+      const rows = await db.select().from(suppliers).where(companyScope(suppliers.companyId, ctx.user.companyId));
+      const current = rows.find(row => row.id === id);
+      if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Fournisseur introuvable." });
+      assertUpdateAllowed("supplier", id, current, values, rows, allowSharedPhone);
       await db.update(suppliers).set(values).where(and(eq(suppliers.id, id), companyScope(suppliers.companyId, ctx.user.companyId)));
       await createAudit(ctx.user.id, "Modification", "Fournisseur", id, `Fournisseur ${values.name} modifié`);
       return { success: true };
