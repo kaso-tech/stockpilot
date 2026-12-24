@@ -108,7 +108,7 @@ type MenuSection = { label: string; items: MenuItem[] };
 const menuSections: MenuSection[] = [
   { label: "Pilotage", items: [{ icon: LayoutDashboard, label: "Vue d’ensemble", path: "/" }, { icon: LayoutDashboard, label: "Pilotage consolidé", path: "/pilotage-entrepots" }, { icon: TriangleAlert, label: "Alertes", path: "/alertes" }] },
   { label: "Ventes", items: [{ icon: ShoppingCart, label: "Vente Rapide", path: "/pos" }, { icon: ReceiptText, label: "Tickets", path: "/tickets" }, { icon: ReceiptText, label: "Factures", path: "/factures" }, { icon: FileText, label: "Devis", path: "/devis" }, { icon: UserRound, label: "Clients", path: "/clients" }] },
-  { label: "Stocks & logistique", items: [{ icon: PackageSearch, label: "Produits", path: "/produits" }, { icon: Warehouse, label: "Entrepôts", path: "/entrepots" }, { icon: ArrowLeftRight, label: "Transferts", path: "/transferts-stock" }, { icon: ArrowLeftRight, label: "Mouvements", path: "/mouvements" }, { icon: ClipboardCheck, label: "Inventaires", path: "/inventaires" }, { icon: Truck, label: "Fournisseurs", path: "/fournisseurs" }, { icon: FileText, label: "Bons de commande", path: "/bons-commande" }, { icon: Boxes, label: "Catégories", path: "/categories" }, { icon: Ruler, label: "Unités", path: "/unites" }] },
+  { label: "Stocks & logistique", items: [{ icon: PackageSearch, label: "Produits", path: "/produits" }, { icon: Warehouse, label: "Entrepôts", path: "/entrepots" }, { icon: CalendarClock, label: "Péremptions", path: "/peremptions" }, { icon: ArrowLeftRight, label: "Transferts", path: "/transferts-stock" }, { icon: ArrowLeftRight, label: "Mouvements", path: "/mouvements" }, { icon: ClipboardCheck, label: "Inventaires", path: "/inventaires" }, { icon: Truck, label: "Fournisseurs", path: "/fournisseurs" }, { icon: FileText, label: "Bons de commande", path: "/bons-commande" }, { icon: Boxes, label: "Catégories", path: "/categories" }, { icon: Ruler, label: "Unités", path: "/unites" }] },
   { label: "Équipe & finance", items: [{ icon: UsersRound, label: "Équipe & paie", path: "/agents" }, { icon: WalletCards, label: "Dépenses", path: "/depenses" }, { icon: CalendarClock, label: "À payer", path: "/echeances" }, { icon: Landmark, label: "Trésorerie", path: "/tresorerie" }, { icon: WalletCards, label: "Caisse & comptabilité", path: "/comptabilite" }] },
   { label: "Administration", items: [{ icon: Archive, label: "Import & export", path: "/donnees" }, { icon: CloudUpload, label: "Synchronisation", path: "/synchronisation" }, { icon: DatabaseBackup, label: "Sauvegardes", path: "/sauvegardes" }, { icon: ClipboardList, label: "Journal", path: "/journal" }, { icon: SlidersHorizontal, label: "Paramètres", path: "/parametres" }] },
 ];
@@ -225,7 +225,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   // Vendeur gérant d’au moins un dépôt : accueil « Mon dépôt », alertes et transferts.
   const { data: managedDepots = [] } = trpc.depotSpace.managedWarehouses.useQuery(undefined, { enabled: user?.role === "seller" });
   const isDepotManager = user?.role === "seller" && managedDepots.length > 0;
-  if (isDepotManager) { sellerAllowedPaths.add("/alertes"); sellerAllowedPaths.add("/transferts-stock"); }
+  if (isDepotManager) { sellerAllowedPaths.add("/alertes"); sellerAllowedPaths.add("/transferts-stock"); sellerAllowedPaths.add("/peremptions"); }
   if (isDepotManager || sellerRules?.sellerCanCorrectStock) sellerAllowedPaths.add("/mouvements");
   // « Mes gains » : pour tout compte rattaché à une fiche de l’équipe (vendeur, agent, caissier, autre fonction).
   const { data: earningsSummary } = trpc.myEarnings.summary.useQuery(undefined, { enabled: Boolean(user), staleTime: 60_000 });
@@ -254,8 +254,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   ];
   const baseMenuSections = withEarnings(user?.role === "cashier" ? cashierMenuSections : user?.role === "agent" ? agentMenuSections : user?.role === "seller" ? sellerMenuSections : roleMenuSections);
   // Entreprise à un seul entrepôt : transferts et comparaison entre entrepôts n’ont pas d’objet.
-  const multiWarehouseOnly = new Set(["/transferts-stock", "/pilotage-entrepots"]);
-  const visibleMenuSections = warehouseReady && singleWarehouse && warehouses.length === 1 ? baseMenuSections.map(section => ({ ...section, items: section.items.filter(item => !multiWarehouseOnly.has(item.path)) })).filter(section => section.items.length) : baseMenuSections;
+  // « Péremptions » n’apparaît que si l’entreprise suit des lots datés.
+  const { data: expirySummary } = trpc.expiry.summary.useQuery(undefined, { enabled: Boolean(user) && canOpenRoute(user?.role, "/peremptions", user?.permissions) && user?.role !== "cashier" && user?.role !== "agent", refetchInterval: 300_000, staleTime: 60_000 });
+  const hiddenPaths = new Set([...(warehouseReady && singleWarehouse && warehouses.length === 1 ? ["/transferts-stock", "/pilotage-entrepots"] : []), ...(expirySummary?.enabled ? [] : ["/peremptions"])]);
+  const visibleMenuSections = hiddenPaths.size ? baseMenuSections.map(section => ({ ...section, items: section.items.filter(item => !hiddenPaths.has(item.path)) })).filter(section => section.items.length) : baseMenuSections;
   const visibleMenuItems = visibleMenuSections.flatMap(section => section.items);
   // Barre du bas (téléphone) : uniquement des pages que le menu du rôle autorise déjà.
   const menuPaths = new Set(visibleMenuItems.map(item => item.path));
@@ -288,6 +290,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     if (backups?.settings.lastBackupStatus === "failed") candidateNotifications.push({ id: "backup", title: "Sauvegarde à vérifier", detail: backups.settings.lastBackupError || "La dernière sauvegarde a échoué.", tone: "rose", path: "/sauvegardes", audience: "admin" });
   }
   warehouseAlerts.forEach(alert => candidateNotifications.push({ id: alert.id, title: alert.title, detail: alert.detail, tone: alert.status === "active" ? "rose" : "violet", path: "/alertes", audience: can(user?.role, "finance.notifications", user?.permissions) ? "admin" : "seller" }));
+  if (expirySummary?.expiredLots || expirySummary?.soonLots) candidateNotifications.push({ id: `expiry-${new Date().toISOString().slice(0, 10)}-${expirySummary.expiredLots}-${expirySummary.soonLots}`, title: expirySummary.expiredLots ? "Lots périmés en stock" : "Lots à écouler", detail: [expirySummary.expiredLots ? `${expirySummary.expiredLots} lot(s) périmé(s) bloqué(s) à la vente` : "", expirySummary.soonLots ? `${expirySummary.soonLots} lot(s) périment dans les ${expirySummary.alertDays} j` : ""].filter(Boolean).join(" · ") + ".", tone: expirySummary.expiredLots ? "rose" : "violet", path: "/peremptions", audience: can(user?.role, "finance.notifications", user?.permissions) ? "admin" : "seller" });
   paymentDueNotifications.forEach(notification => candidateNotifications.push({ ...notification, audience: can(user?.role, "finance.notifications", user?.permissions) ? "admin" : "seller" }));
   const notifications = visibleNotificationsForRole(can(user?.role, "finance.notifications", user?.permissions) ? "admin" : "seller", candidateNotifications);
   const [readNotificationIdsState, setReadNotificationIdsState] = useState<string[]>([]);

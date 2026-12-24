@@ -456,6 +456,23 @@ export const stockLots = mysqlTable("stockLots", {
   index("stock_lots_company_expiry_idx").on(table.companyId, table.expiryDate),
 ]);
 
+/** Retraits de stock d'un lot (périmé, abîmé…) : quantité et valeur perdues, pour le suivi des pertes. */
+export const stockLotWriteOffs = mysqlTable("stockLotWriteOffs", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  warehouseId: int("warehouseId").notNull(),
+  productId: int("productId").notNull(),
+  lotNumber: varchar("lotNumber", { length: 80 }).notNull(),
+  expiryDate: varchar("expiryDate", { length: 10 }),
+  quantity: int("quantity").notNull(),
+  unitCostCents: int("unitCostCents").notNull().default(0),
+  valueCents: int("valueCents").notNull().default(0),
+  reason: mysqlEnum("reason", ["expired", "damaged", "other"]).notNull(),
+  note: varchar("note", { length: 255 }),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("stock_lot_write_offs_company_created_idx").on(table.companyId, table.createdAt)]);
+
 /** Seuil de réapprovisionnement spécifique à un produit dans un entrepôt. */
 export const warehouseReorderThresholds = mysqlTable("warehouseReorderThresholds", {
   id: int("id").autoincrement().primaryKey(),
@@ -550,6 +567,8 @@ export const productCategories = mysqlTable("productCategories", {
   name: varchar("name", { length: 100 }).notNull(),
   /** Caractéristiques à renseigner pour les produits de la catégorie (marque, dosage, garantie…). */
   attributes: json("attributes").$type<CategoryAttribute[]>(),
+  /** Alerte avant péremption propre à la catégorie (jours) ; NULL reprend le réglage de l'entreprise. */
+  expiryAlertDays: int("expiryAlertDays"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [uniqueIndex("product_categories_company_name_unique").on(table.companyId, table.name)]);
@@ -703,6 +722,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   sellerCanEditPurchasePrice: boolean("sellerCanEditPurchasePrice").notNull().default(false),
   /** Profils de produit activés (« lot,service ») ; le profil simple est toujours disponible. */
   enabledProductTypes: varchar("enabledProductTypes", { length: 120 }).notNull().default(""),
+  /** Alerte « à écouler » : nombre de jours avant la date de péremption d'un lot. */
+  expiryAlertDays: int("expiryAlertDays").notNull().default(30),
   vatEnabled: boolean("vatEnabled").notNull().default(false),
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   defaultDeliveryFeeCents: int("defaultDeliveryFeeCents").notNull().default(0),

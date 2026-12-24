@@ -1,5 +1,6 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { trpc } from "@/lib/trpc";
@@ -19,9 +20,12 @@ export default function SettingsProductTypes() {
   const utils = trpc.useUtils();
   const { data } = trpc.productTypes.get.useQuery(undefined, { enabled: isAdmin });
   const [enabled, setEnabled] = useState<OptionalProductType[]>([]);
-  useEffect(() => { if (data) setEnabled(data.enabled); }, [data]);
-  const save = trpc.productTypes.save.useMutation({ onSuccess: async () => { await utils.productTypes.get.invalidate(); toast.success("Types de produits enregistrés."); }, onError: error => toast.error(error.message) });
-  const dirty = Boolean(data) && [...enabled].sort().join(",") !== [...(data?.enabled ?? [])].sort().join(",");
+  const [alertDays, setAlertDays] = useState("30");
+  useEffect(() => { if (data) { setEnabled(data.enabled); setAlertDays(String(data.expiryAlertDays)); } }, [data]);
+  const alertValue = Number(alertDays);
+  const alertInvalid = !Number.isInteger(alertValue) || alertValue < 0 || alertValue > 365;
+  const save = trpc.productTypes.save.useMutation({ onSuccess: async () => { await utils.productTypes.get.invalidate(); toast.success("Types de produits enregistrés."); void utils.expiry.invalidate(); }, onError: error => toast.error(error.message) });
+  const dirty = Boolean(data) && ([...enabled].sort().join(",") !== [...(data?.enabled ?? [])].sort().join(",") || alertValue !== data?.expiryAlertDays);
   if (!isAdmin) return <Restricted title="Types de produits" description="Ce réglage est réservé aux administrateurs." />;
   const toggle = (type: OptionalProductType, on: boolean) => setEnabled(current => on ? Array.from(new Set([...current, type])) : current.filter(item => item !== type));
   return <div className="mx-auto max-w-4xl space-y-6">
@@ -31,7 +35,11 @@ export default function SettingsProductTypes() {
       <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Boxes className="h-5 w-5" /></span><div><h2 className="font-semibold text-card-foreground">Profils disponibles</h2><p className="mt-1 text-xs text-muted-foreground">Le type « Simple » est toujours disponible. Désactiver un type ne modifie pas les produits qui l’utilisent déjà.</p></div></div>
       <TypeRow type="standard" checked disabled count={data?.usage.standard} />
       {OPTIONAL_PRODUCT_TYPES.map(type => <TypeRow key={type} type={type} checked={enabled.includes(type)} count={data?.usage[type]} onChange={value => toggle(type, value)} />)}
-      <div className="flex justify-end pt-2"><Button onClick={() => save.mutate({ enabled })} disabled={!dirty || save.isPending}><Save className="h-4 w-4" />{save.isPending ? "Enregistrement…" : "Enregistrer"}</Button></div>
+      {enabled.includes("lot") && <div className="flex flex-col gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0"><label htmlFor="expiry-alert-days" className="text-sm font-semibold text-foreground">Alerte avant péremption</label><p className="mt-1 text-xs text-muted-foreground">Un lot passe « à écouler » ce nombre de jours avant sa date. Une catégorie peut avoir son propre délai (page Catégories).</p></div>
+        <div className="flex items-center gap-2"><Input id="expiry-alert-days" type="number" inputMode="numeric" min={0} max={365} value={alertDays} onChange={event => setAlertDays(event.target.value)} className="w-24" aria-invalid={alertInvalid} /><span className="text-sm text-muted-foreground">jours</span></div>
+      </div>}
+      <div className="flex justify-end pt-2"><Button onClick={() => save.mutate({ enabled, ...(alertInvalid ? {} : { expiryAlertDays: alertValue }) })} disabled={!dirty || alertInvalid || save.isPending}><Save className="h-4 w-4" />{save.isPending ? "Enregistrement…" : "Enregistrer"}</Button></div>
     </CardContent></Card>
     <Card><CardContent className="flex gap-3 p-5 text-sm text-muted-foreground"><Tags className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>Pour demander des informations propres à un métier (marque, dosage, garantie, matière…), ajoutez des <strong className="text-foreground">caractéristiques</strong> à vos catégories dans <Link href="/categories" className="font-medium text-primary hover:underline">Catégories</Link>.</p></CardContent></Card>
   </div>;

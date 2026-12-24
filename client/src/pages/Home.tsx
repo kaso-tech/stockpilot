@@ -159,9 +159,13 @@ type TodoItem = { key: string; icon: typeof BellRing; title: string; detail: str
 const todoTones = { warning: "bg-warning-soft text-warning", danger: "bg-destructive-soft text-destructive", info: "bg-info-soft text-info", primary: "bg-primary-soft text-primary" };
 function TodoPanel({ summary, loading, canSeeFinance, canSeePayroll, canSeeInventory, onNavigate }: { summary: Summary; loading: boolean; canSeeFinance: boolean; canSeePayroll: boolean; canSeeInventory: boolean; onNavigate: (path: string) => void }) {
   const items: TodoItem[] = [];
+  // Lots périmés (bloqués à la vente) et lots à écouler.
+  const { data: expiry } = trpc.expiry.summary.useQuery(undefined, { staleTime: 60_000 });
   const receivables = summary.receivableCount ?? 0;
   const overdue = summary.receivableOverdueCount ?? 0;
   if (canSeeFinance && receivables) items.push({ key: "receivables", icon: CreditCard, title: "Factures à encaisser", detail: overdue ? `${receivables} facture${receivables > 1 ? "s" : ""} · ${overdue} de plus de 30 j` : `${receivables} facture${receivables > 1 ? "s" : ""} en attente`, value: formatCurrency(summary.receivableCents ?? 0), tone: overdue ? "danger" : "warning", path: "/factures" });
+  if (expiry?.expiredLots) items.push({ key: "expired", icon: CalendarClock, title: "Lots périmés à retirer", detail: `${expiry.expiredQuantity} unité(s) non vendable(s)`, value: formatCurrency(expiry.expiredValueCents), tone: "danger", path: "/peremptions" });
+  if (expiry?.soonLots) items.push({ key: "expiring", icon: CalendarClock, title: "Lots à écouler", detail: `Périment dans les ${expiry.alertDays} prochains jours`, value: String(expiry.soonLots), tone: "warning", path: "/peremptions" });
   if (summary.activeAlerts) items.push({ key: "stock", icon: BellRing, title: "Stock sous le seuil", detail: "Produits à réapprovisionner", value: String(summary.activeAlerts), tone: "warning", path: "/alertes" });
   if (canSeeFinance && summary.dueSoonCount) items.push({ key: "dues", icon: CalendarClock, title: "Échéances à payer", detail: "Échues ou dans les 7 prochains jours", value: formatCurrency(summary.dueSoonCents ?? 0), tone: "info", path: "/echeances" });
   if (canSeeFinance && canSeePayroll && summary.duePayrollCents) items.push({ key: "payroll", icon: WalletCards, title: "Paie à régler", detail: "Solde du mois en cours", value: formatCurrency(summary.duePayrollCents), tone: "info", path: "/agents" });

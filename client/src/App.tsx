@@ -21,6 +21,7 @@ import { ProductPhotoCacheBridge } from "./components/ProductPhotoCacheBridge";
 // Keep route shells and global providers eager, but load each feature page on
 // demand. vite-plugin-pwa precaches the generated chunks for offline navigation.
 const Alerts = lazy(() => import("./pages/Alerts"));
+const Expiry = lazy(() => import("./pages/Expiry"));
 const Agents = lazy(() => import("./pages/Agents"));
 const AgentDetail = lazy(() => import("./pages/AgentDetail"));
 const Customers = lazy(() => import("./pages/Customers"));
@@ -165,6 +166,7 @@ function DashboardRouter() {
         <Route path={"/fournisseurs/:id"} component={SupplierDetail} />
         <Route path={"/fournisseurs"} component={Suppliers} />
         <Route path={"/alertes"} component={Alerts} />
+        <Route path={"/peremptions"} component={Expiry} />
         <Route path={"/journal"} component={AuditLog} />
         <Route path={"/synchronisation"} component={SyncJournal} />
         <Route path={"/abonnement"} component={SubscriptionBilling} />

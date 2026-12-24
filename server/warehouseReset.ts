@@ -13,7 +13,7 @@ import {
   agentPayments, agents, auditLogs, cashClosures, expenseBudgets, expenses, inventoryItems, inventorySessions,
   paymentDueBeneficiaryGroupMembers, paymentDueBeneficiaryGroups, paymentDueOccurrences, paymentDueReminderEvents, paymentDueSchedules, paymentDueSettlements, paymentDueTemplates,
   products, purchaseOrderItems, purchaseOrders, remunerationProfiles, saleCommissions, saleItems, salePayments, saleReturnItems, saleReturns, sales,
-  salesAgentWarehouseAssignments, sellerWarehouseAssignments, supplierBillPayments, supplierBills, stockAlerts, stockLots, stockMovements, stockTransferItems, stockTransfers, supportRequests,
+  salesAgentWarehouseAssignments, sellerWarehouseAssignments, supplierBillPayments, supplierBills, stockAlerts, stockLots, stockLotWriteOffs, stockMovements, stockTransferItems, stockTransfers, supportRequests,
   userWarehousePreferences, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks, warehouses,
 } from "../drizzle/schema";
 import { companyScope } from "./companyScope";
@@ -111,6 +111,7 @@ export async function resetWarehouseData(tx: Tx, companyId: number | null, wareh
   if (warehouse.productScope === "selected") await tx.update(warehouseStocks).set({ quantity: 0, averageCostCents: 0 }).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, id)));
   else await tx.delete(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, id)));
   await tx.delete(stockLots).where(and(companyScope(stockLots.companyId, companyId), eq(stockLots.warehouseId, id)));
+  await tx.delete(stockLotWriteOffs).where(and(companyScope(stockLotWriteOffs.companyId, companyId), eq(stockLotWriteOffs.warehouseId, id)));
   await tx.delete(warehouseReorderThresholds).where(and(companyScope(warehouseReorderThresholds.companyId, companyId), eq(warehouseReorderThresholds.warehouseId, id)));
   await tx.delete(warehouseStockAlerts).where(and(companyScope(warehouseStockAlerts.companyId, companyId), eq(warehouseStockAlerts.warehouseId, id)));
   const sessionIds = ids(await tx.select({ id: inventorySessions.id }).from(inventorySessions).where(and(companyScope(inventorySessions.companyId, companyId), eq(inventorySessions.warehouseId, id))));

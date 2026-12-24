@@ -128,7 +128,7 @@ export const stockTransfersRouter = router({
       for (const item of items) {
         const product = await getScopedProduct(tx, ctx.user.companyId, item.productId);
         assertStockTracked(product, "un transfert");
-        const movement = await debitWarehouseStock(tx, ctx.user.companyId, sourceWarehouse.id, product.id, item.quantity);
+        const movement = await debitWarehouseStock(tx, ctx.user.companyId, sourceWarehouse.id, product.id, item.quantity, { excludeExpired: true, label: product.name });
         await tx.update(stockTransferItems).set({ lotsJson: JSON.stringify(movement.lotAllocations), unitCostCents: movement.unitCostCents || product.purchasePriceCents }).where(and(eq(stockTransferItems.id, item.id), eq(stockTransferItems.stockTransferId, transfer.id)));
         await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: product.id, warehouseId: sourceWarehouse.id, type: "exit", quantity: -item.quantity, previousQuantity: movement.previousQuantity, resultingQuantity: movement.resultingQuantity, reason: `Expédition transfert ${transfer.transferNumber} vers ${destinationWarehouse.code}`, createdByUserId: ctx.user.id });
       }

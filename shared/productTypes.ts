@@ -32,9 +32,10 @@ export function isStockless(product: { productType?: string | null }): boolean {
   return productTypeOf(product) === "service";
 }
 
-/** Copie du produit utilisable par les écrans de vente : un service a toujours de la disponibilité. */
-export function withSellableStock<T extends { productType?: string | null; quantity: number; minimumQuantity?: number }>(product: T): T {
-  return isStockless(product) ? { ...product, quantity: SERVICE_SELLABLE_QUANTITY, minimumQuantity: 0 } : product;
+/** Copie du produit utilisable par les écrans de vente : un service a toujours de la disponibilité, les unités périmées ne se vendent pas. */
+export function withSellableStock<T extends { productType?: string | null; quantity: number; minimumQuantity?: number; expiredQuantity?: number }>(product: T): T {
+  if (isStockless(product)) return { ...product, quantity: SERVICE_SELLABLE_QUANTITY, minimumQuantity: 0 };
+  return product.expiredQuantity ? { ...product, quantity: Math.max(0, product.quantity - product.expiredQuantity) } : product;
 }
 
 /** Libellé de stock affiché dans les listes (« 12 pièces » ou « Service »). */
@@ -146,4 +147,12 @@ export function parseSoldLots(value: string | null | undefined): SoldLot[] {
 
 export function serializeSoldLots(lots: ReadonlyArray<{ lotNumber: string; expiryDate: string | null; quantity: number }>): string | null {
   return lots.length ? JSON.stringify(lots.map(lot => ({ lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: lot.quantity }))) : null;
+}
+
+/** Ligne imprimée sous l'article (facture, ticket) : « Lot LP-2027-A (exp. 30/06/2027) · Lot B ×2 ». */
+export function soldLotsLabel(value: string | null | undefined): string | null {
+  const lots = parseSoldLots(value);
+  if (!lots.length) return null;
+  const date = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? ` (exp. ${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)})` : "");
+  return lots.map(lot => `Lot ${lot.lotNumber}${date(lot.expiryDate)}${lots.length > 1 ? ` ×${lot.quantity}` : ""}`).join(" · ");
 }

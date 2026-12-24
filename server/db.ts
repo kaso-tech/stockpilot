@@ -1,10 +1,14 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
+import { effectiveAlertDays, expiryStatus, todayIso } from "@shared/expiry";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   auditLogs,
   InsertUser,
   products,
+  productCategories,
   productPriceTiers,
+  saleSettings,
+  stockLots,
   stockMovements,
   suppliers,
   userSessions,
@@ -111,6 +115,7 @@ export async function listProducts(companyId: number | null, warehouseId?: numbe
     warehouseId ? db.select().from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, warehouseId))) : Promise.resolve([]),
     warehouseId ? db.select({ productScope: warehouses.productScope }).from(warehouses).where(and(eq(warehouses.id, warehouseId), companyScope(warehouses.companyId, companyId))).limit(1) : Promise.resolve([]),
   ]);
+  const expiry = await productExpirySnapshot(db, companyId, warehouseId);
   const listed = warehouseId && !options.includeUnlisted && warehouseRow[0]?.productScope === "selected" ? new Set(stockRows.map(stock => stock.productId)) : null;
   // Un service se vend partout, même dans un dépôt qui ne propose que des produits choisis.
   return rows.filter(product => !listed || listed.has(product.id) || product.productType === "service").map(product => {
@@ -118,8 +123,35 @@ export async function listProducts(companyId: number | null, warehouseId?: numbe
     const retailPriceTiers = productTiers.filter(tier => tier.customerType === "retail");
     const wholesalePriceTiers = productTiers.filter(tier => tier.customerType === "wholesale");
     const localizedQuantity = warehouseId === undefined ? product.quantity : stockRows.find(stock => stock.productId === product.id)?.quantity ?? 0;
-    return { ...product, quantity: localizedQuantity, priceTiers: retailPriceTiers, retailPriceTiers, wholesalePriceTiers };
+    return { ...product, quantity: localizedQuantity, priceTiers: retailPriceTiers, retailPriceTiers, wholesalePriceTiers, ...(expiry.get(product.id) ?? NO_EXPIRY) };
   });
+}
+
+const NO_EXPIRY = { expiredQuantity: 0, nextExpiryDate: null as string | null, expiresSoon: false };
+
+/** Par produit : quantité périmée (non vendable), prochaine date de péremption et alerte « à écouler ». */
+async function productExpirySnapshot(db: any, companyId: number | null, warehouseId?: number) {
+  const [lots, settings, categories, catalog] = await Promise.all([
+    db.select({ productId: stockLots.productId, quantity: stockLots.quantity, expiryDate: stockLots.expiryDate }).from(stockLots).where(and(companyScope(stockLots.companyId, companyId), gt(stockLots.quantity, 0), isNotNull(stockLots.expiryDate), ...(warehouseId ? [eq(stockLots.warehouseId, warehouseId)] : []))),
+    db.select({ expiryAlertDays: saleSettings.expiryAlertDays }).from(saleSettings).where(companyScope(saleSettings.companyId, companyId)).limit(1),
+    db.select({ id: productCategories.id, expiryAlertDays: productCategories.expiryAlertDays }).from(productCategories).where(companyScope(productCategories.companyId, companyId)),
+    db.select({ id: products.id, categoryId: products.categoryId }).from(products).where(companyScope(products.companyId, companyId)),
+  ]);
+  const result = new Map<number, typeof NO_EXPIRY>();
+  if (!lots?.length) return result;
+  const today = todayIso();
+  for (const lot of lots as Array<{ productId: number; quantity: number; expiryDate: string }>) {
+    const current = result.get(lot.productId) ?? { ...NO_EXPIRY };
+    if (lot.expiryDate < today) current.expiredQuantity += lot.quantity;
+    else if (!current.nextExpiryDate || lot.expiryDate < current.nextExpiryDate) current.nextExpiryDate = lot.expiryDate;
+    result.set(lot.productId, current);
+  }
+  for (const [productId, entry] of Array.from(result.entries())) {
+    const categoryId = (catalog as Array<{ id: number; categoryId: number | null }>).find(product => product.id === productId)?.categoryId;
+    const alertDays = effectiveAlertDays(settings?.[0]?.expiryAlertDays, (categories as Array<{ id: number; expiryAlertDays: number | null }>).find(category => category.id === categoryId)?.expiryAlertDays);
+    entry.expiresSoon = expiryStatus(entry.nextExpiryDate, alertDays, today) === "soon";
+  }
+  return result;
 }
 
 export async function listSuppliers(companyId: number | null) {

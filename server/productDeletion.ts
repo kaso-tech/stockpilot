@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, like, not } from "drizzle-orm";
 import {
-  inventoryItems, productPriceTiers, products, purchaseOrderItems, saleItems, saleReturnItems, stockAlerts, stockLots,
+  inventoryItems, productPriceTiers, products, purchaseOrderItems, saleItems, saleReturnItems, stockAlerts, stockLots, stockLotWriteOffs,
   stockMovements, stockTransferItems, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks,
 } from "../drizzle/schema";
 import { companyScope } from "./companyScope";
@@ -74,6 +74,7 @@ export async function deleteProductsInTx(tx: Db, companyId: CompanyId, ids: read
     await tx.delete(warehouseStockAlerts).where(and(inArray(warehouseStockAlerts.productId, owned), companyScope(warehouseStockAlerts.companyId, companyId)));
     await tx.delete(stockAlerts).where(and(inArray(stockAlerts.productId, owned), companyScope(stockAlerts.companyId, companyId)));
     await tx.delete(stockLots).where(and(inArray(stockLots.productId, owned), companyScope(stockLots.companyId, companyId)));
+    await tx.delete(stockLotWriteOffs).where(and(inArray(stockLotWriteOffs.productId, owned), companyScope(stockLotWriteOffs.companyId, companyId)));
     await tx.delete(products).where(and(inArray(products.id, owned), companyScope(products.companyId, companyId)));
   }
   return images;

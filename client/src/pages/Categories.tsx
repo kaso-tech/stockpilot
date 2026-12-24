@@ -15,7 +15,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Restricted } from "./AuditLog";
 
-type Category = { id: number; name: string; attributes?: CategoryAttribute[] | null };
+type Category = { id: number; name: string; attributes?: CategoryAttribute[] | null; expiryAlertDays?: number | null };
 /** Ligne d'édition : les choix d'une liste sont saisis séparés par des virgules. */
 type AttributeDraft = { id: string; label: string; type: AttributeType; options: string; required: boolean; showOnInvoice: boolean };
 
@@ -32,9 +32,10 @@ export default function Categories() {
   const [editing, setEditing] = useState<Category | null>(null);
   const [name, setName] = useState("");
   const [attributes, setAttributes] = useState<AttributeDraft[]>([]);
+  const [alertDays, setAlertDays] = useState("");
   const refresh = () => { utils.categories.list.invalidate(); utils.products.invalidate(); };
   const close = () => { setOpen(false); setEditing(null); setName(""); setAttributes([]); };
-  const openEditor = (category: Category | null) => { setEditing(category); setName(category?.name ?? ""); setAttributes((category?.attributes ?? []).map(toDraft)); setOpen(true); };
+  const openEditor = (category: Category | null) => { setEditing(category); setName(category?.name ?? ""); setAttributes((category?.attributes ?? []).map(toDraft)); setAlertDays(category?.expiryAlertDays == null ? "" : String(category.expiryAlertDays)); setOpen(true); };
   const create = trpc.categories.create.useMutation({ onSuccess: () => { refresh(); close(); toast.success("Catégorie créée."); }, onError: error => toast.error(error.message) });
   const update = trpc.categories.update.useMutation({ onSuccess: () => { refresh(); close(); toast.success("Catégorie enregistrée."); }, onError: error => toast.error(error.message) });
   const remove = trpc.categories.remove.useMutation({ onSuccess: () => { refresh(); toast.success("Catégorie supprimée."); }, onError: error => toast.error(error.message) });
@@ -44,7 +45,9 @@ export default function Categories() {
     if (empty) return toast.error("Donnez un nom à chaque caractéristique, ou retirez la ligne vide.");
     const list = attributes.find(attribute => attribute.type === "list" && !attribute.options.split(",").some(option => option.trim()));
     if (list) return toast.error(`Indiquez les choix de la liste « ${list.label.trim()} », séparés par des virgules.`);
-    const payload = { name: name.trim(), attributes: attributes.map(fromDraft) };
+    const days = alertDays.trim() === "" ? null : Number(alertDays);
+    if (days !== null && (!Number.isInteger(days) || days < 0 || days > 365)) { toast.error("Le délai d’alerte doit être un nombre de jours entre 0 et 365."); return; }
+    const payload = { name: name.trim(), attributes: attributes.map(fromDraft), expiryAlertDays: days };
     if (editing) update.mutate({ id: editing.id, ...payload }); else create.mutate(payload);
   };
   const patch = (index: number, value: Partial<AttributeDraft>) => setAttributes(current => current.map((item, position) => position === index ? { ...item, ...value } : item));
@@ -57,6 +60,7 @@ export default function Categories() {
     <Dialog open={open} onOpenChange={value => !value && close()}><DialogContent className="max-h-[90dvh] overflow-y-auto border-border bg-popover text-foreground sm:max-w-2xl">
       <DialogHeader><DialogTitle>{editing ? "Modifier la catégorie" : "Nouvelle catégorie"}</DialogTitle><DialogDescription>Les caractéristiques apparaissent sur la fiche de chaque produit de la catégorie.</DialogDescription></DialogHeader>
       <div className="space-y-2"><Label htmlFor="category-name" className="text-xs text-muted-foreground">Nom de la catégorie</Label><Input id="category-name" autoFocus={!isTouchDevice()} value={name} onChange={event => setName(event.target.value)} placeholder="Ex. Téléphones" /></div>
+      <div className="space-y-2"><Label htmlFor="category-expiry" className="text-xs text-muted-foreground">Alerte avant péremption (jours) — produits suivis par lot</Label><Input id="category-expiry" type="number" inputMode="numeric" min={0} max={365} className="w-32" value={alertDays} onChange={event => setAlertDays(event.target.value)} placeholder="Par défaut" /><p className="text-xs text-muted-foreground">Laissez vide pour reprendre le délai de l’entreprise (Paramètres › Types de produits).</p></div>
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground">Caractéristiques</p><Button type="button" size="sm" variant="outline" disabled={attributes.length >= MAX_CATEGORY_ATTRIBUTES} onClick={() => setAttributes(current => [...current, { id: newAttributeId(), label: "", type: "text", options: "", required: false, showOnInvoice: false }])} className="border-primary/30 text-primary"><ListPlus className="h-4 w-4" />Ajouter</Button></div>
         {!attributes.length && <p className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-xs text-muted-foreground">Aucune caractéristique. Exemples : Marque, Modèle, Garantie (téléphones) · Dosage, Forme (pharmacie) · Matière (textile).</p>}

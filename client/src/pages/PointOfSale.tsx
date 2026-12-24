@@ -1,3 +1,4 @@
+import { ExpiryBadge } from "@/components/ExpiryBadge";
 import { stockLabel, withSellableStock } from "@shared/productTypes";
 import { ProductImage } from "@/components/ProductImage";
 import { WholesalePriceLine, useWholesaleVisibility } from "@/components/WholesalePrice";
@@ -676,6 +677,7 @@ export default function PointOfSale() {
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">{product.reference} · {stockLabel(product)}</p>
                       {!isOnline && product.productType !== "service" && <p className="mt-1 text-xs font-medium text-warning">Stock estimé : {estimatedQuantity} {product.unit}{pendingQuantity ? ` · ${pendingQuantity} en attente` : ""}</p>}
                       {product.priceTiers?.length ? <p className="mt-1 text-xs font-medium text-primary">Paliers dès {product.priceTiers[0].minQuantity} {product.unit}</p> : null}
+                      <ExpiryBadge product={product} className="mt-1" />
                       {productIsLowStock && <p className="mt-1 inline-flex w-fit items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Seuil {product.minimumQuantity}</p>}
                       {showWholesale && <WholesalePriceLine product={product} className="mt-1" />}<div className="mt-auto flex items-center justify-between pt-2"><span className="font-semibold text-primary">{formatCurrency(product.retailPriceCents)}</span><span className="grid h-7 w-7 place-items-center rounded-full bg-primary-soft text-primary"><Plus className="h-4 w-4" /></span></div>
                     </div>

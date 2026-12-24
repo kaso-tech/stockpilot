@@ -4,6 +4,7 @@ import { products, saleItems, sales, stockLots, warehouseReorderThresholds, ware
 import { companyScope } from "./companyScope";
 import { classifyWarehouseAlertUrgency, normalizeCoverageDays } from "./warehouseAlertUrgency";
 import { allocateFefo, weightedAverageCost } from "./lotRules";
+import { isExpired, todayIso } from "@shared/expiry";
 
 type DbTransaction = any;
 
@@ -56,9 +57,17 @@ export async function syncWarehouseStockAlert(tx: DbTransaction, companyId: numb
 }
 
 /** Débite le stock avec une clause conditionnelle pour bloquer les sorties concurrentes insuffisantes. */
-export async function debitWarehouseStock(tx: DbTransaction, companyId: number | null, warehouseId: number, productId: number, quantity: number) {
-  const lots = await tx.select().from(stockLots).where(and(companyScope(stockLots.companyId, companyId), eq(stockLots.warehouseId, warehouseId), eq(stockLots.productId, productId), gte(stockLots.quantity, 1))).orderBy(sql`${stockLots.expiryDate} IS NULL`, sql`${stockLots.expiryDate} ASC`, stockLots.receivedAt).for("update");
+export async function debitWarehouseStock(tx: DbTransaction, companyId: number | null, warehouseId: number, productId: number, quantity: number, options: { /** Ventes et transferts : un lot périmé ne sort pas (il se retire depuis « Péremptions »). */ excludeExpired?: boolean; label?: string } = {}) {
+  const allLots = await tx.select().from(stockLots).where(and(companyScope(stockLots.companyId, companyId), eq(stockLots.warehouseId, warehouseId), eq(stockLots.productId, productId), gte(stockLots.quantity, 1))).orderBy(sql`${stockLots.expiryDate} IS NULL`, sql`${stockLots.expiryDate} ASC`, stockLots.receivedAt).for("update");
   const sourceStock = (await tx.select().from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, warehouseId), eq(warehouseStocks.productId, productId))).limit(1))[0];
+  let lots = allLots;
+  if (options.excludeExpired) {
+    const today = todayIso();
+    const expiredQuantity = allLots.filter((lot: { expiryDate: string | null }) => isExpired(lot.expiryDate, today)).reduce((sum: number, lot: { quantity: number }) => sum + lot.quantity, 0);
+    lots = allLots.filter((lot: { expiryDate: string | null }) => !isExpired(lot.expiryDate, today));
+    const available = Math.max(0, Number(sourceStock?.quantity ?? 0) - expiredQuantity);
+    if (expiredQuantity > 0 && quantity > available) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `${options.label ? `« ${options.label} » : ` : ""}${expiredQuantity} unité(s) périmée(s) ne peuvent pas sortir. Disponible : ${available}. Retirez les lots périmés depuis Péremptions.` });
+  }
   const trackedQuantity = lots.reduce((sum: number, lot: { quantity: number }) => sum + lot.quantity, 0);
   const trackedToConsume = Math.min(quantity, trackedQuantity);
   const lotAllocations: Array<{ lotNumber: string; expiryDate: string | null; quantity: number; unitCostCents: number }> = [];
@@ -166,4 +175,12 @@ export async function saveWarehouseAssortment(tx: DbTransaction, companyId: numb
     await tx.delete(warehouseStockAlerts).where(where(warehouseStockAlerts));
   }
   return { added: toAdd.length, removed: toRemove.length, keptWithStock: keptWithStock.length };
+}
+
+/** Ajoute des unités à un lot de l'entrepôt (même numéro et même date), en le créant au besoin. */
+export async function creditLot(tx: DbTransaction, companyId: number | null, warehouseId: number, productId: number, lot: { lotNumber: string; expiryDate: string | null; quantity: number; unitCostCents?: number }) {
+  if (lot.quantity <= 0) return;
+  const existing = (await tx.select({ id: stockLots.id }).from(stockLots).where(and(companyScope(stockLots.companyId, companyId), eq(stockLots.warehouseId, warehouseId), eq(stockLots.productId, productId), eq(stockLots.lotNumber, lot.lotNumber), lot.expiryDate ? eq(stockLots.expiryDate, lot.expiryDate) : sql`${stockLots.expiryDate} IS NULL`)).limit(1).for("update"))[0];
+  if (existing) await tx.update(stockLots).set({ quantity: sql`${stockLots.quantity} + ${lot.quantity}` }).where(eq(stockLots.id, existing.id));
+  else await tx.insert(stockLots).values({ companyId: companyId!, warehouseId, productId, lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: lot.quantity, unitCostCents: lot.unitCostCents ?? 0 });
 }

@@ -1,3 +1,4 @@
+import { soldLotsLabel } from "@shared/productTypes";
 import { storedFileUrl } from "@/lib/storedFileUrl";
 import { EmptyState, ListSkeleton, Panel, table } from "@/components/page";
 import { withPdfSafeText } from "@/lib/pdfText";
@@ -661,6 +662,7 @@ export function InvoiceDocument({
               <td>
                 <p className="inv-item-name">{item.productName}</p>
                 {item.productDetails && <p className="inv-item-detail">{item.productDetails}</p>}
+                {soldLotsLabel(item.lotsJson) && <p className="inv-item-detail">{soldLotsLabel(item.lotsJson)}</p>}
                 <p className="inv-item-sub">{item.quantity} × {formatCurrency(item.unitPriceCents)}</p>
               </td>
               <td className="num col-qty">{item.quantity}</td>
@@ -786,6 +788,7 @@ export function createInvoicePdf(
     doc.text(formatCurrency(item.lineTotalCents), 552, y, { align: "right" });
     y += 13;
     if (item.productDetails) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.text(String(item.productDetails), 44, y - 2, { maxWidth: 300 }); doc.setFontSize(9); y += 10; }
+    const lotLine = soldLotsLabel(item.lotsJson); if (lotLine) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.text(lotLine, 44, y - 2, { maxWidth: 300 }); doc.setFontSize(9); y += 10; }
   });
   y += 18;
   doc.setFontSize(9);
