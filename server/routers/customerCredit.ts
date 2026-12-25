@@ -9,6 +9,7 @@ import { getDb } from "../db";
 import { moneyLabel } from "../moneyLabel";
 import { assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
 import { adminProcedure, permissionProcedure, protectedProcedure, router } from "../_core/trpc";
+import { syncLoyalty } from "./promotions";
 
 type Tx = any;
 type Actor = { id: number; companyId: number | null; role?: string | null; permissions?: readonly string[] | null };
@@ -180,6 +181,7 @@ export const customerCreditRouter = router({
           await tx.insert(salePayments).values({ saleId: sale.id, method: input.method, amountCents: fromBalance, customerPaymentId: paymentId, createdByUserId: ctx.user.id });
           await tx.update(sales).set({ amountPaidCents: sale.amountPaidCents + fromBalance, status: fromBalance === balance ? "paid" : "partial" }).where(eq(sales.id, sale.id));
         }
+        await syncLoyalty(tx, ctx.user.companyId, sale.id, ctx.user.id);
       }
       await tx.insert(auditLogs).values({ companyId: ctx.user.companyId!, actorUserId: ctx.user.id, action: "Règlement client", entityType: "Client", entityId: String(customer.id), detail: `${customer.name} : ${moneyLabel(input.amountCents)} sur ${allocations.map(item => item.invoiceNumber).join(", ")}` });
       return { id: paymentId, allocations, replayed: false };

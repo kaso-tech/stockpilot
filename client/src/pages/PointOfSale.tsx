@@ -14,6 +14,7 @@ import { printTicketStub } from "@/lib/posTicketStub";
 import { matchesSearch } from "@/lib/search";
 import { BarcodeCameraDialog } from "@/components/BarcodeCameraDialog";
 import { computeVatBreakdown, vatRatesLabel } from "@shared/pricing";
+import { bestPromotion, promotionHint } from "@shared/promotions";
 import {
   calculateDiscount,
   DiscountEditor,
@@ -61,6 +62,7 @@ import {
   PauseCircle,
   Send,
   TicketCheck,
+  Tag,
   Trash2,
   XCircle,
   PackageCheck,
@@ -116,6 +118,7 @@ export default function PointOfSale() {
   const { data: suppliers = [] } = trpc.suppliers.list.useQuery();
   const { data: agents = [] } = trpc.commerce.agents.list.useQuery(selectedWarehouseId ? { warehouseId: selectedWarehouseId } : undefined);
   const { data: settings } = trpc.commerce.settings.get.useQuery();
+  const { data: promoRules = [] } = trpc.promotions.running.useQuery(undefined, { staleTime: 5 * 60_000 });
   const { data: transactions = [] } = trpc.transactions.list.useQuery(selectedWarehouseId ? { warehouseId: selectedWarehouseId } : undefined);
   // Circuit vendeur → caisse : ce que l’utilisateur peut faire ici, et ses tickets (paniers de côté, envoyés en caisse).
   const capabilities = trpc.posTickets.capabilities.useQuery({ warehouseId: selectedWarehouseId ?? 0 }, { enabled: Boolean(selectedWarehouseId) });
@@ -279,7 +282,11 @@ export default function PointOfSale() {
             product.retailPriceTiers ?? product.priceTiers
           );
       const subtotalCents = Math.round(pricing.unitPriceCents * item.quantity);
-      const discountCents = calculateDiscount(subtotalCents, item.discount);
+      // Promotion en cours : appliquée par le serveur aux lignes sans remise saisie (même calcul ici).
+      const promoLine = { productId: product.id, category: product.category ?? "", quantity: roundQty(item.quantity * (packaging ? packaging.unitsPerPackage : 1)), lineSubtotalCents: subtotalCents, channel: "pos" as const, customerType: "ordinary" as const, today: new Date().toISOString().slice(0, 10) };
+      const promotion = item.discount.type === "none" && promoRules.length ? bestPromotion(promoRules, promoLine) : null;
+      const promotionTip = item.discount.type === "none" && promoRules.length && !promotion ? promotionHint(promoRules, promoLine) : null;
+      const discountCents = promotion ? promotion.discountCents : calculateDiscount(subtotalCents, item.discount);
       const { remainingAfterSale, isLowStock: lineIsLowStock } =
         stockAfterCartSelection(
           product.quantity,
@@ -296,6 +303,8 @@ export default function PointOfSale() {
         tierMinQuantity: pricing.tierMinQuantity,
         subtotalCents,
         discountCents,
+        promotion,
+        promotionTip,
         totalCents: subtotalCents - discountCents,
         remainingAfterSale,
         isLowStock: lineIsLowStock,
@@ -311,6 +320,8 @@ export default function PointOfSale() {
       tierMinQuantity: number | null;
       subtotalCents: number;
       discountCents: number;
+      promotion: { label: string; discountCents: number } | null;
+      promotionTip: string | null;
       totalCents: number;
       remainingAfterSale: number;
       isLowStock: boolean;
@@ -665,6 +676,8 @@ export default function PointOfSale() {
             </div>
             <p className="text-xs text-muted-foreground">{formatCurrency(line.unitPriceCents)} {line.packaging ? `le ${line.packaging.name.toLowerCase()}` : line.product.decimalQuantities ? `le ${line.product.unit}` : "l’unité"}{line.tierMinQuantity ? <span className="font-medium text-primary"> · palier {line.tierMinQuantity}+</span> : null}{line.packaging ? <span> · {line.quantity * line.unitsPerLine} {plural(line.product.unit, line.quantity * line.unitsPerLine)}</span> : null}</p>
             {line.product.packagings.some(item => item.sellable) && <select aria-label={`Vendre ${line.product.name} en`} value={line.packagingId ?? ""} onChange={event => switchPackaging(line.productId, line.packagingId ?? null, event.target.value ? Number(event.target.value) : null)} className="mt-1 max-w-full rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"><option value="">À l’unité ({line.product.unit})</option>{line.product.packagings.filter(item => item.sellable).map(item => <option key={item.id} value={item.id}>{packagingLabel(item, line.product.unit)}</option>)}</select>}
+            {line.promotion && <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-success-soft px-1.5 py-0.5 text-xs font-medium text-success"><Tag className="h-3 w-3" />{line.promotion.label} · −{formatCurrency(line.promotion.discountCents)}</p>}
+            {line.promotionTip && <p className="mt-1 flex items-center gap-1 text-xs text-primary"><Tag className="h-3 w-3 shrink-0" />{line.promotionTip}</p>}
             {line.product.productType === "serial" && <CartSerials serials={line.serialNumbers} onEdit={isOnline && selectedWarehouseId ? () => setSerialPick(line.productId) : undefined} />}
             {line.isLowStock && <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Stock faible · {formatQuantity(line.remainingAfterSale)} restant · seuil {formatQuantity(line.product.minimumQuantity)}</p>}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">

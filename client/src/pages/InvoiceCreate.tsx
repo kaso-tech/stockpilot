@@ -51,6 +51,7 @@ import {
   nextInvoiceQuantity,
 } from "@/lib/invoiceQuantity";
 import { trpc } from "@/lib/trpc";
+import { bestPromotion, promotionHint, redeemablePoints } from "@shared/promotions";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import {
   useOffline,
@@ -67,6 +68,8 @@ import {
   Search,
   ShoppingBag,
   Sparkles,
+  Gift,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
@@ -106,6 +109,9 @@ export default function InvoiceCreate({
   // Un service se vend sans stock : disponibilité illimitée côté panier.
   const products = useMemo(() => catalogProducts.map(withSellableStock), [catalogProducts]);
   const { data: customers = [] } = trpc.commerce.customers.list.useQuery();
+  const { data: promoRules = [] } = trpc.promotions.running.useQuery(undefined, { staleTime: 5 * 60_000 });
+  const { data: promoSettings } = trpc.promotions.settings.useQuery(undefined, { staleTime: 5 * 60_000 });
+  const [pointsInput, setPointsInput] = useState("");
   const { data: agentList } = trpc.commerce.agents.list.useQuery(selectedWarehouseId ? { warehouseId: selectedWarehouseId } : undefined, { enabled: isAdmin, retry: false });
   // Les postes de vente non administrateurs lisent la liste réduite des agents actifs.
   const { data: agentOptions } = trpc.commerce.agents.options.useQuery(undefined, { enabled: !isAdmin });
@@ -239,7 +245,12 @@ export default function InvoiceCreate({
       const unitPriceCents =
         line.manualUnitPriceCents ?? pricing.unitPriceCents;
       const subtotalCents = Math.round(unitPriceCents * line.quantity);
-      const discountCents = calculateDiscount(subtotalCents, line.discount);
+      // Promotion en cours : appliquée par le serveur aux lignes au tarif normal sans remise saisie (même calcul ici).
+      const promoLine = { productId: product.id, category: product.category ?? "", quantity: roundQty(line.quantity * (packaging ? packaging.unitsPerPackage : 1)), lineSubtotalCents: subtotalCents, channel: documentType, customerType: isWholesaleCustomer ? "wholesale" as const : "ordinary" as const, today: new Date().toISOString().slice(0, 10) };
+      const promoEligible = promoRules.length > 0 && line.discount.type === "none" && line.manualUnitPriceCents == null && negotiated === undefined;
+      const promotion = promoEligible ? bestPromotion(promoRules, promoLine) : null;
+      const promotionTip = promoEligible && !promotion ? promotionHint(promoRules, promoLine) : null;
+      const discountCents = promotion ? promotion.discountCents : calculateDiscount(subtotalCents, line.discount);
       return {
         ...line,
         product,
@@ -251,6 +262,8 @@ export default function InvoiceCreate({
         tierMinQuantity: pricing.tierMinQuantity,
         subtotalCents,
         discountCents,
+        promotion,
+        promotionTip,
         totalCents: subtotalCents - discountCents,
       };
     })
@@ -265,6 +278,8 @@ export default function InvoiceCreate({
       tierMinQuantity: number | null;
       subtotalCents: number;
       discountCents: number;
+      promotion: { label: string; discountCents: number } | null;
+      promotionTip: string | null;
       totalCents: number;
     }
   >;
@@ -273,7 +288,14 @@ export default function InvoiceCreate({
     0
   );
   const lineNetCents = lines.reduce((sum, line) => sum + line.totalCents, 0);
-  const invoiceDiscountCents = calculateDiscount(lineNetCents, invoiceDiscount);
+  const manualInvoiceDiscountCents = calculateDiscount(lineNetCents, invoiceDiscount);
+  // Points de fidélité utilisés en remise (facture d'un client enregistré).
+  const loyalty = promoSettings?.loyalty;
+  const customerPoints = customer?.loyaltyPoints ?? 0;
+  const maxPoints = documentType === "invoice" && customer && loyalty ? redeemablePoints(loyalty, customerPoints, lineNetCents - manualInvoiceDiscountCents) : 0;
+  const pointsUsed = Math.min(maxPoints, Math.max(0, Math.floor(Number(pointsInput) || 0)));
+  const loyaltyDiscountCents = loyalty ? pointsUsed * loyalty.pointValueCents : 0;
+  const invoiceDiscountCents = manualInvoiceDiscountCents + loyaltyDiscountCents;
   const taxableSubtotalCents = lineNetCents - invoiceDiscountCents;
   const sellerCanToggleVat = user?.role !== "seller" || Boolean(settings?.sellerCanToggleVat);
   const applyVat = settings?.vatEnabled && (sellerCanToggleVat ? sessionStorage.getItem("stockpilot-vat-choice") !== "false" : true);
@@ -489,6 +511,7 @@ export default function InvoiceCreate({
     applyVat,
     vatRateBasisPoints: applyVat ? vatRateBasisPoints : undefined,
     invoiceDiscount: discountPayload(invoiceDiscount),
+    ...(pointsUsed > 0 ? { loyaltyPoints: pointsUsed } : {}),
     items: cart.map(item => ({
       productId: item.productId,
       quantity: roundQty(item.quantity * unitsOf(item)),
@@ -809,6 +832,8 @@ export default function InvoiceCreate({
                     </div>
                   </div>
                   {line.tierMinQuantity && <div className="text-xs text-muted-foreground">Palier dès {line.tierMinQuantity} {line.product.unit}</div>}
+                  {line.promotion && <div className="inline-flex items-center gap-1 rounded-md bg-success-soft px-1.5 py-0.5 text-xs font-medium text-success"><Tag className="h-3 w-3" />{line.promotion.label} · −{formatCurrency(line.promotion.discountCents)}</div>}
+                  {line.promotionTip && <div className="flex items-center gap-1 text-xs text-primary"><Tag className="h-3 w-3 shrink-0" />{line.promotionTip}</div>}
                   {(user?.role !== "seller" || sellerDiscountPermissions?.sellerCanLineDiscount) && <DiscountEditor
                     compact
                     label="Remise ligne"
@@ -850,6 +875,10 @@ export default function InvoiceCreate({
               </div>}
             </div>
             {(user?.role !== "seller" || sellerDiscountPermissions?.sellerCanInvoiceDiscount) && <DiscountEditor label="Remise facture" value={invoiceDiscount} onChange={setInvoiceDiscount} />}
+            {documentType === "invoice" && customer && loyalty?.enabled && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/20 p-3">
+              <div className="flex items-center gap-2"><Gift className="h-4 w-4 text-primary" /><div><p className="text-sm font-semibold">Points de fidélité : {customerPoints.toLocaleString("fr-FR")}</p><p className="text-xs text-muted-foreground">{maxPoints > 0 ? `Jusqu’à ${maxPoints.toLocaleString("fr-FR")} points utilisables, soit ${formatCurrency(maxPoints * loyalty.pointValueCents)}.` : customerPoints < loyalty.minRedeemPoints ? `Utilisables à partir de ${loyalty.minRedeemPoints} points.` : "Aucun point utilisable sur ce montant."}</p></div></div>
+              {maxPoints > 0 && <div className="flex items-center gap-2"><Input aria-label="Points à utiliser" type="number" min="0" max={maxPoints} step="1" inputMode="numeric" value={pointsInput} onChange={event => setPointsInput(event.target.value)} placeholder="0" className="h-9 w-28" /><Button type="button" variant="outline" size="sm" onClick={() => setPointsInput(String(maxPoints))}>Tout utiliser</Button></div>}
+            </div>}
             {settings?.vatEnabled ? <DocumentVatRateSelector rates={vatRatePresets} defaultRateBasisPoints={settings.vatRateBasisPoints} canToggle={sellerCanToggleVat} /> : null}
             <div className="space-y-1 text-sm text-muted-foreground">
               <div className="flex justify-between">
@@ -862,10 +891,16 @@ export default function InvoiceCreate({
                   <span>-{formatCurrency(subtotalCents - lineNetCents)}</span>
                 </div>
               )}
-              {invoiceDiscountCents > 0 && (
+              {manualInvoiceDiscountCents > 0 && (
                 <div className="flex justify-between text-success">
                   <span>Remise facture</span>
-                  <span>-{formatCurrency(invoiceDiscountCents)}</span>
+                  <span>-{formatCurrency(manualInvoiceDiscountCents)}</span>
+                </div>
+              )}
+              {loyaltyDiscountCents > 0 && (
+                <div className="flex justify-between text-success">
+                  <span>{pointsUsed.toLocaleString("fr-FR")} points de fidélité</span>
+                  <span>-{formatCurrency(loyaltyDiscountCents)}</span>
                 </div>
               )}
               {deliveryFeeCents > 0 && (

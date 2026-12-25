@@ -664,6 +664,7 @@ export function InvoiceDocument({
               <td>
                 <p className="inv-item-name">{item.productName}</p>
                 {item.productDetails && <p className="inv-item-detail">{item.productDetails}</p>}
+                {item.promotionLabel && <p className="inv-item-detail">Promotion : {item.promotionLabel}</p>}
                 {soldLotsLabel(item.lotsJson) && <p className="inv-item-detail">{soldLotsLabel(item.lotsJson)}</p>}
                 {soldSerialsLabel(item.serialsJson, item.warrantyEndsAt) && <p className="inv-item-detail">{soldSerialsLabel(item.serialsJson, item.warrantyEndsAt)}</p>}
                 {displayLine(item).packagingNote && <p className="inv-item-detail">{displayLine(item).packagingNote}</p>}
@@ -687,10 +688,16 @@ export function InvoiceDocument({
             <span>-{formatCurrency(lineDiscounts)}</span>
           </div>
         )}
-        {detail.sale.invoiceDiscountCents > 0 && (
+        {detail.sale.invoiceDiscountCents - (detail.sale.loyaltyDiscountCents ?? 0) > 0 && (
           <div className="inv-total-row">
             <span>Remise facture</span>
-            <span>-{formatCurrency(detail.sale.invoiceDiscountCents)}</span>
+            <span>-{formatCurrency(detail.sale.invoiceDiscountCents - (detail.sale.loyaltyDiscountCents ?? 0))}</span>
+          </div>
+        )}
+        {(detail.sale.loyaltyDiscountCents ?? 0) > 0 && (
+          <div className="inv-total-row">
+            <span>{detail.sale.loyaltyPointsRedeemed} points de fidélité</span>
+            <span>-{formatCurrency(detail.sale.loyaltyDiscountCents)}</span>
           </div>
         )}
         {vatCents > 0 && (

@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { trpc } from "@/lib/trpc";
 import { OPTIONAL_PRODUCT_TYPES, PRODUCT_TYPE_LABELS, type OptionalProductType } from "@shared/productTypes";
-import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench, Factory, HandCoins, ClipboardList, Truck, BellRing } from "lucide-react";
+import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench, Factory, HandCoins, ClipboardList, Truck, BellRing, Gift } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
@@ -54,6 +54,7 @@ export default function SettingsProductTypes() {
     <CustomerRemindersCard />
     <CustomerOrdersCard />
     <DeliveryRunsCard />
+    <PromotionsLoyaltyCard />
     <Card><CardContent className="flex gap-3 p-5 text-sm text-muted-foreground"><Tags className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>Pour demander des informations propres à un métier (marque, dosage, garantie, matière…), ajoutez des <strong className="text-foreground">caractéristiques</strong> à vos catégories dans <Link href="/categories" className="font-medium text-primary hover:underline">Catégories</Link>.</p></CardContent></Card>
   </div>;
 }
@@ -164,5 +165,41 @@ function CustomerRemindersCard() {
       <Switch id="reminders-enabled" checked={Boolean(data?.enabled)} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ enabled })} />
     </div>
     {data?.enabled && <Link href="/relances" className="inline-flex items-center gap-1 border-t border-border pt-3 text-sm font-medium text-primary hover:underline">Relances du jour et réglages<ChevronRight className="h-4 w-4" /></Link>}
+  </CardContent></Card>;
+}
+
+function PromotionsLoyaltyCard() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.promotions.settings.useQuery();
+  const [earn, setEarn] = useState("");
+  const [value, setValue] = useState("");
+  const [min, setMin] = useState("");
+  useEffect(() => { if (data) { setEarn(String(data.loyalty.earnPerCents / 100)); setValue(String(data.loyalty.pointValueCents / 100)); setMin(String(data.loyalty.minRedeemPoints)); } }, [data]);
+  const save = trpc.promotions.saveSettings.useMutation({ onSuccess: async () => { await utils.promotions.invalidate(); toast.success("Réglage enregistré."); }, onError: error => toast.error(error.message) });
+  if (!data) return null;
+  const rules = { earnPerCents: Math.round(Number(earn) * 100), pointValueCents: Math.round(Number(value) * 100), minRedeemPoints: Math.round(Number(min)) };
+  const rulesValid = rules.earnPerCents >= 100 && rules.pointValueCents >= 1 && Number.isInteger(rules.minRedeemPoints) && rules.minRedeemPoints >= 0;
+  const current = { promotionsEnabled: data.promotionsEnabled, loyaltyEnabled: data.loyalty.enabled, earnPerCents: data.loyalty.earnPerCents, pointValueCents: data.loyalty.pointValueCents, minRedeemPoints: data.loyalty.minRedeemPoints };
+  const dirty = rulesValid && (rules.earnPerCents !== current.earnPerCents || rules.pointValueCents !== current.pointValueCents || rules.minRedeemPoints !== current.minRedeemPoints);
+  const rate = rulesValid ? (rules.pointValueCents / rules.earnPerCents) * 100 : 0;
+  return <Card><CardContent className="space-y-3 p-6">
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex min-w-0 gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Tags className="h-5 w-5" /></span><div className="min-w-0"><label htmlFor="promotions-enabled" className="font-semibold text-card-foreground">Promotions</label><p className="mt-1 text-sm text-muted-foreground">Remises datées appliquées d’office en caisse et sur les factures : pourcentage, montant par unité ou « 10 achetés + 1 offert », par produit ou par catégorie.</p></div></div>
+      <Switch id="promotions-enabled" checked={data.promotionsEnabled} disabled={save.isPending} onCheckedChange={enabled => save.mutate({ ...current, promotionsEnabled: enabled })} />
+    </div>
+    {data.promotionsEnabled && <Link href="/promotions" className="inline-flex items-center gap-1 border-t border-border pt-3 text-sm font-medium text-primary hover:underline">Gérer les promotions<ChevronRight className="h-4 w-4" /></Link>}
+    <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
+      <div className="flex min-w-0 gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Gift className="h-5 w-5" /></span><div className="min-w-0"><label htmlFor="loyalty-enabled" className="font-semibold text-card-foreground">Fidélité</label><p className="mt-1 text-sm text-muted-foreground">Les clients enregistrés gagnent des points quand leurs ventes sont payées, et les utilisent en remise sur une facture.</p></div></div>
+      <Switch id="loyalty-enabled" checked={data.loyalty.enabled} disabled={save.isPending} onCheckedChange={enabled => save.mutate({ ...current, loyaltyEnabled: enabled })} />
+    </div>
+    {data.loyalty.enabled && <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="space-y-1.5"><Label htmlFor="loyalty-earn">1 point tous les (FCFA)</Label><Input id="loyalty-earn" type="number" min={1} inputMode="numeric" value={earn} onChange={event => setEarn(event.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="loyalty-value">Valeur d’un point (FCFA)</Label><Input id="loyalty-value" type="number" min={0.01} step="any" inputMode="decimal" value={value} onChange={event => setValue(event.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="loyalty-min">Utilisables dès (points)</Label><Input id="loyalty-min" type="number" min={0} inputMode="numeric" value={min} onChange={event => setMin(event.target.value)} /></div>
+      </div>
+      {rulesValid && <p className="text-xs text-muted-foreground">Le client récupère {rate.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} % de ce qu’il paie. Exemple : 100 000 F payés = {Math.floor(10_000_000 / rules.earnPerCents)} points = {(Math.floor(10_000_000 / rules.earnPerCents) * rules.pointValueCents / 100).toLocaleString("fr-FR")} F de remise.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2"><Link href="/fidelite" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Clients fidèles<ChevronRight className="h-4 w-4" /></Link><Button size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate({ ...current, ...rules })}><Save className="h-4 w-4" />Enregistrer</Button></div>
+    </div>}
   </CardContent></Card>;
 }

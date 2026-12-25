@@ -841,6 +841,13 @@
       "when": 1798201540254,
       "tag": "0119_customer_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "5",
+      "when": 1798203583182,
+      "tag": "0120_promotions_loyalty",
+      "breakpoints": true
     }
   ]
 }

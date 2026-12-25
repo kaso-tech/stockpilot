@@ -11,7 +11,7 @@ import { createOperationId } from "@/lib/operationId";
 import { whatsappLink } from "@/lib/quoteShare";
 import { trpc } from "@/lib/trpc";
 import { can } from "@shared/permissions";
-import { HandCoins, MessageCircle, Plus, Settings2, Tag, Trash2 } from "lucide-react";
+import { Gift, HandCoins, MessageCircle, Plus, Settings2, Tag, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { toast } from "sonner";
@@ -170,4 +170,38 @@ function ReminderStatus({ status }: { status: { entry: null | { due: boolean; re
   if (entry?.lastReminder) parts.push(`dernière relance le ${new Date(entry.lastReminder.createdAt).toLocaleDateString("fr-FR")} par ${REMINDER_CHANNELS[entry.lastReminder.channel] ?? entry.lastReminder.channel}`);
   if (!parts.length) return null;
   return <Link href="/relances" className={`block rounded-lg px-3 py-2 text-sm ${entry?.due ? "bg-warning-soft text-warning" : "bg-muted/60 text-muted-foreground"} hover:underline`}>{parts.join(" · ")}</Link>;
+}
+
+const LOYALTY_KINDS: Record<string, string> = { earn: "Gagnés", reverse_earn: "Repris", redeem: "Utilisés", refund_redeem: "Rendus", adjust: "Correction" };
+
+/** Points de fidélité du client (affiché seulement si la fidélité est activée). */
+export function LoyaltyCard({ customerId }: { customerId: number }) {
+  const utils = trpc.useUtils();
+  const { data } = trpc.promotions.customerPoints.useQuery({ customerId });
+  const [adjusting, setAdjusting] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [points, setPoints] = useState("");
+  const [note, setNote] = useState("");
+  const adjust = trpc.promotions.adjustPoints.useMutation({ onSuccess: async () => { await Promise.all([utils.promotions.invalidate(), utils.commerce.customers.list.invalidate()]); toast.success("Points corrigés."); setAdjusting(false); setPoints(""); setNote(""); }, onError: error => toast.error(error.message) });
+  if (!data || (!data.enabled && !data.points)) return null;
+  const value = Number(points);
+  return <Card><CardContent className="space-y-3 p-5">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary"><Gift className="h-5 w-5" /></span><div><p className="text-sm text-muted-foreground">Points de fidélité</p><p className="text-xl font-semibold">{data.points.toLocaleString("fr-FR")} <span className="text-sm font-normal text-muted-foreground">soit {formatCurrency(data.valueCents)}</span></p></div></div>
+      <div className="flex gap-2">{data.history.length > 0 && <Button variant="outline" size="sm" onClick={() => setShowHistory(value => !value)}>{showHistory ? "Masquer" : "Historique"}</Button>}{data.canAdjust && <Button variant="outline" size="sm" onClick={() => setAdjusting(true)}>Corriger</Button>}</div>
+    </div>
+    {data.enabled && <p className="text-xs text-muted-foreground">{data.points >= data.rules.minRedeemPoints ? "Utilisables sur sa prochaine facture." : `Utilisables à partir de ${data.rules.minRedeemPoints.toLocaleString("fr-FR")} points.`} 1 point pour {formatCurrency(data.rules.earnPerCents)} payés.</p>}
+    {showHistory && <div className="divide-y divide-border rounded-lg border border-border text-sm">{data.history.map(row => <div key={row.id} className="flex items-center justify-between gap-3 px-3 py-2">
+      <div className="min-w-0"><p className="truncate">{row.kind === "adjust" ? `Correction${row.note ? ` · ${row.note}` : ""}` : row.note ?? LOYALTY_KINDS[row.kind] ?? row.kind}</p><p className="text-xs text-muted-foreground">{new Date(row.createdAt).toLocaleDateString("fr-FR")}</p></div>
+      <div className="shrink-0 text-right"><p className={`font-medium ${row.points > 0 ? "text-success" : "text-destructive"}`}>{row.points > 0 ? "+" : ""}{row.points.toLocaleString("fr-FR")}</p><p className="text-xs text-muted-foreground">solde {row.balanceAfter.toLocaleString("fr-FR")}</p></div>
+    </div>)}</div>}
+    <Dialog open={adjusting} onOpenChange={setAdjusting}><DialogContent className="sm:max-w-md">
+      <DialogHeader><DialogTitle>Corriger les points</DialogTitle><DialogDescription>Un nombre négatif retire des points. La correction est gardée dans l’historique.</DialogDescription></DialogHeader>
+      <div className="space-y-3">
+        <div className="space-y-1.5"><Label htmlFor="loyalty-points">Points (+ ou −)</Label><Input id="loyalty-points" type="number" step={1} inputMode="numeric" value={points} onChange={event => setPoints(event.target.value)} placeholder="Ex. : 50 ou -20" /></div>
+        <div className="space-y-1.5"><Label htmlFor="loyalty-note">Motif</Label><Input id="loyalty-note" value={note} onChange={event => setNote(event.target.value)} maxLength={300} placeholder="Ex. : geste commercial, erreur de saisie" /></div>
+      </div>
+      <DialogFooter><Button variant="outline" onClick={() => setAdjusting(false)}>Annuler</Button><Button disabled={!Number.isInteger(value) || value === 0 || note.trim().length < 3 || adjust.isPending} onClick={() => adjust.mutate({ customerId, points: value, note: note.trim() })}>{adjust.isPending ? "Enregistrement…" : "Enregistrer"}</Button></DialogFooter>
+    </DialogContent></Dialog>
+  </CardContent></Card>;
 }

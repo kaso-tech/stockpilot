@@ -1,3 +1,4 @@
+import { syncLoyalty } from "./promotions";
 import { TRPCError } from "@trpc/server";
 import { assertSaleAuthorizations } from "./authorizations";
 import { normalizeAuthEmail } from "../authEmail";
@@ -488,6 +489,7 @@ export const commerceRouter = router({
         const beneficiaries = [{ type: "user" as const, id: ctx.user.id }, ...(salesAgentId ? [{ type: "agent" as const, id: salesAgentId }] : []), ...(cashierId ? [{ type: "agent" as const, id: cashierId }] : [])];
         for (const beneficiary of beneficiaries) { const profile = profiles.find(item => item.beneficiaryType === beneficiary.type && item.beneficiaryId === beneficiary.id); if (profile) { const amount = commissionCents({ remunerationMode: profile.remunerationMode, commissionBasis: profile.commissionBasis, rateBasisPoints: profile.rateBasisPoints, invoiceRevenueCents: totalCents, invoiceNetProfitCents: netProfitCents }); if (amount > 0) await tx.insert(saleCommissions).values({ saleId, beneficiaryType: beneficiary.type, beneficiaryId: beneficiary.id, commissionBasis: profile.commissionBasis, rateBasisPoints: profile.rateBasisPoints, commissionCents: amount }); } }
         await recordSaleContainers(tx, ctx.user, { saleId, customerId: customer.id, warehouseId: warehouse.id, items: lines.map(line => ({ productId: line.product.id, quantity: line.quantity })), productRows });
+        await syncLoyalty(tx, ctx.user.companyId, saleId, ctx.user.id);
         await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Vente créée", entityType: "Facture", entityId: String(saleId), detail: `Facture ${invoiceNumber} créée pour ${customer.name}` });
       });
       return { success: true, invoiceNumber };

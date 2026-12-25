@@ -900,6 +900,8 @@ export const customers = mysqlTable("customers", {
   /** Relances de paiement : suspendues jusqu'à cette date (AAAA-MM-JJ), ou jamais pour ce client. */
   remindersPausedUntil: varchar("remindersPausedUntil", { length: 10 }),
   remindersDisabled: boolean("remindersDisabled").notNull().default(false),
+  /** Solde de points de fidélité (le détail est dans loyaltyLedger). */
+  loyaltyPoints: int("loyaltyPoints").notNull().default(0),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -1192,6 +1194,14 @@ export const saleSettings = mysqlTable("saleSettings", {
   customerOrdersEnabled: boolean("customerOrdersEnabled").notNull().default(false),
   /** Tournées de livraison (désactivé par défaut). */
   deliveryRunsEnabled: boolean("deliveryRunsEnabled").notNull().default(false),
+  /** Promotions (remises datées appliquées d'office) et fidélité (points) : désactivées par défaut. */
+  promotionsEnabled: boolean("promotionsEnabled").notNull().default(false),
+  loyaltyEnabled: boolean("loyaltyEnabled").notNull().default(false),
+  /** Montant TTC payé pour gagner 1 point (centimes). */
+  loyaltyEarnPerCents: int("loyaltyEarnPerCents").notNull().default(100000),
+  /** Valeur d'un point utilisé en remise (centimes). */
+  loyaltyPointValueCents: int("loyaltyPointValueCents").notNull().default(1000),
+  loyaltyMinRedeemPoints: int("loyaltyMinRedeemPoints").notNull().default(100),
   /** Délai de paiement par défaut (jours) d'une vente à crédit. */
   defaultPaymentTermDays: int("defaultPaymentTermDays").notNull().default(30),
   /** Refuser un nouveau crédit tant que le client a une facture échue impayée. */
@@ -1247,6 +1257,9 @@ export const sales = mysqlTable("sales", {
   netProfitCents: int("netProfitCents").notNull(),
   note: text("note"),
   deliveryAddress: text("deliveryAddress"),
+  /** Points de fidélité utilisés en remise (déduits du solde au premier encaissement) et leur valeur, comprise dans invoiceDiscountCents. */
+  loyaltyPointsRedeemed: int("loyaltyPointsRedeemed").notNull().default(0),
+  loyaltyDiscountCents: int("loyaltyDiscountCents").notNull().default(0),
   /** Échéance (AAAA-MM-JJ) d'une vente laissée à crédit, d'après le délai de paiement du client. */
   dueDate: varchar("dueDate", { length: 10 }),
   /** Facture d'une livraison de commande client, et numéro du bon de livraison. */
@@ -1463,6 +1476,9 @@ export const saleItems = mysqlTable("saleItems", {
   productReference: varchar("productReference", { length: 80 }).notNull(),
   /** Ligne de commande client livrée par cette ligne de facture. */
   customerOrderItemId: int("customerOrderItemId"),
+  /** Promotion appliquée d'office à la ligne (la remise est dans discountCents). */
+  promotionId: int("promotionId"),
+  promotionLabel: varchar("promotionLabel", { length: 160 }),
   quantity: qty("quantity").notNull(),
   unitPriceCents: int("unitPriceCents").notNull(),
   purchasePriceCents: int("purchasePriceCents").notNull(),
@@ -1490,6 +1506,44 @@ export const saleItems = mysqlTable("saleItems", {
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   vatCents: int("vatCents").notNull().default(0),
 }, table => [index("sale_items_sale_idx").on(table.saleId), index("sale_items_product_idx").on(table.productId), index("sale_items_order_item_idx").on(table.customerOrderItemId)]);
+
+/** Promotion : remise appliquée d'office, pendant une période, aux produits concernés. */
+export const promotions = mysqlTable("promotions", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  name: varchar("name", { length: 120 }).notNull(),
+  /** percent : value en points de base ; amount : value en centimes par unité ; bundle : buyQuantity achetés + freeQuantity offerts. */
+  kind: mysqlEnum("kind", ["percent", "amount", "bundle"]).notNull(),
+  value: int("value").notNull().default(0),
+  minQuantity: qty("minQuantity").notNull().default(0),
+  buyQuantity: int("buyQuantity"),
+  freeQuantity: int("freeQuantity"),
+  scope: mysqlEnum("scope", ["all", "category", "products"]).notNull().default("products"),
+  category: varchar("category", { length: 100 }),
+  productIdsJson: text("productIdsJson"),
+  channel: mysqlEnum("channel", ["all", "pos", "invoice"]).notNull().default("all"),
+  customerType: mysqlEnum("customerType", ["all", "ordinary", "wholesale"]).notNull().default("all"),
+  startDate: varchar("startDate", { length: 10 }).notNull(),
+  endDate: varchar("endDate", { length: 10 }),
+  active: boolean("active").notNull().default(true),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [index("promotions_company_dates_idx").on(table.companyId, table.active, table.startDate)]);
+
+/** Mouvements de points de fidélité : gagnés, utilisés, repris (retour, annulation) ou corrigés. */
+export const loyaltyLedger = mysqlTable("loyaltyLedger", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  customerId: int("customerId").notNull(),
+  saleId: int("saleId"),
+  kind: mysqlEnum("kind", ["earn", "reverse_earn", "redeem", "refund_redeem", "adjust"]).notNull(),
+  points: int("points").notNull(),
+  balanceAfter: int("balanceAfter").notNull(),
+  note: varchar("note", { length: 300 }),
+  createdByUserId: int("createdByUserId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("loyalty_ledger_company_customer_idx").on(table.companyId, table.customerId, table.createdAt), index("loyalty_ledger_sale_idx").on(table.saleId)]);
 
 /** Compteur d’avoirs transactionnel, isolé par entreprise, série et année. */
 export const documentSequences = mysqlTable("documentSequences", {
