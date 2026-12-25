@@ -1149,7 +1149,7 @@ export const appRouter = router({
           const unitCostCents = item.purchasePriceCents;
           const updatedCost = weightedAverageCost(product.quantity, product.purchasePriceCents, receivedNow, unitCostCents);
           await tx.update(products).set({ quantity: resultingQuantity, purchasePriceCents: updatedCost }).where(and(eq(products.id, product.id), companyScope(products.companyId, ctx.user.companyId)));
-          if (receiptLine?.lotNumber) await tx.insert(stockLots).values({ companyId: ctx.user.companyId!, warehouseId: receivingWarehouse.id, productId: product.id, lotNumber: receiptLine.lotNumber, expiryDate: receiptLine.expiryDate ?? null, quantity: receivedNow, unitCostCents });
+          if (receiptLine?.lotNumber && product.productType === "lot") await tx.insert(stockLots).values({ companyId: ctx.user.companyId!, warehouseId: receivingWarehouse.id, productId: product.id, lotNumber: receiptLine.lotNumber, expiryDate: receiptLine.expiryDate ?? null, quantity: receivedNow, unitCostCents });
           const quantityUpdate = await tx.update(purchaseOrderItems).set({ receivedQuantity: roundQty(item.receivedQuantity + receivedNow) }).where(and(eq(purchaseOrderItems.id, item.id), eq(purchaseOrderItems.purchaseOrderId, input.id), eq(purchaseOrderItems.receivedQuantity, item.receivedQuantity)));
           const affected = Number((quantityUpdate as unknown as Array<{ affectedRows?: number }>)[0]?.affectedRows ?? 0);
           if (!affected) throw new TRPCError({ code: "CONFLICT", message: "Ce bon a été modifié. Actualisez la page avant de poursuivre." });
@@ -1217,7 +1217,7 @@ export const appRouter = router({
           : await debitWarehouseStock(tx, ctx.user.companyId, warehouse.id, product.id, Math.abs(signedQuantity), { label: product.name, serials: { mode: "explicit", preferred: input.serialNumbers, status: "removed", detail: input.reason, userId: ctx.user.id } });
         if (signedQuantity > 0 && product.productType === "serial") await receiveSerials(tx, { companyId: ctx.user.companyId!, productId: product.id, warehouseId: warehouse.id, serialNumbers: input.serialNumbers ?? [], expectedCount: signedQuantity, unitCostCents: product.purchasePriceCents, supplierId: input.supplierId, detail: input.reason, userId: ctx.user.id });
         const movedSerials: string[] = signedQuantity > 0 ? input.serialNumbers ?? [] : (localStock as { serialNumbers?: string[] }).serialNumbers ?? [];
-        if (signedQuantity > 0 && input.lotNumber) await creditLot(tx, ctx.user.companyId, warehouse.id, product.id, { lotNumber: input.lotNumber, expiryDate: input.expiryDate ?? null, quantity: signedQuantity, unitCostCents: product.purchasePriceCents });
+        if (signedQuantity > 0 && input.lotNumber && product.productType === "lot") await creditLot(tx, ctx.user.companyId, warehouse.id, product.id, { lotNumber: input.lotNumber, expiryDate: input.expiryDate ?? null, quantity: signedQuantity, unitCostCents: product.purchasePriceCents });
         await tx.update(products).set({ quantity: resultingQuantity }).where(and(eq(products.id, product.id), companyScope(products.companyId, ctx.user.companyId)));
         await tx.insert(stockMovements).values({
           companyId: ctx.user.companyId,
