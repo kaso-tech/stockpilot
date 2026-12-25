@@ -68,6 +68,13 @@ const SettingsIdentity = lazy(() => import("./pages/SettingsIdentity"));
 const SettingsFinance = lazy(() => import("./pages/SettingsFinance"));
 const SettingsFiscal = lazy(() => import("./pages/SettingsFiscal"));
 const SettingsProductTypes = lazy(() => import("./pages/SettingsProductTypes"));
+const SettingsModules = lazy(() => import("./pages/SettingsModules"));
+const SettingsReminders = lazy(() => import("./pages/SettingsReminders"));
+const SettingsNotifications = lazy(() => import("./pages/SettingsNotifications"));
+const SettingsCatalogModules = lazy(() => import("./pages/SettingsModulePages").then(module => ({ default: module.SettingsCatalogModules })));
+const SettingsDeliveries = lazy(() => import("./pages/SettingsModulePages").then(module => ({ default: module.SettingsDeliveries })));
+const SettingsCredit = lazy(() => import("./pages/SettingsModulePages").then(module => ({ default: module.SettingsCredit })));
+const SettingsLoyalty = lazy(() => import("./pages/SettingsModulePages").then(module => ({ default: module.SettingsLoyalty })));
 const Backups = lazy(() => import("./pages/Backups"));
 const Expenses = lazy(() => import("./pages/Expenses"));
 const Categories = lazy(() => import("./pages/Categories"));
@@ -153,6 +160,13 @@ function DashboardRouter() {
         <Route path={"/parametres/devise"} component={SettingsCurrency} />
         <Route path={"/parametres/fiscalite"} component={SettingsFiscal} />
         <Route path={"/parametres/types-produits"} component={SettingsProductTypes} />
+        <Route path={"/parametres/modules"} component={SettingsModules} />
+        <Route path={"/parametres/catalogue-stock"} component={SettingsCatalogModules} />
+        <Route path={"/parametres/livraisons"} component={SettingsDeliveries} />
+        <Route path={"/parametres/credit"} component={SettingsCredit} />
+        <Route path={"/parametres/relances"} component={SettingsReminders} />
+        <Route path={"/parametres/promotions-fidelite"} component={SettingsLoyalty} />
+        <Route path={"/parametres/notifications"} component={SettingsNotifications} />
         <Route path={"/parametres/identite"} component={SettingsIdentity} />
         <Route path={"/parametres/finances"} component={SettingsFinance} />
         <Route path={"/parametres/impression"} component={SettingsPrinting} />

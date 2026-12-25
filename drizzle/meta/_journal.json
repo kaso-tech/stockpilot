@@ -855,6 +855,13 @@
       "when": 1798205492517,
       "tag": "0121_user_notification_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "5",
+      "when": 1798219175314,
+      "tag": "0122_notification_preferences",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,99 @@
+import { useAuth } from "@/_core/hooks/useAuth";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
+import { SettingsPageHeader } from "@/components/settings/SettingsPageHeader";
+import { useModuleStates, type ModuleId } from "@/hooks/useModuleStates";
+import { trpc } from "@/lib/trpc";
+import { BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, HandCoins, Layers, Package, ScanBarcode, ShieldCheck, Tags, Truck, Wrench, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
+import { Link } from "wouter";
+import { Restricted } from "./AuditLog";
+
+type ModuleInfo = { id: ModuleId; icon: LucideIcon; label: string; description: string; configure: string };
+export const MODULE_FAMILIES: { label: string; modules: ModuleInfo[] }[] = [
+  { label: "Catalogue et stock", modules: [
+    { id: "lot", icon: CalendarClock, label: "Lots et péremption", description: "Numéro de lot et date de péremption à chaque entrée ; le plus ancien sort en premier.", configure: "/parametres/types-produits" },
+    { id: "serial", icon: ScanBarcode, label: "Numéros de série", description: "IMEI ou numéro de série par unité, garantie suivie à la vente.", configure: "/parametres/types-produits" },
+    { id: "service", icon: Wrench, label: "Services", description: "Prestations vendues sans stock : installation, réparation, livraison.", configure: "/parametres/types-produits" },
+    { id: "variants", icon: Layers, label: "Produits à variantes", description: "Tailles, couleurs, contenances : un stock et un prix par variante.", configure: "/parametres/types-produits" },
+    { id: "regulated", icon: ShieldCheck, label: "Produits réglementés", description: "Vente sur présentation d’une autorisation valable, registre des opérations.", configure: "/parametres/catalogue-stock" },
+    { id: "containers", icon: Package, label: "Emballages consignés", description: "Casiers, bouteilles et bonbonnes suivis chez les clients et les fournisseurs.", configure: "/parametres/catalogue-stock" },
+    { id: "production", icon: Factory, label: "Recettes et production", description: "Recettes, fabrication et coût de revient ; ingrédients déduits à la vente.", configure: "/parametres/catalogue-stock" },
+  ] },
+  { label: "Ventes et livraison", modules: [
+    { id: "orders", icon: ClipboardList, label: "Commandes clients et bons de livraison", description: "Commandes au prix convenu, livrées en une ou plusieurs fois.", configure: "/parametres/livraisons" },
+    { id: "runs", icon: Truck, label: "Tournées de livraison", description: "Feuille de route par livreur, encaissement chez le client, retour rapproché.", configure: "/parametres/livraisons" },
+  ] },
+  { label: "Clients et recouvrement", modules: [
+    { id: "credit", icon: HandCoins, label: "Crédit clients", description: "Plafond et délai par client, échéances des factures et créances.", configure: "/parametres/credit" },
+    { id: "reminders", icon: BellRing, label: "Relances de paiement", description: "Clients à relancer chaque jour, messages prêts, promesses de paiement.", configure: "/parametres/relances" },
+  ] },
+  { label: "Fidélisation", modules: [
+    { id: "promotions", icon: Tags, label: "Promotions", description: "Remises datées appliquées d’office en caisse et sur les factures.", configure: "/parametres/promotions-fidelite" },
+    { id: "loyalty", icon: Gift, label: "Fidélité", description: "Points gagnés à chaque achat payé, utilisés en remise.", configure: "/parametres/promotions-fidelite" },
+  ] },
+];
+
+/** Paramètres › Modules : le seul endroit où l’on active ou désactive une fonction. Un module désactivé disparaît du menu et des réglages. */
+export default function SettingsModules() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const utils = trpc.useUtils();
+  const { ready, states, data } = useModuleStates(isAdmin);
+  const done = (label: string, on: boolean) => toast.success(`${label} ${on ? "activé" : "désactivé"}.`);
+  const fail = (error: { message: string }) => toast.error(error.message);
+  const productTypes = trpc.productTypes.save.useMutation({ onSuccess: () => { void utils.productTypes.invalidate(); void utils.expiry.invalidate(); }, onError: fail });
+  const regulated = trpc.authorizations.saveSettings.useMutation({ onSuccess: () => void utils.authorizations.invalidate(), onError: fail });
+  const containers = trpc.containers.saveSettings.useMutation({ onSuccess: () => void utils.containers.invalidate(), onError: fail });
+  const production = trpc.production.saveSettings.useMutation({ onSuccess: () => void utils.production.invalidate(), onError: fail });
+  const orders = trpc.customerOrders.saveSettings.useMutation({ onSuccess: () => void utils.customerOrders.invalidate(), onError: fail });
+  const runs = trpc.deliveryRuns.saveSettings.useMutation({ onSuccess: () => void utils.deliveryRuns.invalidate(), onError: fail });
+  const credit = trpc.customerCredit.saveSettings.useMutation({ onSuccess: () => void utils.customerCredit.invalidate(), onError: fail });
+  const reminders = trpc.customerReminders.saveSettings.useMutation({ onSuccess: result => { void utils.customerReminders.invalidate(); if (result.scheduleError) toast.warning(result.scheduleError); }, onError: fail });
+  const promotions = trpc.promotions.saveSettings.useMutation({ onSuccess: () => void utils.promotions.invalidate(), onError: fail });
+  const pending = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions].some(mutation => mutation.isPending);
+  if (!isAdmin) return <Restricted title="Modules" description="L’activation des modules est réservée aux administrateurs." />;
+
+  const toggle = (module: ModuleInfo, on: boolean) => {
+    const ok = { onSuccess: () => done(module.label, on) };
+    const types = data.productTypes?.enabled ?? [];
+    const promo = data.promotions;
+    const promoCurrent = promo ? { promotionsEnabled: promo.promotionsEnabled, loyaltyEnabled: promo.loyalty.enabled, earnPerCents: promo.loyalty.earnPerCents, pointValueCents: promo.loyalty.pointValueCents, minRedeemPoints: promo.loyalty.minRedeemPoints } : null;
+    switch (module.id) {
+      case "lot": case "serial": case "service": return productTypes.mutate({ enabled: on ? Array.from(new Set([...types, module.id])) : types.filter(type => type !== module.id) }, ok);
+      case "variants": return productTypes.mutate({ enabled: types, variantsEnabled: on }, ok);
+      case "regulated": return regulated.mutate({ enabled: on }, ok);
+      case "containers": return containers.mutate({ enabled: on }, ok);
+      case "production": return production.mutate({ enabled: on }, ok);
+      case "orders": return orders.mutate({ enabled: on }, ok);
+      case "runs": return runs.mutate({ enabled: on }, ok);
+      case "credit": { const current = data.credit; return credit.mutate({ enabled: on, defaultPaymentTermDays: current?.defaultPaymentTermDays ?? 30, blockCreditWhenOverdue: Boolean(current?.blockCreditWhenOverdue) }, ok); }
+      case "reminders": return reminders.mutate({ enabled: on }, ok);
+      case "promotions": return promoCurrent && promotions.mutate({ ...promoCurrent, promotionsEnabled: on }, ok);
+      case "loyalty": return promoCurrent && promotions.mutate({ ...promoCurrent, loyaltyEnabled: on }, ok);
+    }
+  };
+  const activeCount = Object.values(states).filter(Boolean).length;
+
+  return <div className="mx-auto max-w-4xl space-y-6">
+    <SettingsPageHeader title="Modules" description="Activez seulement ce dont votre activité a besoin. Un module désactivé n’apparaît ni dans le menu, ni dans les réglages, ni dans les écrans de vente ; ses données sont conservées." />
+    {ready && <p className="text-sm text-muted-foreground">{activeCount ? `${activeCount} module${activeCount > 1 ? "s" : ""} activé${activeCount > 1 ? "s" : ""}.` : "Aucun module activé : StockPilot fonctionne en mode simple."}</p>}
+    {MODULE_FAMILIES.map(family => <section key={family.label} aria-labelledby={`family-${family.label}`}>
+      <h2 id={`family-${family.label}`} className="mb-1 px-1 text-sm font-semibold text-muted-foreground">{family.label}</h2>
+      <Card className="gap-0 py-0"><CardContent className="divide-y divide-border p-0">{family.modules.map(module => {
+        const on = states[module.id];
+        const id = `module-${module.id}`;
+        return <div key={module.id} className="flex items-start gap-3 px-4 py-3.5">
+          <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${on ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}><module.icon className="h-4 w-4" /></span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2"><label htmlFor={id} className="font-semibold text-foreground">{module.label}</label>{ready && <Badge variant="outline" className={on ? "border-0 bg-success-soft text-success" : "border-0 bg-muted text-muted-foreground"}>{on ? "Activé" : "Désactivé"}</Badge>}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">{module.description}</p>
+            {on && <Link href={module.configure} className="mt-1 inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline">Configurer<ChevronRight className="h-3.5 w-3.5" /></Link>}
+          </div>
+          <Switch id={id} checked={on} disabled={!ready || pending} onCheckedChange={value => toggle(module, value)} />
+        </div>;
+      })}</CardContent></Card>
+    </section>)}
+  </div>;
+}

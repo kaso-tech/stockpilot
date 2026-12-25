@@ -18,14 +18,14 @@ export function routePermission(path: string): Permission | null {
   if (/^\/donnees(\/|$)/.test(pathname)) return "settings.manage";
   if (/^\/sauvegardes(\/|$)/.test(pathname)) return "backups.manage";
   if (/^\/parametres\/utilisateurs(\/|$)/.test(pathname)) return "users.manage";
-  if (/^\/parametres\/(apparence|tableau-de-bord|securite)(\/|$)/.test(pathname)) return null;
+  if (/^\/parametres\/(apparence|tableau-de-bord|securite|notifications)(\/|$)/.test(pathname)) return null;
   if (/^\/parametres(\/|$)/.test(pathname)) return "settings.manage";
   return null;
 }
 /** Pages ouvertes à l’agent commercial : son espace, les clients, le catalogue et son compte. */
-const AGENT_ROUTES = /^\/($|mon-espace(\/|$)|mes-gains$|clients(\/|$)|commandes(\/|$)|produits(\/|$)|synchronisation$|parametres\/(apparence|securite)$)/;
+const AGENT_ROUTES = /^\/($|mon-espace(\/|$)|mes-gains$|clients(\/|$)|commandes(\/|$)|produits(\/|$)|synchronisation$|parametres\/(apparence|securite|notifications)$)/;
 /** Pages ouvertes au caissier : son espace (encaissements, caisse du jour), la vente rapide, les clients et son compte. */
-const CASHIER_ROUTES = /^\/($|caisse(\/|$)|mes-gains$|pos(\/|$)|tournees(\/|$)|clients(\/|$)|synchronisation$|parametres\/(apparence|securite)$)/;
+const CASHIER_ROUTES = /^\/($|caisse(\/|$)|mes-gains$|pos(\/|$)|tournees(\/|$)|clients(\/|$)|synchronisation$|parametres\/(apparence|securite|notifications)$)/;
 export function canOpenRoute(role: string | null | undefined, path: string, customPermissions?: readonly string[] | null): boolean {
   if (!role) return false;
   if (role === "cashier") return CASHIER_ROUTES.test(path.split("?")[0]!.replace(/(.)\/$/, "$1"));

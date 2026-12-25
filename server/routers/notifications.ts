@@ -1,6 +1,6 @@
 import { and, eq, inArray, lt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
-import { agents, backupSettings, customerOrders, deliveryRuns, expenseBudgets, expenses, agentPayments, promotions, saleSettings, sellerWarehouseAssignments, userNotificationReads, warehouses } from "../../drizzle/schema";
+import { agents, backupSettings, notificationPreferences, customerOrders, deliveryRuns, expenseBudgets, expenses, agentPayments, promotions, saleSettings, sellerWarehouseAssignments, userNotificationReads, warehouses } from "../../drizzle/schema";
 import { can } from "@shared/permissions";
 import { canOpenRoute } from "@shared/routePermissions";
 import { budgetComparison, monthlyExpenseTotalCents, agentPaymentExpenseRows } from "../expenseRules";
@@ -8,7 +8,8 @@ import { companyScope } from "../companyScope";
 import { getDb } from "../db";
 import { moneyLabel } from "../moneyLabel";
 import { sortNotifications, type AppNotification } from "../notificationRules";
-import { protectedProcedure, router } from "../_core/trpc";
+import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
+import { isValidCompanyRule, NOTIFICATION_KIND_IDS, notificationAllowed } from "@shared/notificationKinds";
 import { authorizationsRouter } from "./authorizations";
 import { computeQueue, reminderSettings } from "./customerReminders";
 import { ordersEnabled } from "./customerOrders";
@@ -150,6 +151,17 @@ export async function collectNotifications(db: any, ctx: Ctx): Promise<AppNotifi
   return sortNotifications(items.filter(item => canOpenRoute(user.role, item.path, user.permissions)));
 }
 
+/** Réglage de l’entreprise (userId 0) et préférences de l’utilisateur. */
+export async function loadNotificationPreferences(db: any, companyId: number, userId: number) {
+  const rows = await db.select({ userId: notificationPreferences.userId, disabled: notificationPreferences.disabled }).from(notificationPreferences).where(and(eq(notificationPreferences.companyId, companyId), inArray(notificationPreferences.userId, [0, userId])));
+  const pick = (id: number) => { const value = rows.find((row: any) => row.userId === id)?.disabled; return Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === "string") : []; };
+  return { company: pick(0), mine: pick(userId) };
+}
+
+async function savePreferences(db: any, companyId: number, userId: number, disabled: string[]) {
+  await db.insert(notificationPreferences).values({ companyId, userId, disabled }).onDuplicateKeyUpdate({ set: { disabled } });
+}
+
 async function requireDb() {
   const db = await getDb();
   if (!db) throw new Error("Base de données indisponible.");
@@ -159,12 +171,30 @@ async function requireDb() {
 export const notificationsRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     const db = await requireDb();
-    const items = await collectNotifications(db, ctx as any);
+    const preferences = ctx.user.companyId === null ? { company: [], mine: [] } : await loadNotificationPreferences(db, ctx.user.companyId, ctx.user.id);
+    const items = (await collectNotifications(db, ctx as any)).filter(item => notificationAllowed(item.kind, ctx.user.role, preferences.company, preferences.mine));
     const keys = items.map(item => item.key);
     const reads = keys.length ? await db.select({ key: userNotificationReads.notificationKey }).from(userNotificationReads).where(and(eq(userNotificationReads.userId, ctx.user.id), inArray(userNotificationReads.notificationKey, keys))) : [];
     const read = new Set(reads.map(row => row.key));
     const withRead = items.map(item => ({ ...item, read: read.has(item.key) }));
     return { items: withRead, unreadCount: withRead.filter(item => !item.read).length };
+  }),
+
+  /** Réglages de la cloche : types coupés par l’entreprise et types masqués par l’utilisateur. */
+  preferences: protectedProcedure.query(async ({ ctx }) => {
+    if (ctx.user.companyId === null) return { company: [] as string[], mine: [] as string[] };
+    return loadNotificationPreferences(await requireDb(), ctx.user.companyId, ctx.user.id);
+  }),
+  saveCompanyPreferences: adminProcedure.input(z.object({ disabled: z.array(z.string().max(60)).max(200) })).mutation(async ({ ctx, input }) => {
+    const disabled = Array.from(new Set(input.disabled.filter(isValidCompanyRule))).sort();
+    await savePreferences(await requireDb(), ctx.user.companyId!, 0, disabled);
+    return { disabled };
+  }),
+  saveMyPreferences: protectedProcedure.input(z.object({ muted: z.array(z.string().max(40)).max(40) })).mutation(async ({ ctx, input }) => {
+    if (ctx.user.companyId === null) return { muted: [] as string[] };
+    const muted = Array.from(new Set(input.muted.filter(kind => (NOTIFICATION_KIND_IDS as string[]).includes(kind)))).sort();
+    await savePreferences(await requireDb(), ctx.user.companyId, ctx.user.id, muted);
+    return { muted };
   }),
 
   /** Marque comme lues (clés des notifications actuellement affichées ; les plus anciennes lectures sont purgées). */

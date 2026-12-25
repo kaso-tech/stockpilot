@@ -1447,6 +1447,15 @@ export const paymentDueReminderJobSettings = mysqlTable("paymentDueReminderJobSe
 });
 
 /** Notifications lues par chaque utilisateur d'une entreprise (partagé entre ses appareils). */
+/** Préférences de la cloche : userId 0 = réglage de l’entreprise (types coupés, éventuellement par rôle), sinon types masqués par l’utilisateur. */
+export const notificationPreferences = mysqlTable("notificationPreferences", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  userId: int("userId").default(0).notNull(),
+  disabled: json("disabled").$type<string[]>().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("notification_preferences_company_user_unique").on(table.companyId, table.userId)]);
+
 export const userNotificationReads = mysqlTable("userNotificationReads", {
   id: int("id").autoincrement().primaryKey(),
   companyId: int("companyId").notNull(),
