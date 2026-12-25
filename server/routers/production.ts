@@ -8,6 +8,7 @@ import { companyScope } from "../companyScope";
 import { getDb } from "../db";
 import { hidesPurchaseCosts, syncStockAlert } from "../catalogHelpers";
 import { assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
+import { refreshRecipeProductCost, saleRecipesFor } from "../recipeSales";
 import { creditLot, creditWarehouseStock, debitWarehouseStock, getDefaultWarehouse } from "../warehouseStock";
 import { adminProcedure, permissionProcedure, protectedProcedure, router } from "../_core/trpc";
 
@@ -49,7 +50,7 @@ function componentUnitCost(averageCostCents: number | null | undefined, purchase
 
 async function loadRecipes(db: Tx, companyId: number | null, recipeIds?: number[]) {
   const rows = await db.select({
-    id: recipes.id, productId: recipes.productId, yieldQuantity: recipes.yieldQuantity, extraCostCents: recipes.extraCostCents, note: recipes.note, active: recipes.active, updatedAt: recipes.updatedAt,
+    id: recipes.id, productId: recipes.productId, yieldQuantity: recipes.yieldQuantity, extraCostCents: recipes.extraCostCents, mode: recipes.mode, note: recipes.note, active: recipes.active, updatedAt: recipes.updatedAt,
     productName: products.name, productReference: products.reference, unit: products.unit, productType: products.productType, decimalQuantities: products.decimalQuantities, retailPriceCents: products.retailPriceCents, purchasePriceCents: products.purchasePriceCents,
   }).from(recipes).innerJoin(products, eq(products.id, recipes.productId)).where(and(companyScope(recipes.companyId, companyId), recipeIds ? inArray(recipes.id, recipeIds.length ? recipeIds : [0]) : sql`1=1`)).orderBy(asc(products.name));
   const ids = rows.map((row: { id: number }) => row.id);
@@ -58,7 +59,7 @@ async function loadRecipes(db: Tx, companyId: number | null, recipeIds?: number[
     name: products.name, reference: products.reference, unit: products.unit, productType: products.productType, decimalQuantities: products.decimalQuantities, purchasePriceCents: products.purchasePriceCents,
   }).from(recipeItems).innerJoin(products, eq(products.id, recipeItems.productId)).where(and(companyScope(recipeItems.companyId, companyId), inArray(recipeItems.recipeId, ids))).orderBy(asc(recipeItems.position), asc(recipeItems.id)) : [];
   return rows.map((row: any) => ({ ...row, yieldQuantity: toQty(row.yieldQuantity), items: items.filter((item: any) => item.recipeId === row.id).map((item: any) => ({ ...item, quantity: toQty(item.quantity) })) })) as Array<{
-    id: number; productId: number; yieldQuantity: number; extraCostCents: number; note: string | null; active: boolean; updatedAt: Date;
+    id: number; productId: number; yieldQuantity: number; extraCostCents: number; mode: "production" | "sale"; note: string | null; active: boolean; updatedAt: Date;
     productName: string; productReference: string; unit: string; productType: string; decimalQuantities: boolean; retailPriceCents: number; purchasePriceCents: number;
     items: Array<{ id: number; recipeId: number; productId: number; quantity: number; position: number; name: string; reference: string; unit: string; productType: string; decimalQuantities: boolean; purchasePriceCents: number }>;
   }>;
@@ -74,6 +75,8 @@ const recipeInput = z.object({
   productId: z.number().int().positive(),
   yieldQuantity: quantitySchema({ max: MAX_STOCK_QUANTITY }),
   extraCostCents: z.number().int().min(0).max(MAX_CENTS),
+  /** production : fabriqué puis stocké ; sale : ingrédients déduits à chaque vente. */
+  mode: z.enum(["production", "sale"]).default("production"),
   note: z.string().trim().max(300).nullable().optional(),
   active: z.boolean().default(true),
   items: z.array(z.object({ productId: z.number().int().positive(), quantity: quantitySchema({ max: MAX_STOCK_QUANTITY }) })).min(1, "Ajoutez au moins un ingrédient ou composant.").max(MAX_RECIPE_ITEMS),
@@ -143,12 +146,22 @@ export const productionRouter = router({
     const ids = Array.from(new Set([input.productId, ...input.items.map(item => item.productId)]));
     if (new Set(input.items.map(item => item.productId)).size !== input.items.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Un même composant apparaît deux fois : regroupez les quantités sur une seule ligne." });
     if (input.items.some(item => item.productId === input.productId)) throw new TRPCError({ code: "BAD_REQUEST", message: "Un produit ne peut pas entrer dans sa propre recette." });
-    const rows = await db.select({ id: products.id, name: products.name, productType: products.productType, decimalQuantities: products.decimalQuantities, unit: products.unit }).from(products).where(and(companyScope(products.companyId, ctx.user.companyId), inArray(products.id, ids)));
+    const rows = await db.select({ id: products.id, name: products.name, productType: products.productType, decimalQuantities: products.decimalQuantities, unit: products.unit, soldByRecipe: products.soldByRecipe, modelId: products.modelId }).from(products).where(and(companyScope(products.companyId, ctx.user.companyId), inArray(products.id, ids)));
     const byId = new Map<number, (typeof rows)[number]>(rows.map((row: (typeof rows)[number]) => [row.id, row]));
     const output = byId.get(input.productId);
     if (!output || ids.some(id => !byId.has(id))) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
     assertStockable(output, "fini");
-    for (const item of input.items) assertStockable(byId.get(item.productId)!, "composant");
+    for (const item of input.items) {
+      const component = byId.get(item.productId)!;
+      assertStockable(component, "composant");
+      if (component.soldByRecipe) throw new TRPCError({ code: "BAD_REQUEST", message: `« ${component.name} » est vendu selon sa recette, sans stock propre : utilisez directement ses ingrédients.` });
+    }
+    if (input.mode === "sale") {
+      if (output.productType !== "standard") throw new TRPCError({ code: "BAD_REQUEST", message: `« ${output.name} » est suivi par lot : un produit déduit à la vente doit être un produit simple (ses ingrédients gardent leurs lots).` });
+      // Le produit perd son stock propre : il ne doit plus en avoir.
+      const [own] = await db.select({ quantity: sql<number>`coalesce(sum(${warehouseStocks.quantity}), 0)` }).from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, ctx.user.companyId), eq(warehouseStocks.productId, input.productId)));
+      if (toQty(own?.quantity) > 0) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Il reste ${formatQuantity(toQty(own?.quantity))} ${output.unit} de « ${output.name} » en stock. Vendez-les ou sortez-les (mouvement de stock) avant de le déduire à la vente : ensuite, seuls ses ingrédients seront décomptés.` });
+    }
     const yieldError = quantityError(output, input.yieldQuantity);
     if (yieldError) throw new TRPCError({ code: "BAD_REQUEST", message: `Quantité obtenue : ${yieldError}` });
     const existing = (await db.select({ id: recipes.id, productId: recipes.productId }).from(recipes).where(and(companyScope(recipes.companyId, ctx.user.companyId), eq(recipes.productId, input.productId))).limit(1))[0];
@@ -162,7 +175,8 @@ export const productionRouter = router({
     const componentRecipes = await loadRecipes(db, ctx.user.companyId, (await db.select({ id: recipes.id }).from(recipes).where(and(companyScope(recipes.companyId, ctx.user.companyId), inArray(recipes.productId, componentIds)))).map((row: { id: number }) => row.id));
     const loop = componentRecipes.find(recipe => recipe.items.some(item => item.productId === input.productId));
     if (loop) throw new TRPCError({ code: "BAD_REQUEST", message: `« ${loop.productName} » est lui-même fabriqué avec « ${output.name} » : la recette tournerait en rond.` });
-    const values = { yieldQuantity: roundQty(input.yieldQuantity), extraCostCents: input.extraCostCents, note: input.note || null, active: input.active };
+    const values = { yieldQuantity: roundQty(input.yieldQuantity), extraCostCents: input.extraCostCents, mode: input.mode, note: input.note || null, active: input.active };
+    const previousProductId = input.id ? (await db.select({ productId: recipes.productId }).from(recipes).where(and(companyScope(recipes.companyId, ctx.user.companyId), eq(recipes.id, input.id))).limit(1))[0]?.productId : undefined;
     const recipeId = await db.transaction(async (tx: Tx) => {
       let id = input.id;
       if (id) {
@@ -173,9 +187,17 @@ export const productionRouter = router({
         id = Number((result as { insertId: number }).insertId);
       }
       await tx.insert(recipeItems).values(input.items.map((item, position) => ({ companyId: ctx.user.companyId!, recipeId: id!, productId: item.productId, quantity: roundQty(item.quantity), position })));
+      // Vendu selon sa recette : plus de stock propre, et son prix d'achat suit le coût estimé des ingrédients.
+      if (previousProductId && previousProductId !== input.productId) await tx.update(products).set({ soldByRecipe: false }).where(and(eq(products.id, previousProductId), companyScope(products.companyId, ctx.user.companyId)));
+      await tx.update(products).set({ soldByRecipe: input.mode === "sale" && input.active }).where(and(eq(products.id, input.productId), companyScope(products.companyId, ctx.user.companyId)));
+      if (input.mode === "sale") {
+        const saleRecipe = (await saleRecipesFor(tx, ctx.user.companyId, [input.productId])).get(input.productId);
+        const warehouse = await getDefaultWarehouse(tx, ctx.user.companyId);
+        if (saleRecipe) await refreshRecipeProductCost(tx, ctx.user.companyId, saleRecipe, warehouse.id);
+      }
       return id!;
     });
-    await db.insert(auditLogs).values({ companyId: ctx.user.companyId!, actorUserId: ctx.user.id, action: input.id ? "Recette modifiée" : "Recette ajoutée", entityType: "Recette", entityId: String(recipeId), detail: `${output.name} : ${formatQuantity(input.yieldQuantity)} ${output.unit} avec ${input.items.length} composant(s)` });
+    await db.insert(auditLogs).values({ companyId: ctx.user.companyId!, actorUserId: ctx.user.id, action: input.id ? "Recette modifiée" : "Recette ajoutée", entityType: "Recette", entityId: String(recipeId), detail: `${output.name} : ${formatQuantity(input.yieldQuantity)} ${output.unit} avec ${input.items.length} composant(s)${input.mode === "sale" ? ", déduit à la vente" : ""}` });
     return { id: recipeId };
   }),
 
@@ -186,6 +208,7 @@ export const productionRouter = router({
     await db.transaction(async (tx: Tx) => {
       await tx.delete(recipeItems).where(and(companyScope(recipeItems.companyId, ctx.user.companyId), eq(recipeItems.recipeId, input.id)));
       await tx.delete(recipes).where(and(companyScope(recipes.companyId, ctx.user.companyId), eq(recipes.id, input.id)));
+      await tx.update(products).set({ soldByRecipe: false }).where(and(eq(products.id, recipe.productId), companyScope(products.companyId, ctx.user.companyId)));
     });
     await db.insert(auditLogs).values({ companyId: ctx.user.companyId!, actorUserId: ctx.user.id, action: "Recette supprimée", entityType: "Recette", entityId: String(input.id), detail: recipe.productName });
     return { success: true };
@@ -223,6 +246,7 @@ export const productionRouter = router({
     const recipe = (await loadRecipes(db, companyId, [input.recipeId]))[0];
     if (!recipe) throw new TRPCError({ code: "NOT_FOUND", message: "Recette introuvable." });
     if (!recipe.active) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Cette recette est désactivée." });
+    if (recipe.mode === "sale") throw new TRPCError({ code: "PRECONDITION_FAILED", message: `« ${recipe.productName} » est déduit à la vente : ses ingrédients sortent à chaque encaissement, il ne se produit pas à l’avance.` });
     assertStockable({ name: recipe.productName, productType: recipe.productType }, "fini");
     const output = { name: recipe.productName, unit: recipe.unit, decimalQuantities: recipe.decimalQuantities };
     for (const [label, value] of [["Quantité prévue", input.plannedQuantity], ["Quantité obtenue", input.producedQuantity]] as const) {

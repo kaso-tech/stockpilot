@@ -25,6 +25,9 @@ import { packagingPrices } from "@shared/packaging";
 import { quantityError, quantitySchema, roundQty } from "@shared/quantity";
 import { saleLineDetails, stocklessProductIds } from "../productProfiles";
 import { isStockless, parseSoldLots, serializeSoldLots } from "@shared/productTypes";
+import { consumeRecipeIngredients, restoreRecipeIngredients } from "../recipeSales";
+
+const toQtyNumber = (value: unknown) => roundQty(Number(value ?? 0));
 import { assignedWarehouseIds, assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
 import { canCoordinateSaleFromWarehouse } from "../salesAgentWarehouseScope";
 import { calculatePartialReturn, formatCreditNoteNumber, requestFingerprint } from "../returnRules";
@@ -145,7 +148,11 @@ export const transactionsRouter = router({
       const stockless = await stocklessProductIds(tx, ctx.user.companyId, items.map((item: { productId: number }) => item.productId));
       for (const item of items) {
         const remaining = roundQty(item.quantity - (item.returnedQuantity ?? 0));
-        if (remaining > 0 && stockless.has(item.productId)) await tx.update(saleItems).set({ returnedQuantity: item.quantity }).where(and(eq(saleItems.id, item.id), eq(saleItems.saleId, sale.id)));
+        if (remaining > 0 && stockless.has(item.productId)) {
+          // Produit vendu selon sa recette : ses ingrédients reviennent en stock.
+          await restoreRecipeIngredients(tx, ctx.user, { saleItemId: item.id, itemQuantity: toQtyNumber(item.quantity), previouslyReturned: toQtyNumber(item.returnedQuantity), returnedNow: remaining, warehouseId: warehouse.id, reason: `Remboursement ${sale.invoiceNumber} : ingrédients de « ${item.productName} »` });
+          await tx.update(saleItems).set({ returnedQuantity: item.quantity }).where(and(eq(saleItems.id, item.id), eq(saleItems.saleId, sale.id)));
+        }
         else if (remaining > 0) {
           const localStock = await creditWarehouseStock(tx, ctx.user.companyId, warehouse.id, item.productId, remaining);
           // Les unités reviennent dans les lots vendus (traçabilité et péremption conservées).
@@ -226,6 +233,7 @@ export const transactionsRouter = router({
         await tx.update(saleItems).set({ returnedQuantity: roundQty((line.item.returnedQuantity ?? 0) + line.quantity) }).where(and(eq(saleItems.id, line.item.id), eq(saleItems.saleId, sale.id)));
         // Numéros de série rapportés : remis en stock, ou retirés si l'article n'est pas remis en vente.
         if (!stockless.has(line.item.productId) && parseSerialsJson(line.item.serialsJson).length) await returnSoldSerials(tx, { companyId: ctx.user.companyId!, saleItemId: line.item.id, quantity: line.quantity, warehouseId: warehouse.id, restock: line.restock, preferred: input.lines.find(entry => entry.saleItemId === line.item.id)?.serialNumbers, detail: `Retour ${creditNoteNumber} sur ${sale.invoiceNumber}`, saleId: sale.id, userId: ctx.user.id });
+        if (line.restock && stockless.has(line.item.productId)) await restoreRecipeIngredients(tx, ctx.user, { saleItemId: line.item.id, itemQuantity: toQtyNumber(line.item.quantity), previouslyReturned: toQtyNumber(line.item.returnedQuantity), returnedNow: line.quantity, warehouseId: warehouse.id, reason: `Retour ${creditNoteNumber} (${sale.invoiceNumber}) : ingrédients de « ${line.item.productName} »` });
         if (line.restock && !stockless.has(line.item.productId)) {
           const localStock = await creditWarehouseStock(tx, ctx.user.companyId, warehouse.id, line.item.productId, line.quantity);
           for (const lot of restockLots(parseSoldLots(line.item.lotsJson), line.item.returnedQuantity ?? 0, line.quantity)) await creditLot(tx, ctx.user.companyId, warehouse.id, line.item.productId, lot);
@@ -408,6 +416,8 @@ export const transactionsRouter = router({
         if (authorizationsJson) await tx.update(sales).set({ authorizationsJson }).where(eq(sales.id, sale.id));
         const warehouse = saleWarehouse;
         for (const item of items) { const product = productRows.find((row: any) => row.id === item.productId); if (!product) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." }); if (isStockless(product)) continue; const quantity = resultingStock(product.quantity, "exit", item.quantity); const warrantyEndsAt = product.productType === "serial" ? warrantyEndDate(new Date(), product.warrantyMonths) : null; const localStock = await debitWarehouseStock(tx, ctx.user.companyId, warehouse.id, product.id, item.quantity, { excludeExpired: true, label: product.name, serials: { mode: "auto", preferred: parseSerialsJson(item.serialsJson), status: "sold", saleId: sale.id, saleItemId: item.id, customerId: sale.customerId, warrantyEndsAt, detail: `Vente ${sale.invoiceNumber}`, userId: ctx.user.id } }); if (localStock.lotAllocations.length || product.productType === "serial") await tx.update(saleItems).set({ ...(localStock.lotAllocations.length ? { lotsJson: serializeSoldLots(localStock.lotAllocations) } : {}), ...(product.productType === "serial" ? { serialsJson: localStock.serialNumbers.length ? JSON.stringify(localStock.serialNumbers) : null, warrantyEndsAt: localStock.serialNumbers.length ? warrantyEndsAt : null } : {}) }).where(and(eq(saleItems.id, item.id), eq(saleItems.saleId, sale.id))); await tx.update(products).set({ quantity }).where(and(eq(products.id, product.id), companyScope(products.companyId, ctx.user.companyId))); await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: product.id, warehouseId: warehouse.id, type: "exit", quantity: signedMovementQuantity("exit", item.quantity), previousQuantity: localStock.previousQuantity, resultingQuantity: localStock.resultingQuantity, reason: `Vente ${sale.invoiceNumber}`, createdByUserId: ctx.user.id }); if (quantity <= product.minimumQuantity) await tx.insert(stockAlerts).values({ companyId: ctx.user.companyId, productId: product.id, threshold: product.minimumQuantity, observedQuantity: quantity, status: "active" }).onDuplicateKeyUpdate({ set: { observedQuantity: quantity, threshold: product.minimumQuantity, status: "active", resolvedAt: null } }); }
+        // Plats et menus vendus selon leur recette : leurs ingrédients sortent du stock.
+        await consumeRecipeIngredients(tx, ctx.user, { saleId: sale.id, invoiceNumber: sale.invoiceNumber, warehouseId: warehouse.id, warehouseName: warehouse.name, items, productRows });
         // Emballages consignés : partent chez le client (ou au comptoir) avec la marchandise.
         await recordSaleContainers(tx, ctx.user, { saleId: sale.id, customerId: sale.customerId ?? null, warehouseId: warehouse.id, items, productRows });
         const profiles = await tx.select().from(remunerationProfiles).where(and(eq(remunerationProfiles.active, true), companyScope(remunerationProfiles.companyId, ctx.user.companyId)));

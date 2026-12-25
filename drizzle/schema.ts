@@ -412,6 +412,8 @@ export const products = mysqlTable("products", {
   containerId: int("containerId"),
   /** Nombre d’emballages par unité vendue. */
   containerQuantity: int("containerQuantity").notNull().default(1),
+  /** Vendu selon sa recette (plat, menu, panier garni) : pas de stock propre, les ingrédients sortent à la vente. */
+  soldByRecipe: boolean("soldByRecipe").notNull().default(false),
   /** Garantie en mois, comptée à partir de la vente (profil numéro de série). */
   warrantyMonths: int("warrantyMonths"),
   /** Code-barres imprimé ou du fabricant (EAN-13, Code 128…), lu en caisse en plus de la référence. */
@@ -624,6 +626,8 @@ export const recipes = mysqlTable("recipes", {
   yieldQuantity: qty("yieldQuantity").notNull(),
   /** Autres frais par fournée (énergie, main-d’œuvre, gaz…), ajoutés au coût de revient. */
   extraCostCents: int("extraCostCents").notNull().default(0),
+  /** production : fabriqué à l'avance puis stocké ; sale : ingrédients déduits à chaque vente (restaurant, snack). */
+  mode: mysqlEnum("mode", ["production", "sale"]).notNull().default("production"),
   note: varchar("note", { length: 300 }),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
@@ -686,6 +690,20 @@ export const productionRunItems = mysqlTable("productionRunItems", {
   /** Lots consommés (produits à péremption), pour les remettre en stock si la production est annulée. */
   lots: json("lots").$type<Array<{ lotNumber: string; expiryDate: string | null; quantity: number; unitCostCents: number }>>(),
 }, table => [index("production_run_items_company_run_idx").on(table.companyId, table.runId)]);
+
+/** Ingrédients sortis à la vente d'un produit vendu selon sa recette, pour les remettre en stock en cas de retour. */
+export const saleRecipeConsumptions = mysqlTable("saleRecipeConsumptions", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  saleId: int("saleId").notNull(),
+  saleItemId: int("saleItemId").notNull(),
+  productId: int("productId").notNull(),
+  quantity: qty("quantity").notNull(),
+  returnedQuantity: qty("returnedQuantity").notNull().default(0),
+  unitCostCents: int("unitCostCents").notNull().default(0),
+  lots: json("lots").$type<Array<{ lotNumber: string; expiryDate: string | null; quantity: number; unitCostCents: number }>>(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("sale_recipe_consumptions_company_sale_idx").on(table.companyId, table.saleId), index("sale_recipe_consumptions_sale_item_idx").on(table.saleItemId)]);
 
 export const regulationProfiles = mysqlTable("regulationProfiles", {
   id: int("id").autoincrement().primaryKey(),

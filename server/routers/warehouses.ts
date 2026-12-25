@@ -105,7 +105,7 @@ export const warehousesRouter = router({
       quantity: sql<number>`coalesce(${warehouseStocks.quantity}, 0)`,
     }).from(products)
       .leftJoin(warehouseStocks, and(eq(warehouseStocks.productId, products.id), eq(warehouseStocks.warehouseId, warehouse.id), companyScope(warehouseStocks.companyId, ctx.user.companyId)))
-      .where(and(companyScope(products.companyId, ctx.user.companyId), ne(products.productType, "service")))
+      .where(and(companyScope(products.companyId, ctx.user.companyId), ne(products.productType, "service"), eq(products.soldByRecipe, false)))
       .orderBy(asc(products.name));
     return { warehouse, products: rows };
   }),

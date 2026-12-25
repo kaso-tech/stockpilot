@@ -614,7 +614,7 @@ export const appRouter = router({
       // Entrepôt affiché : seuls les produits réellement stockés ici peuvent être « sous le seuil »
       // (un entrepôt neuf ou remis à zéro ne signale pas tout le catalogue).
       const warehouseLow = input?.warehouseId ? (await warehouseLowStock(db, companyId, input.warehouseId)).low : null;
-      const lowStock = productRows.filter(product => product.productType !== "service" && (warehouseLow ? warehouseLow.has(product.id) : product.quantity <= product.minimumQuantity));
+      const lowStock = productRows.filter(product => product.productType !== "service" && !product.soldByRecipe && (warehouseLow ? warehouseLow.has(product.id) : product.quantity <= product.minimumQuantity));
       // Valeur du stock de l'entrepôt affiché (ou de toute l'entreprise sans filtre) : au prix d'achat et au prix de vente.
       const stocked = productRows.filter(product => product.productType !== "service" && product.quantity > 0);
       const totalValueCents = stocked.reduce((sum, product) => sum + Math.round(product.quantity * product.purchasePriceCents), 0);
@@ -704,7 +704,7 @@ export const appRouter = router({
         db.select().from(expenses).where(companyScope(expenses.companyId, companyId)),
         db.select().from(agentPayments).where(companyScope(agentPayments.companyId, companyId)),
         db.select().from(expenseBudgets).where(companyScope(expenseBudgets.companyId, companyId)),
-        db.select({ id: products.id, purchasePriceCents: products.purchasePriceCents, minimumQuantity: products.minimumQuantity, productType: products.productType }).from(products).where(companyScope(products.companyId, companyId)),
+        db.select({ id: products.id, purchasePriceCents: products.purchasePriceCents, minimumQuantity: products.minimumQuantity, productType: products.productType, soldByRecipe: products.soldByRecipe }).from(products).where(companyScope(products.companyId, companyId)),
         db.select().from(warehouseStocks).where(companyScope(warehouseStocks.companyId, companyId)),
       ]);
       const rows = warehouseRows.map(warehouse => {
@@ -713,7 +713,7 @@ export const appRouter = router({
         const monthlyPayroll = paymentRows.filter(payment => payment.warehouseId === warehouse.id && payment.paidAt.toISOString().slice(0, 7) === yearMonth).reduce((sum, payment) => sum + payment.amountCents, 0);
         const localizedStocks = stockRows.filter(stock => stock.warehouseId === warehouse.id);
         const stockValueCents = localizedStocks.reduce((sum, stock) => sum + Math.round(stock.quantity * (catalog.find(product => product.id === stock.productId)?.purchasePriceCents ?? 0)), 0);
-        const lowStockCount = localizedStocks.filter(stock => { const product = catalog.find(item => item.id === stock.productId); return product?.productType !== "service" && stock.quantity <= (product?.minimumQuantity ?? 0); }).length;
+        const lowStockCount = localizedStocks.filter(stock => { const product = catalog.find(item => item.id === stock.productId); return product?.productType !== "service" && !product?.soldByRecipe && stock.quantity <= (product?.minimumQuantity ?? 0); }).length;
         const revenueCents = monthlyPaidSales.reduce((sum, sale) => sum + sale.totalCents, 0);
         const marginCents = monthlyPaidSales.reduce((sum, sale) => sum + sale.netProfitCents, 0);
         const expenseCents = monthlyExpenses + monthlyPayroll;
@@ -820,7 +820,7 @@ export const appRouter = router({
       await assertRegulationProfile(db, ctx.user.companyId, input.regulationProfileId);
       await assertContainer(db, ctx.user.companyId, input.containerId);
       const retailTiers = retailPriceTiers.length ? retailPriceTiers : priceTiers;
-      const current = (await db.select({ id: products.id, productType: products.productType, quantity: products.quantity, modelId: products.modelId, name: products.name }).from(products).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
+      const current = (await db.select({ id: products.id, productType: products.productType, quantity: products.quantity, modelId: products.modelId, name: products.name, soldByRecipe: products.soldByRecipe }).from(products).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
       if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
       if (values.barcode !== undefined) values.barcode = checkedBarcode(values.barcode);
       if (values.barcode) await assertBarcodeAvailable(db, ctx.user.companyId, values.barcode, { productId: id });
@@ -846,7 +846,7 @@ export const appRouter = router({
         const localQuantity = await warehouseStockQuantity(tx, ctx.user.companyId, warehouse.id, id);
         // Service : pas de stock. Lot : le stock passe par les entrées, réceptions et retraits (avec leurs lots).
         // Lot ou numéro de série : le stock ne se modifie pas depuis la fiche (entrée par Mouvements, avec lot ou numéros).
-        const delta = values.productType === "service" || (values.productType === "lot" && current.productType === "lot") || (values.productType === "serial" && current.productType === "serial") ? 0 : roundQty(requestedQuantity - localQuantity);
+        const delta = values.productType === "service" || current.soldByRecipe || (values.productType === "lot" && current.productType === "lot") || (values.productType === "serial" && current.productType === "serial") ? 0 : roundQty(requestedQuantity - localQuantity);
         if (delta !== 0) {
           const localStock = delta > 0 ? await creditWarehouseStock(tx, ctx.user.companyId, warehouse.id, id, delta) : await debitWarehouseStock(tx, ctx.user.companyId, warehouse.id, id, -delta);
           // Total du produit = somme des stocks d'entrepôt (corrige aussi les totaux faussés par d'anciennes modifications).

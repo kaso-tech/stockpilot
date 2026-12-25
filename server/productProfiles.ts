@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { productCategories, products } from "../drizzle/schema";
 import { attributeSummary, isStockless, normalizeProductAttributes, type CategoryAttribute, type ProductAttributes } from "@shared/productTypes";
 import { companyScope } from "./companyScope";
@@ -9,12 +9,13 @@ type Db = any;
 /** Produits sans stock (services) parmi ceux d'une vente, d'un retour ou d'un document. */
 export async function stocklessProductIds(tx: Db, companyId: number | null, productIds: number[]): Promise<Set<number>> {
   if (!productIds.length) return new Set();
-  const rows = await tx.select({ id: products.id }).from(products).where(and(inArray(products.id, Array.from(new Set(productIds))), companyScope(products.companyId, companyId), eq(products.productType, "service")));
+  const rows = await tx.select({ id: products.id }).from(products).where(and(inArray(products.id, Array.from(new Set(productIds))), companyScope(products.companyId, companyId), or(eq(products.productType, "service"), eq(products.soldByRecipe, true))));
   return new Set(rows.map((row: { id: number }) => row.id));
 }
 
 /** Refuse un mouvement de stock (entrée, transfert, inventaire, achat) sur un service. */
-export function assertStockTracked(product: { name: string; productType?: string | null }, action = "ce mouvement") {
+export function assertStockTracked(product: { name: string; productType?: string | null; soldByRecipe?: boolean | null }, action = "ce mouvement") {
+  if (product.soldByRecipe) throw new TRPCError({ code: "BAD_REQUEST", message: `« ${product.name} » est vendu selon sa recette : il n'a pas de stock propre (ce sont ses ingrédients qui sortent à la vente), ${action} est impossible.` });
   if (isStockless(product)) throw new TRPCError({ code: "BAD_REQUEST", message: `« ${product.name} » est un service : il n'a pas de stock, ${action} est impossible.` });
 }
 

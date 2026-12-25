@@ -55,7 +55,7 @@ export async function syncStockAlert(productId: number, companyId: number) {
   const product = row[0];
   if (!product) return;
   const existing = await db.select().from(stockAlerts).where(and(eq(stockAlerts.productId, productId), companyScope(stockAlerts.companyId, companyId))).limit(1);
-  const isBelowThreshold = product.productType !== "service" && product.quantity <= product.minimumQuantity;
+  const isBelowThreshold = product.productType !== "service" && !product.soldByRecipe && product.quantity <= product.minimumQuantity;
 
   if (isBelowThreshold) {
     if (existing[0]) {

@@ -50,7 +50,7 @@ export default function Production() {
 
   return <div className="mx-auto max-w-5xl space-y-6">
     <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-primary/10 text-primary"><Factory className="h-5 w-5" /></span><div><h1 className="text-[22px] font-bold tracking-tight text-foreground">Production</h1><p className="text-sm text-muted-foreground">Recettes des produits fabriqués : la production sort les ingrédients du stock et entre le produit fini à son coût de revient.</p></div></div>
+      <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-primary/10 text-primary"><Factory className="h-5 w-5" /></span><div><h1 className="text-[22px] font-bold tracking-tight text-foreground">Production</h1><p className="text-sm text-muted-foreground">Recettes des produits fabriqués : produits à l’avance (le produit fini entre en stock à son coût de revient) ou déduits à chaque vente (plats, menus).</p></div></div>
       <div className="flex flex-wrap items-center gap-2">
         {canManage && <Button size="sm" onClick={() => setEditing("new")}><Plus className="mr-1.5 h-4 w-4" />Nouvelle recette</Button>}
       </div>
@@ -78,14 +78,14 @@ function RecipeCard({ recipe, hideCosts, canProduce, canManage, onProduce, onEdi
   const limiting = recipe.items.filter(item => item.stock < item.quantity);
   return <Card className="gap-0 border-border bg-card py-0 shadow-none"><CardContent className="space-y-3 p-5">
     <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0"><p className="font-semibold text-foreground">{recipe.productName}{!recipe.active && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Désactivée</span>}</p><p className="text-xs text-muted-foreground">Pour {formatQuantity(recipe.yieldQuantity)} {recipe.unit} · en stock : {formatQuantity(recipe.stock)}</p></div>
+      <div className="min-w-0"><p className="font-semibold text-foreground">{recipe.productName}{recipe.mode === "sale" && <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Déduit à la vente</span>}{!recipe.active && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Désactivée</span>}</p><p className="text-xs text-muted-foreground">Pour {formatQuantity(recipe.yieldQuantity)} {recipe.unit}{recipe.mode === "sale" ? " · ingrédients sortis à chaque encaissement" : ` · en stock : ${formatQuantity(recipe.stock)}`}</p></div>
       {canManage && <div className="flex shrink-0 gap-1"><Button size="icon" variant="ghost" aria-label={`Modifier la recette ${recipe.productName}`} onClick={onEdit}><Edit3 className="h-4 w-4" /></Button><Button size="icon" variant="ghost" aria-label={`Supprimer la recette ${recipe.productName}`} disabled={remove.isPending} onClick={() => { if (window.confirm(`Supprimer la recette de « ${recipe.productName} » ? L’historique des productions est conservé.`)) remove.mutate({ id: recipe.id }); }}><Trash2 className="h-4 w-4 text-destructive" /></Button></div>}
     </div>
     <ul className="space-y-1 text-sm">{recipe.items.map(item => <li key={item.id} className="flex justify-between gap-3"><span className="min-w-0 truncate text-foreground">{item.name}</span><span className={`shrink-0 ${item.stock < item.quantity ? "font-medium text-warning" : "text-muted-foreground"}`}>{formatQuantity(item.quantity)} {item.unit}</span></li>)}</ul>
-    {!hideCosts && <p className="text-xs text-muted-foreground">Coût de revient estimé : <span className="font-semibold text-foreground">{formatCurrency(recipe.estimatedUnitCostCents)}</span> / {recipe.unit}{recipe.extraCostCents ? ` (dont frais ${formatCurrency(recipe.extraCostCents)} par fournée)` : ""}{margin !== null && <> · prix de vente {formatCurrency(recipe.retailPriceCents)} · <span className={margin < 0 ? "font-semibold text-destructive" : "font-semibold text-success"}>marge {margin} %</span></>}</p>}
+    {!hideCosts && <p className="text-xs text-muted-foreground">Coût de revient estimé : <span className="font-semibold text-foreground">{formatCurrency(recipe.estimatedUnitCostCents)}</span> / {recipe.unit}{recipe.extraCostCents ? ` (dont frais ${formatCurrency(recipe.extraCostCents)} ${recipe.mode === "sale" ? `pour ${formatQuantity(recipe.yieldQuantity)} ${recipe.unit}` : "par fournée"})` : ""}{margin !== null && <> · prix de vente {formatCurrency(recipe.retailPriceCents)} · <span className={margin < 0 ? "font-semibold text-destructive" : "font-semibold text-success"}>marge {margin} %</span></>}</p>}
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-      <p className={`text-xs ${recipe.producible > 0 ? "text-muted-foreground" : "font-medium text-warning"}`}>{recipe.producible > 0 ? <>Productible avec le stock : <span className="font-semibold text-foreground">{formatQuantity(recipe.producible)} {recipe.unit}</span></> : <><AlertTriangle className="mr-1 inline h-3.5 w-3.5" />Manque : {limiting.map(item => item.name).join(", ") || "ingrédients"}</>}</p>
-      {canProduce && <Button size="sm" disabled={!recipe.active} onClick={onProduce}><Factory className="mr-1.5 h-4 w-4" />Produire</Button>}
+      <p className={`text-xs ${recipe.producible > 0 ? "text-muted-foreground" : "font-medium text-warning"}`}>{recipe.producible > 0 ? <>{recipe.mode === "sale" ? "Vendable avec le stock : " : "Productible avec le stock : "}<span className="font-semibold text-foreground">{formatQuantity(recipe.producible)} {recipe.unit}</span></> : <><AlertTriangle className="mr-1 inline h-3.5 w-3.5" />Manque : {limiting.map(item => item.name).join(", ") || "ingrédients"}</>}</p>
+      {canProduce && recipe.mode === "production" && <Button size="sm" disabled={!recipe.active} onClick={onProduce}><Factory className="mr-1.5 h-4 w-4" />Produire</Button>}
     </div>
   </CardContent></Card>;
 }
@@ -100,6 +100,7 @@ function RecipeDialog({ recipe, warehouseId, onClose }: { recipe: RecipeRow | nu
   const [extraCost, setExtraCost] = useState(recipe ? fromCents(recipe.extraCostCents) : "");
   const [note, setNote] = useState(recipe?.note ?? "");
   const [active, setActive] = useState(recipe?.active ?? true);
+  const [mode, setMode] = useState<"production" | "sale">(recipe?.mode ?? "production");
   const [items, setItems] = useState<Array<{ key: number; productId: string; quantity: string }>>(recipe ? recipe.items.map((item, index) => ({ key: index, productId: String(item.productId), quantity: String(item.quantity).replace(".", ",") })) : [{ key: 0, productId: "", quantity: "" }]);
   const nextKey = useRef(items.length + 1);
   const output = products.find(product => String(product.id) === productId);
@@ -109,16 +110,20 @@ function RecipeDialog({ recipe, warehouseId, onClose }: { recipe: RecipeRow | nu
     if (!productId || !parsedYield) { toast.error("Choisissez le produit fini et la quantité obtenue."); return; }
     const lines = items.filter(item => item.productId).map(item => ({ productId: Number(item.productId), quantity: parseQuantity(item.quantity) ?? 0 }));
     if (!lines.length || lines.some(line => !(line.quantity > 0))) { toast.error("Indiquez la quantité de chaque ingrédient."); return; }
-    save.mutate({ id: recipe?.id, productId: Number(productId), yieldQuantity: parsedYield, extraCostCents: toCents(extraCost), note: note.trim() || null, active, items: lines });
+    save.mutate({ id: recipe?.id, productId: Number(productId), yieldQuantity: parsedYield, extraCostCents: toCents(extraCost), mode, note: note.trim() || null, active, items: lines });
   };
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
-      <DialogHeader><DialogTitle>{recipe ? `Recette de ${recipe.productName}` : "Nouvelle recette"}</DialogTitle><DialogDescription>Ce qu’il faut pour une fournée. Les quantités sont dans l’unité de stock de chaque produit (kg, litre, sachet…).</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>{recipe ? `Recette de ${recipe.productName}` : "Nouvelle recette"}</DialogTitle><DialogDescription>Ce qu’il faut pour une fournée ou une portion. Les quantités sont dans l’unité de stock de chaque produit (kg, litre, sachet…).</DialogDescription></DialogHeader>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]">
           <div><Label className="text-xs text-muted-foreground">Produit fabriqué</Label><SearchableSelect ariaLabel="Produit fabriqué" value={productId} onValueChange={setProductId} options={options} placeholder="Choisir le produit fini" /></div>
-          <div><Label htmlFor="recipe-yield" className="text-xs text-muted-foreground">Quantité obtenue{output ? ` (${output.unit})` : ""}</Label><Input id="recipe-yield" inputMode="decimal" value={yieldQuantity} onChange={event => setYieldQuantity(event.target.value)} placeholder="50" /></div>
+          <div><Label htmlFor="recipe-yield" className="text-xs text-muted-foreground">{mode === "sale" ? "Portions" : "Quantité obtenue"}{output ? ` (${output.unit})` : ""}</Label><Input id="recipe-yield" inputMode="decimal" value={yieldQuantity} onChange={event => setYieldQuantity(event.target.value)} placeholder={mode === "sale" ? "1" : "50"} /></div>
         </div>
+        <div role="radiogroup" aria-label="Utilisation de la recette" className="grid gap-2 sm:grid-cols-2">
+          {([["production", "Produit à l’avance", "Boulangerie, savonnerie, jus : on produit une fournée, le produit fini entre en stock puis se vend."], ["sale", "Déduit à la vente", "Restaurant, snack, menus, paniers garnis : pas de stock propre, les ingrédients sortent à chaque encaissement."]] as const).map(([value, title, hint]) => <button key={value} type="button" role="radio" aria-checked={mode === value} onClick={() => setMode(value)} className={`rounded-xl border p-3 text-left transition-colors ${mode === value ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border hover:bg-accent/50"}`}><p className="text-sm font-semibold text-foreground">{title}</p><p className="mt-0.5 text-xs text-muted-foreground">{hint}</p></button>)}
+        </div>
+        {mode === "sale" && <p className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">Indiquez les ingrédients d’une portion (quantité obtenue : 1) ou d’une marmite (quantité obtenue : 20 plats). Pour les ingrédients comptés à la pièce, chaque vente arrondit à l’unité supérieure : préférez les kg ou litres pour les petites quantités. Le prix d’achat du produit suit le coût des ingrédients, pour des marges justes.</p>}
         <fieldset className="space-y-2 rounded-xl border border-border p-3">
           <legend className="px-1 text-sm font-semibold text-foreground">Ingrédients et composants</legend>
           {items.map((item, index) => { const component = products.find(product => String(product.id) === item.productId); return <div key={item.key} className="grid grid-cols-[minmax(0,1fr)_110px_auto] items-end gap-2">
@@ -129,10 +134,10 @@ function RecipeDialog({ recipe, warehouseId, onClose }: { recipe: RecipeRow | nu
           <Button type="button" size="sm" variant="outline" onClick={() => setItems([...items, { key: nextKey.current++, productId: "", quantity: "" }])}><Plus className="mr-1.5 h-4 w-4" />Ajouter un ingrédient</Button>
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div><Label htmlFor="recipe-extra" className="text-xs text-muted-foreground">Autres frais par fournée (FCFA)</Label><Input id="recipe-extra" inputMode="decimal" value={extraCost} onChange={event => setExtraCost(event.target.value)} placeholder="Gaz, électricité, main-d’œuvre…" /></div>
+          <div><Label htmlFor="recipe-extra" className="text-xs text-muted-foreground">{mode === "sale" ? "Autres frais (FCFA)" : "Autres frais par fournée (FCFA)"}</Label><Input id="recipe-extra" inputMode="decimal" value={extraCost} onChange={event => setExtraCost(event.target.value)} placeholder="Gaz, électricité, main-d’œuvre…" /></div>
           <div><Label htmlFor="recipe-note" className="text-xs text-muted-foreground">Note</Label><Input id="recipe-note" value={note} maxLength={300} onChange={event => setNote(event.target.value)} placeholder="Temps de cuisson, consignes…" /></div>
         </div>
-        {recipe && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-primary" checked={active} onChange={event => setActive(event.target.checked)} />Recette active (proposée pour produire)</label>}
+        {recipe && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-primary" checked={active} onChange={event => setActive(event.target.checked)} />{mode === "sale" ? "Recette active (ingrédients déduits à la vente)" : "Recette active (proposée pour produire)"}</label>}
       </div>
       <DialogFooter><Button variant="outline" onClick={onClose}>Annuler</Button><Button onClick={submit} disabled={save.isPending}>{save.isPending ? "Enregistrement…" : "Enregistrer"}</Button></DialogFooter>
     </DialogContent>

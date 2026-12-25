@@ -25,6 +25,7 @@ import {
 import { ENV } from "./_core/env";
 import { companyScope } from "./companyScope";
 import { normalizeAuthEmail } from "./authEmail";
+import { recipeAvailability, saleRecipesFor } from "./recipeSales";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
@@ -136,16 +137,23 @@ export async function listProducts(companyId: number | null, warehouseId?: numbe
   // Emballage consigné : nom et consigne affichés au panier (caisse, facture).
   const containerRows = rows.some(row => row.containerId) ? await db.select({ id: returnableContainers.id, name: returnableContainers.name, depositCents: returnableContainers.depositCents }).from(returnableContainers).where(companyScope(returnableContainers.companyId, companyId)) : [];
   const containerById = new Map(containerRows.map(row => [row.id, row]));
+  // Plats et menus vendus selon leur recette : disponibilité = ce que permettent les ingrédients en stock.
+  const recipeAvailable = new Map<number, number>();
+  if (rows.some(row => row.soldByRecipe)) {
+    const saleRecipes = await saleRecipesFor(db, companyId, rows.filter(row => row.soldByRecipe).map(row => row.id));
+    const stockByProduct = new Map<number, number>(warehouseId === undefined ? rows.map(row => [row.id, Number(row.quantity)]) : stockRows.map(stock => [stock.productId, Number(stock.quantity)]));
+    for (const [productId, recipe] of saleRecipes) recipeAvailable.set(productId, recipeAvailability(recipe, stockByProduct, Boolean(rows.find(row => row.id === productId)?.decimalQuantities)));
+  }
   const listed = warehouseId && !options.includeUnlisted && warehouseRow[0]?.productScope === "selected" ? new Set(stockRows.map(stock => stock.productId)) : null;
   // Un service se vend partout, même dans un dépôt qui ne propose que des produits choisis.
-  return rows.filter(product => !listed || listed.has(product.id) || product.productType === "service").map(product => {
+  return rows.filter(product => !listed || listed.has(product.id) || product.productType === "service" || product.soldByRecipe).map(product => {
     const productTiers = tiers.filter(tier => tier.productId === product.id).sort((left, right) => left.minQuantity - right.minQuantity);
     const retailPriceTiers = productTiers.filter(tier => tier.customerType === "retail");
     const wholesalePriceTiers = productTiers.filter(tier => tier.customerType === "wholesale");
     const localizedQuantity = warehouseId === undefined ? product.quantity : stockRows.find(stock => stock.productId === product.id)?.quantity ?? 0;
     const model = product.modelId ? modelById.get(product.modelId) : undefined;
     const modelFields = model ? { modelName: model.name, modelAxes: model.axes as VariantAxis[], variantLabel: variantLabel(model.axes as VariantAxis[], product.variantValues) } : { modelName: null as string | null, modelAxes: null as VariantAxis[] | null, variantLabel: null as string | null };
-    return { ...product, regulationProfileName: product.regulationProfileId ? profileNameById.get(product.regulationProfileId) ?? null : null, containerName: product.containerId ? containerById.get(product.containerId)?.name ?? null : null, containerDepositCents: product.containerId ? containerById.get(product.containerId)?.depositCents ?? 0 : 0, quantity: localizedQuantity, priceTiers: retailPriceTiers, retailPriceTiers, wholesalePriceTiers, ...(expiry.get(product.id) ?? NO_EXPIRY), ...modelFields, packagings: (packagingsByProduct.get(product.id) ?? []).map(({ companyId: _companyId, createdAt: _createdAt, updatedAt: _updatedAt, ...packaging }) => packaging) };
+    return { ...product, recipeAvailable: product.soldByRecipe ? recipeAvailable.get(product.id) ?? 0 : null, regulationProfileName: product.regulationProfileId ? profileNameById.get(product.regulationProfileId) ?? null : null, containerName: product.containerId ? containerById.get(product.containerId)?.name ?? null : null, containerDepositCents: product.containerId ? containerById.get(product.containerId)?.depositCents ?? 0 : 0, quantity: localizedQuantity, priceTiers: retailPriceTiers, retailPriceTiers, wholesalePriceTiers, ...(expiry.get(product.id) ?? NO_EXPIRY), ...modelFields, packagings: (packagingsByProduct.get(product.id) ?? []).map(({ companyId: _companyId, createdAt: _createdAt, updatedAt: _updatedAt, ...packaging }) => packaging) };
   });
 }
 

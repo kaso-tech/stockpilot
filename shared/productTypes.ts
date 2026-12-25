@@ -30,19 +30,27 @@ export function productTypeOf(product: { productType?: string | null }): Product
   return isProductType(product.productType) ? product.productType : "standard";
 }
 
-/** Un service n'a pas de stock : il ne sort pas, ne rentre pas et n'est pas inventorié. */
-export function isStockless(product: { productType?: string | null }): boolean {
-  return productTypeOf(product) === "service";
+/**
+ * Sans stock propre : un service (il ne sort pas, ne rentre pas, n'est pas inventorié), ou un produit
+ * vendu selon sa recette (plat, menu) dont ce sont les ingrédients qui sortent à la vente.
+ */
+export function isStockless(product: { productType?: string | null; soldByRecipe?: boolean | null }): boolean {
+  return productTypeOf(product) === "service" || Boolean(product.soldByRecipe);
 }
 
-/** Copie du produit utilisable par les écrans de vente : un service a toujours de la disponibilité, les unités périmées ne se vendent pas. */
-export function withSellableStock<T extends { productType?: string | null; quantity: number; minimumQuantity?: number; expiredQuantity?: number }>(product: T): T {
+/**
+ * Copie du produit utilisable par les écrans de vente : un service a toujours de la disponibilité, un produit
+ * vendu selon sa recette dispose de ce que permettent ses ingrédients, les unités périmées ne se vendent pas.
+ */
+export function withSellableStock<T extends { productType?: string | null; soldByRecipe?: boolean | null; recipeAvailable?: number | null; quantity: number; minimumQuantity?: number; expiredQuantity?: number }>(product: T): T {
+  if (product.soldByRecipe) return { ...product, quantity: Math.max(0, product.recipeAvailable ?? 0), minimumQuantity: 0 };
   if (isStockless(product)) return { ...product, quantity: SERVICE_SELLABLE_QUANTITY, minimumQuantity: 0 };
   return product.expiredQuantity ? { ...product, quantity: Math.max(0, product.quantity - product.expiredQuantity) } : product;
 }
 
 /** Libellé de stock affiché dans les listes (« 12 pièces » ou « Service »). */
-export function stockLabel(product: { productType?: string | null; quantity: number; unit?: string | null }): string {
+export function stockLabel(product: { productType?: string | null; soldByRecipe?: boolean | null; quantity: number; unit?: string | null }): string {
+  if (product.soldByRecipe) return `${formatQuantity(product.quantity)} possible(s) · recette`;
   return isStockless(product) ? "Service" : `${formatQuantity(product.quantity)}${product.unit ? ` ${product.unit}` : ""}`;
 }
 
