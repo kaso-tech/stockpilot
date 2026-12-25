@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { trpc } from "@/lib/trpc";
 import { OPTIONAL_PRODUCT_TYPES, PRODUCT_TYPE_LABELS, type OptionalProductType } from "@shared/productTypes";
-import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench } from "lucide-react";
+import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench, Factory } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
@@ -48,6 +48,7 @@ export default function SettingsProductTypes() {
     </CardContent></Card>
     <RegulatedProductsCard />
     <ReturnableContainersCard />
+    <ProductionCard />
     <Card><CardContent className="flex gap-3 p-5 text-sm text-muted-foreground"><Tags className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>Pour demander des informations propres à un métier (marque, dosage, garantie, matière…), ajoutez des <strong className="text-foreground">caractéristiques</strong> à vos catégories dans <Link href="/categories" className="font-medium text-primary hover:underline">Catégories</Link>.</p></CardContent></Card>
   </div>;
 }
@@ -87,5 +88,18 @@ function ReturnableContainersCard() {
       <Switch id="containers-enabled" checked={Boolean(data?.enabled)} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ enabled })} />
     </div>
     {data?.enabled && <Link href="/consignes" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Créer les emballages et suivre les consignes<ChevronRight className="h-4 w-4" /></Link>}
+  </CardContent></Card>;
+}
+
+function ProductionCard() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.production.settings.useQuery();
+  const save = trpc.production.saveSettings.useMutation({ onSuccess: async result => { await utils.production.invalidate(); toast.success(result.enabled ? "Recettes et production activées." : "Recettes et production désactivées."); }, onError: error => toast.error(error.message) });
+  return <Card><CardContent className="space-y-3 p-6">
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex min-w-0 gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Factory className="h-5 w-5" /></span><div className="min-w-0"><label htmlFor="production-enabled" className="font-semibold text-card-foreground">Recettes et production</label><p className="mt-1 text-sm text-muted-foreground">Boulangeries, pâtisseries, savonneries, jus et yaourts, petits fabricants : la recette de chaque produit fabriqué, la production qui sort les ingrédients du stock et entre le produit fini, et son coût de revient réel.</p></div></div>
+      <Switch id="production-enabled" checked={Boolean(data?.enabled)} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ enabled })} />
+    </div>
+    {data?.enabled && <Link href="/production" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Créer les recettes et produire<ChevronRight className="h-4 w-4" /></Link>}
   </CardContent></Card>;
 }

@@ -615,6 +615,78 @@ export const containerMovements = mysqlTable("containerMovements", {
   index("container_movements_company_created_idx").on(table.companyId, table.createdAt),
 ]);
 
+/** Recette (nomenclature) d'un produit fabriqué : ce qu'il faut pour produire `yieldQuantity` unités. */
+export const recipes = mysqlTable("recipes", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  productId: int("productId").notNull(),
+  /** Quantité de produit fini obtenue avec les quantités de la recette (une fournée de 50 pains). */
+  yieldQuantity: qty("yieldQuantity").notNull(),
+  /** Autres frais par fournée (énergie, main-d’œuvre, gaz…), ajoutés au coût de revient. */
+  extraCostCents: int("extraCostCents").notNull().default(0),
+  note: varchar("note", { length: 300 }),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("recipes_company_product_unique").on(table.companyId, table.productId)]);
+
+/** Ingrédient ou composant d'une recette, en unité de stock du composant. */
+export const recipeItems = mysqlTable("recipeItems", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  recipeId: int("recipeId").notNull(),
+  productId: int("productId").notNull(),
+  quantity: qty("quantity").notNull(),
+  position: int("position").notNull().default(0),
+}, table => [index("recipe_items_company_recipe_idx").on(table.companyId, table.recipeId), index("recipe_items_company_product_idx").on(table.companyId, table.productId)]);
+
+/** Production réalisée : composants sortis du stock, produit fini entré au coût de revient. */
+export const productionRuns = mysqlTable("productionRuns", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  number: varchar("number", { length: 40 }).notNull(),
+  recipeId: int("recipeId"),
+  productId: int("productId").notNull(),
+  productName: varchar("productName", { length: 200 }).notNull(),
+  warehouseId: int("warehouseId").notNull(),
+  /** Quantité prévue par la recette et quantité réellement obtenue (pertes, ratés). */
+  plannedQuantity: qty("plannedQuantity").notNull(),
+  producedQuantity: qty("producedQuantity").notNull(),
+  componentsCostCents: int("componentsCostCents").notNull().default(0),
+  extraCostCents: int("extraCostCents").notNull().default(0),
+  unitCostCents: int("unitCostCents").notNull().default(0),
+  lotNumber: varchar("lotNumber", { length: 80 }),
+  expiryDate: varchar("expiryDate", { length: 10 }),
+  note: varchar("note", { length: 300 }),
+  status: mysqlEnum("status", ["done", "cancelled"]).notNull().default("done"),
+  operationId: varchar("operationId", { length: 80 }).notNull(),
+  createdByUserId: int("createdByUserId").notNull(),
+  cancelledByUserId: int("cancelledByUserId"),
+  cancelledAt: timestamp("cancelledAt"),
+  cancelReason: varchar("cancelReason", { length: 300 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [
+  uniqueIndex("production_runs_company_operation_unique").on(table.companyId, table.operationId),
+  uniqueIndex("production_runs_company_number_unique").on(table.companyId, table.number),
+  index("production_runs_company_product_idx").on(table.companyId, table.productId),
+  index("production_runs_company_created_idx").on(table.companyId, table.createdAt),
+]);
+
+/** Composant réellement consommé par une production, avec son coût et ses lots. */
+export const productionRunItems = mysqlTable("productionRunItems", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  runId: int("runId").notNull(),
+  productId: int("productId").notNull(),
+  productName: varchar("productName", { length: 200 }).notNull(),
+  unit: varchar("unit", { length: 30 }).notNull(),
+  quantity: qty("quantity").notNull(),
+  unitCostCents: int("unitCostCents").notNull().default(0),
+  totalCostCents: int("totalCostCents").notNull().default(0),
+  /** Lots consommés (produits à péremption), pour les remettre en stock si la production est annulée. */
+  lots: json("lots").$type<Array<{ lotNumber: string; expiryDate: string | null; quantity: number; unitCostCents: number }>>(),
+}, table => [index("production_run_items_company_run_idx").on(table.companyId, table.runId)]);
+
 export const regulationProfiles = mysqlTable("regulationProfiles", {
   id: int("id").autoincrement().primaryKey(),
   companyId: int("companyId").notNull(),
@@ -927,6 +999,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   regulatedProductsEnabled: boolean("regulatedProductsEnabled").notNull().default(false),
   /** Emballages consignés : masqués tant que l’entreprise ne les active pas. */
   returnableContainersEnabled: boolean("returnableContainersEnabled").notNull().default(false),
+  /** Recettes et production (boulangerie, savonnerie, jus…) : masquées tant que l’entreprise ne les active pas. */
+  productionEnabled: boolean("productionEnabled").notNull().default(false),
   vatEnabled: boolean("vatEnabled").notNull().default(false),
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   defaultDeliveryFeeCents: int("defaultDeliveryFeeCents").notNull().default(0),
