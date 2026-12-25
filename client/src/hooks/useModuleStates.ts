@@ -13,15 +13,16 @@ export function useModuleStates(enabled = true) {
   const credit = trpc.customerCredit.settings.useQuery(undefined, opts);
   const reminders = trpc.customerReminders.settings.useQuery(undefined, { ...opts, retry: false });
   const promotions = trpc.promotions.settings.useQuery(undefined, opts);
+  const portal = trpc.customerPortal.settings.useQuery(undefined, opts);
   const type = (value: OptionalProductType) => Boolean(productTypes.data?.enabled.includes(value));
-  const ready = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions].every(query => query.data !== undefined);
+  const ready = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions, portal].every(query => query.data !== undefined);
   return {
     ready,
     states: {
       lot: type("lot"), serial: type("serial"), service: type("service"), variants: Boolean(productTypes.data?.variantsEnabled),
       regulated: Boolean(regulated.data?.enabled), containers: Boolean(containers.data?.enabled), production: Boolean(production.data?.enabled),
       orders: Boolean(orders.data?.enabled), runs: Boolean(runs.data?.enabled),
-      credit: Boolean(credit.data?.enabled), reminders: Boolean(reminders.data?.enabled),
+      credit: Boolean(credit.data?.enabled), reminders: Boolean(reminders.data?.enabled), portal: Boolean(portal.data?.enabled),
       promotions: Boolean(promotions.data?.promotionsEnabled), loyalty: Boolean(promotions.data?.loyalty.enabled),
     },
     data: { productTypes: productTypes.data, credit: credit.data, promotions: promotions.data },

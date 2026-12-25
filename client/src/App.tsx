@@ -105,6 +105,7 @@ const SubscriptionBilling = lazy(() => import("./pages/SubscriptionBilling"));
 const ForgotPassword = lazy(() => import("./pages/AccountRecovery").then(module => ({ default: module.ForgotPassword })));
 const ResetPassword = lazy(() => import("./pages/AccountRecovery").then(module => ({ default: module.ResetPassword })));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
+const CustomerPortal = lazy(() => import("./pages/CustomerPortal"));
 const SettingsUsers = lazy(() => import("./pages/SettingsUsers"));
 const Accounting = lazy(() => import("./pages/Accounting"));
 
@@ -233,7 +234,7 @@ function DashboardRouter() {
 const PlatformOverviewPage = () => <PlatformAdmin />;
 
 function Router() {
-  return <Suspense fallback={<PageFallback />}><Switch><Route path="/verifier-email" component={VerifyEmail} /><Route path="/mot-de-passe-oublie" component={ForgotPassword} /><Route path="/reinitialiser-mot-de-passe" component={ResetPassword} /><Route path="/plateforme/entreprises" component={() => <PlatformAdmin page="companies" />} /><Route path="/plateforme/support" component={() => <PlatformAdmin page="support" />} /><Route path="/plateforme/operateurs" component={() => <PlatformAdmin page="operators" />} /><Route path="/plateforme/abonnements" component={() => <PlatformAdmin page="subscriptions" />} /><Route path="/plateforme/audit" component={() => <PlatformAdmin page="audit" />} /><Route path="/plateforme" component={PlatformOverviewPage} /><Route path="/tarifs" component={Pricing} /><Route path="/aide" component={Help} /><Route path="/conditions-utilisation" component={TermsOfUse} /><Route path="/politique-confidentialite" component={PrivacyPolicy} /><Route path="/politique-securite" component={SecurityPolicy} /><Route path="/contactez-nous" component={ContactUs} /><Route path="/support" component={SupportRequests} /><Route component={DashboardRouter} /></Switch></Suspense>;
+  return <Suspense fallback={<PageFallback />}><Switch><Route path="/portail/:token" component={CustomerPortal} /><Route path="/verifier-email" component={VerifyEmail} /><Route path="/mot-de-passe-oublie" component={ForgotPassword} /><Route path="/reinitialiser-mot-de-passe" component={ResetPassword} /><Route path="/plateforme/entreprises" component={() => <PlatformAdmin page="companies" />} /><Route path="/plateforme/support" component={() => <PlatformAdmin page="support" />} /><Route path="/plateforme/operateurs" component={() => <PlatformAdmin page="operators" />} /><Route path="/plateforme/abonnements" component={() => <PlatformAdmin page="subscriptions" />} /><Route path="/plateforme/audit" component={() => <PlatformAdmin page="audit" />} /><Route path="/plateforme" component={PlatformOverviewPage} /><Route path="/tarifs" component={Pricing} /><Route path="/aide" component={Help} /><Route path="/conditions-utilisation" component={TermsOfUse} /><Route path="/politique-confidentialite" component={PrivacyPolicy} /><Route path="/politique-securite" component={SecurityPolicy} /><Route path="/contactez-nous" component={ContactUs} /><Route path="/support" component={SupportRequests} /><Route component={DashboardRouter} /></Switch></Suspense>;
 }
 
 // NOTE: About Theme

@@ -1,6 +1,6 @@
 import { and, eq, inArray, lt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
-import { agents, backupSettings, notificationPreferences, customerOrders, deliveryRuns, expenseBudgets, expenses, agentPayments, promotions, saleSettings, sellerWarehouseAssignments, userNotificationReads, warehouses } from "../../drizzle/schema";
+import { agents, backupSettings, customerPortalRequests, customers, notificationPreferences, customerOrders, deliveryRuns, expenseBudgets, expenses, agentPayments, promotions, saleSettings, sellerWarehouseAssignments, userNotificationReads, warehouses } from "../../drizzle/schema";
 import { can } from "@shared/permissions";
 import { canOpenRoute } from "@shared/routePermissions";
 import { budgetComparison, monthlyExpenseTotalCents, agentPaymentExpenseRows } from "../expenseRules";
@@ -14,6 +14,7 @@ import { authorizationsRouter } from "./authorizations";
 import { computeQueue, reminderSettings } from "./customerReminders";
 import { ordersEnabled } from "./customerOrders";
 import { runsEnabled } from "./deliveryRuns";
+import { portalEnabled } from "./customerPortal";
 import { expiryRouter } from "./expiry";
 import { paymentDueNotifications } from "./paymentDues";
 import { loadPayrollOverview } from "./payroll";
@@ -118,6 +119,13 @@ export async function collectNotifications(db: any, ctx: Ctx): Promise<AppNotifi
     if (!rows.length) return [];
     const late = rows.filter((row: any) => row.expectedDate < today).length;
     return [{ key: `orders:${today}:${rows.length}:${late}`, kind: "orders" as const, title: late ? "Commandes clients en retard" : "Commandes à livrer aujourd’hui", detail: `${plural(rows.length, "commande")} à livrer${late ? `, dont ${late} en retard` : " aujourd’hui"} : ${rows.slice(0, 3).map((row: any) => row.orderNumber).join(", ")}${rows.length > 3 ? "…" : ""}`, tone: late ? "rose" as const : "amber" as const, path: "/commandes", at: `${today}T00:00:00.000Z` }];
+  }));
+
+  // Demandes de commande reçues par le portail client : une notification par demande, jusqu'à son traitement.
+  if (can(user.role, "sales.create", user.permissions) && canOpenRoute(user.role, "/commandes", user.permissions)) push(...await safely<AppNotification>("portail", async () => {
+    if (!(await portalEnabled(db, user.companyId)) || !(await ordersEnabled(db, user.companyId))) return [];
+    const rows = await db.select({ id: customerPortalRequests.id, totalCents: customerPortalRequests.totalCents, createdAt: customerPortalRequests.createdAt, customerName: customers.name }).from(customerPortalRequests).innerJoin(customers, eq(customers.id, customerPortalRequests.customerId)).where(and(companyScope(customerPortalRequests.companyId, user.companyId), eq(customerPortalRequests.status, "new"))).limit(20);
+    return rows.map((row: any) => ({ key: `portal:request:${row.id}`, kind: "portal" as const, title: "Demande de commande en ligne", detail: `${row.customerName} : ${moneyLabel(row.totalCents)} à valider.`, tone: "amber" as const, path: "/commandes?onglet=portail", at: new Date(row.createdAt).toISOString() }));
   }));
 
   // Tournées : celles du livreur connecté, et celles restées ouvertes après leur date.

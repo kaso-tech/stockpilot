@@ -2,7 +2,7 @@
 export type AppNotification = {
   /** Identifiant stable : il change quand la situation change (nouvel échec, nouveau mois…), pour que la notification redevienne non lue. */
   key: string;
-  kind: "stock" | "due" | "backup" | "payroll" | "budget" | "expiry" | "authorization" | "reminders" | "orders" | "runs" | "promotion";
+  kind: "stock" | "due" | "backup" | "payroll" | "budget" | "expiry" | "authorization" | "reminders" | "orders" | "runs" | "promotion" | "portal";
   title: string;
   detail: string;
   /** rose : à traiter, amber : à surveiller, violet : information. */

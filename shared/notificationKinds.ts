@@ -6,6 +6,7 @@ export const NOTIFICATION_KINDS = [
   { kind: "expiry", label: "Lots périmés et à écouler", description: "Lots périmés bloqués à la vente, lots proches de leur date.", roles: ["admin", "manager", "seller", "accountant", "viewer", "storekeeper", "purchaser", "custom"] },
   { kind: "authorization", label: "Autorisations réglementaires", description: "Autorisation de l’entreprise manquante, expirée ou à renouveler.", roles: ["admin", "manager", "purchaser", "custom"] },
   { kind: "orders", label: "Commandes clients à livrer", description: "Commandes prévues aujourd’hui ou en retard.", roles: ["admin", "manager", "seller", "custom"] },
+  { kind: "portal", label: "Demandes du portail client", description: "Commande envoyée par un client depuis son lien personnel.", roles: ["admin", "manager", "seller", "custom"] },
   { kind: "runs", label: "Tournées de livraison", description: "Tournée à faire pour le livreur, tournée non clôturée pour les responsables.", roles: ["admin", "manager", "seller", "cashier", "custom"] },
   { kind: "reminders", label: "Relances et promesses de paiement", description: "Clients à relancer aujourd’hui, promesses non tenues.", roles: ["admin", "manager", "seller", "custom"] },
   { kind: "promotion", label: "Promotions qui se terminent", description: "Promotion qui s’arrête dans les 3 jours.", roles: ["admin", "manager", "custom"] },

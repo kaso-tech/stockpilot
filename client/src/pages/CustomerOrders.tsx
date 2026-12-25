@@ -3,6 +3,7 @@ import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 import { CheckoutSheet } from "@/components/CheckoutSheet";
 import { SearchableSelect } from "@/components/SearchableSelect";
+import { PortalRequests } from "@/components/PortalRequests";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -59,6 +60,7 @@ export default function CustomerOrders() {
       <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-primary/10 text-primary"><ClipboardList className="h-5 w-5" /></span><div><h1 className="text-[22px] font-bold tracking-tight text-foreground">Commandes clients</h1><p className="text-sm text-muted-foreground">Ce que vos clients ont commandé, livré en une ou plusieurs fois. Chaque livraison donne une facture et un bon de livraison.</p></div></div>
       {canCreate && <Button onClick={() => setLocation("/commandes/nouvelle")}><Plus className="mr-1.5 h-4 w-4" />Nouvelle commande</Button>}
     </header>
+    {canCreate && user?.role !== "agent" && <PortalRequests />}
     <div className="grid gap-3 sm:grid-cols-3">
       {[["En cours", String(openOrders.length), "text-foreground"], ["Livraison en retard", String(late), late ? "text-destructive" : "text-foreground"], ["Montant en cours", formatCurrency(openOrders.reduce((sum, order) => sum + order.totalCents, 0)), "text-foreground"]].map(([label, value, tone]) => <Card key={label} className="gap-0 border-border bg-card py-0 shadow-none"><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className={`mt-1 text-xl font-bold ${tone}`}>{value}</p></CardContent></Card>)}
     </div>

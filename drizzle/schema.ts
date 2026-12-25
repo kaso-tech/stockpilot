@@ -1196,6 +1196,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   deliveryRunsEnabled: boolean("deliveryRunsEnabled").notNull().default(false),
   /** Promotions (remises datées appliquées d'office) et fidélité (points) : désactivées par défaut. */
   promotionsEnabled: boolean("promotionsEnabled").notNull().default(false),
+  /** Portail client : lien personnel où le client consulte ses factures et passe commande (désactivé par défaut). */
+  customerPortalEnabled: boolean("customerPortalEnabled").notNull().default(false),
   loyaltyEnabled: boolean("loyaltyEnabled").notNull().default(false),
   /** Montant TTC payé pour gagner 1 point (centimes). */
   loyaltyEarnPerCents: int("loyaltyEarnPerCents").notNull().default(100000),
@@ -1447,6 +1449,36 @@ export const paymentDueReminderJobSettings = mysqlTable("paymentDueReminderJobSe
 });
 
 /** Notifications lues par chaque utilisateur d'une entreprise (partagé entre ses appareils). */
+/** Portail client : lien personnel (seule l’empreinte SHA-256 du jeton est conservée). */
+export const customerPortalLinks = mysqlTable("customerPortalLinks", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  customerId: int("customerId").notNull(),
+  tokenHash: varchar("tokenHash", { length: 64 }).notNull(),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  revokedAt: timestamp("revokedAt"),
+  lastSeenAt: timestamp("lastSeenAt"),
+  viewCount: int("viewCount").notNull().default(0),
+}, table => [uniqueIndex("customer_portal_links_token_unique").on(table.tokenHash), index("customer_portal_links_customer_idx").on(table.companyId, table.customerId)]);
+
+/** Demandes de commande envoyées depuis le portail, à valider par l’équipe (elles deviennent alors une commande client). */
+export const customerPortalRequests = mysqlTable("customerPortalRequests", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  customerId: int("customerId").notNull(),
+  linkId: int("linkId").notNull(),
+  items: json("items").$type<Array<{ productId: number; productName: string; unit: string | null; quantity: number; unitPriceCents: number }>>().notNull(),
+  note: varchar("note", { length: 1000 }),
+  totalCents: int("totalCents").notNull(),
+  status: mysqlEnum("status", ["new", "accepted", "declined"]).notNull().default("new"),
+  customerOrderId: int("customerOrderId"),
+  declineReason: varchar("declineReason", { length: 300 }),
+  handledByUserId: int("handledByUserId"),
+  handledAt: timestamp("handledAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("customer_portal_requests_status_idx").on(table.companyId, table.status, table.createdAt)]);
+
 /** Préférences de la cloche : userId 0 = réglage de l’entreprise (types coupés, éventuellement par rôle), sinon types masqués par l’utilisateur. */
 export const notificationPreferences = mysqlTable("notificationPreferences", {
   id: int("id").autoincrement().primaryKey(),

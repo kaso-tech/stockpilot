@@ -55,6 +55,7 @@ import {
   ArrowLeftRight,
   Archive,
   Bell,
+  Globe,
   CalendarX2,
   PackageX,
   PiggyBank,
@@ -422,7 +423,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 }
 
 type BellNotification = { key: string; kind: string; title: string; detail: string; tone: "amber" | "violet" | "rose"; path: string; at: string; read: boolean };
-const NOTIFICATION_ICONS: Record<string, typeof Bell> = { stock: PackageX, due: CalendarClock, backup: Archive, payroll: Wallet, budget: PiggyBank, expiry: CalendarX2, authorization: ShieldAlert, reminders: BellRing, orders: ClipboardList, runs: Truck, promotion: Tag };
+const NOTIFICATION_ICONS: Record<string, typeof Bell> = { stock: PackageX, due: CalendarClock, backup: Archive, payroll: Wallet, budget: PiggyBank, expiry: CalendarX2, authorization: ShieldAlert, reminders: BellRing, orders: ClipboardList, runs: Truck, promotion: Tag, portal: Globe };
 function timeAgo(iso: string) {
   // Alerte qui porte sur une journée (commandes du jour, tournée…) : « aujourd’hui », « hier », « il y a 3 j ».
   if (iso.endsWith("T00:00:00.000Z")) {

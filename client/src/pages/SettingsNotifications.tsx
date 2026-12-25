@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { Link } from "wouter";
 
 // Alertes propres à un module : cachées tant que le module n’est pas activé.
-const KIND_MODULE: Partial<Record<string, ModuleId>> = { expiry: "lot", authorization: "regulated", orders: "orders", runs: "runs", reminders: "reminders", promotion: "promotions" };
+const KIND_MODULE: Partial<Record<string, ModuleId>> = { expiry: "lot", authorization: "regulated", orders: "orders", runs: "runs", reminders: "reminders", promotion: "promotions", portal: "portal" };
 
 /** Paramètres › Notifications : ce que l’entreprise envoie (par type et par rôle) et ce que chacun choisit de recevoir. */
 export default function SettingsNotifications() {

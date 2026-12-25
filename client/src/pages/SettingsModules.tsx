@@ -5,7 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { SettingsPageHeader } from "@/components/settings/SettingsPageHeader";
 import { useModuleStates, type ModuleId } from "@/hooks/useModuleStates";
 import { trpc } from "@/lib/trpc";
-import { BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Truck, Wrench, type LucideIcon } from "lucide-react";
+import { BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, Globe, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Truck, Wrench, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { Restricted } from "./AuditLog";
@@ -29,6 +29,7 @@ export const MODULE_FAMILIES: { label: string; modules: ModuleInfo[] }[] = [
   { label: "Clients et recouvrement", modules: [
     { id: "credit", icon: HandCoins, label: "Crédit clients", description: "Plafond et délai par client, échéances des factures et créances.", configure: "/parametres/modules/credit", open: { href: "/creances", label: "Créances" } },
     { id: "reminders", icon: BellRing, label: "Relances de paiement", description: "Clients à relancer chaque jour, messages prêts, promesses de paiement.", configure: "/parametres/modules/relances", open: { href: "/relances", label: "Relances du jour" } },
+    { id: "portal", icon: Globe, label: "Portail client", description: "Lien personnel envoyé par WhatsApp : le client voit ses factures, ce qu’il doit, ses points, et passe commande si les commandes sont activées.", open: { href: "/clients", label: "Créer un lien depuis la fiche client" } },
   ] },
   { label: "Fidélisation", modules: [
     { id: "promotions", icon: Tags, label: "Promotions", description: "Remises datées appliquées d’office en caisse et sur les factures.", open: { href: "/promotions", label: "Promotions" } },
@@ -52,8 +53,9 @@ export default function SettingsModules() {
   const runs = trpc.deliveryRuns.saveSettings.useMutation({ onSuccess: () => void utils.deliveryRuns.invalidate(), onError: fail });
   const credit = trpc.customerCredit.saveSettings.useMutation({ onSuccess: () => void utils.customerCredit.invalidate(), onError: fail });
   const reminders = trpc.customerReminders.saveSettings.useMutation({ onSuccess: result => { void utils.customerReminders.invalidate(); if (result.scheduleError) toast.warning(result.scheduleError); }, onError: fail });
+  const portal = trpc.customerPortal.saveSettings.useMutation({ onSuccess: () => void utils.customerPortal.invalidate(), onError: fail });
   const promotions = trpc.promotions.saveSettings.useMutation({ onSuccess: () => void utils.promotions.invalidate(), onError: fail });
-  const pending = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions].some(mutation => mutation.isPending);
+  const pending = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions, portal].some(mutation => mutation.isPending);
   if (!isAdmin) return <Restricted title="Modules" description="L’activation des modules est réservée aux administrateurs." />;
 
   const toggle = (module: ModuleInfo, on: boolean) => {
@@ -71,6 +73,7 @@ export default function SettingsModules() {
       case "runs": return runs.mutate({ enabled: on }, ok);
       case "credit": { const current = data.credit; return credit.mutate({ enabled: on, defaultPaymentTermDays: current?.defaultPaymentTermDays ?? 30, blockCreditWhenOverdue: Boolean(current?.blockCreditWhenOverdue) }, ok); }
       case "reminders": return reminders.mutate({ enabled: on }, ok);
+      case "portal": return portal.mutate({ enabled: on }, ok);
       case "promotions": return promoCurrent && promotions.mutate({ ...promoCurrent, promotionsEnabled: on }, ok);
       case "loyalty": return promoCurrent && promotions.mutate({ ...promoCurrent, loyaltyEnabled: on }, ok);
     }

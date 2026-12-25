@@ -20,7 +20,8 @@ export function InstallPrompt() {
   const [visible, setVisible] = useState(false);
   const [ios, setIos] = useState(false);
   useEffect(() => {
-    if (isStandalone() || recentlyDismissed()) return;
+    // Portail client public : le client n’installe pas StockPilot.
+    if (window.location.pathname.startsWith("/portail/") || isStandalone() || recentlyDismissed()) return;
     const onPrompt = (event: Event) => { event.preventDefault(); setDeferred(event as BeforeInstallPromptEvent); setVisible(true); };
     const onInstalled = () => { setVisible(false); setDeferred(null); };
     window.addEventListener("beforeinstallprompt", onPrompt);
