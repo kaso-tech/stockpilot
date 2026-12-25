@@ -1,4 +1,5 @@
 import { CartSerials, SerialPickDialog } from "@/components/SerialFields";
+import { SaleContainersPrompt } from "@/components/ContainerOperationDialog";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { AuthorizationBadge, useAuthorizationPrompt } from "@/components/AuthorizationPrompt";
 import { QuantityInput } from "@/components/QuantityInput";
@@ -152,6 +153,8 @@ export default function PointOfSale() {
     useState<DiscountForm>(noDiscount);
   const [posApplyVat, setPosApplyVat] = useState(true);
   const [checkoutSale, setCheckoutSale] = useState<CheckoutSale | null>(null);
+  /** Vente encaissée dont les emballages consignés restent à régler. */
+  const [containerSaleId, setContainerSaleId] = useState<number | null>(null);
   // Ticket en attente rappelé dans le panier : modifiable, encaissable sous le même numéro, ou annulable.
   const [recalled, setRecalled] = useState<{ id: number; invoiceNumber: string } | null>(null);
   // Quand le panneau du panier apparaît, la grille se réorganise : on ignore brièvement les touches suivantes.
@@ -811,12 +814,14 @@ export default function PointOfSale() {
         agents={agents}
         settings={settings}
         onComplete={() => {
+          if (checkoutSale?.id) setContainerSaleId(checkoutSale.id);
           freshDraftId.current = null;
           clearCart();
           setCheckoutSale(null);
           utils.products.invalidate();
         }}
       />
+      <SaleContainersPrompt saleId={containerSaleId} onClose={() => setContainerSaleId(null)} />
       <Dialog open={purchaseListOpen} onOpenChange={setPurchaseListOpen}>
         <DialogContent className="max-h-[88dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>

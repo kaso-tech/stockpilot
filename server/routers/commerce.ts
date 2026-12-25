@@ -23,6 +23,7 @@ import { MAX_CENTS } from "../numericLimits";
 import { companyScope } from "../companyScope";
 import { warrantyEndDate } from "@shared/serials";
 import { debitWarehouseStock, getDefaultWarehouse, getScopedWarehouse } from "../warehouseStock";
+import { recordSaleContainers } from "./containers";
 import { saleLineDetails } from "../productProfiles";
 import { isStockless, serializeSoldLots, SERVICE_SELLABLE_QUANTITY } from "@shared/productTypes";
 import { assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
@@ -479,6 +480,7 @@ export const commerceRouter = router({
         const profiles = await tx.select().from(remunerationProfiles).where(and(eq(remunerationProfiles.active, true), companyScope(remunerationProfiles.companyId, ctx.user.companyId)));
         const beneficiaries = [{ type: "user" as const, id: ctx.user.id }, ...(salesAgentId ? [{ type: "agent" as const, id: salesAgentId }] : []), ...(cashierId ? [{ type: "agent" as const, id: cashierId }] : [])];
         for (const beneficiary of beneficiaries) { const profile = profiles.find(item => item.beneficiaryType === beneficiary.type && item.beneficiaryId === beneficiary.id); if (profile) { const amount = commissionCents({ remunerationMode: profile.remunerationMode, commissionBasis: profile.commissionBasis, rateBasisPoints: profile.rateBasisPoints, invoiceRevenueCents: totalCents, invoiceNetProfitCents: netProfitCents }); if (amount > 0) await tx.insert(saleCommissions).values({ saleId, beneficiaryType: beneficiary.type, beneficiaryId: beneficiary.id, commissionBasis: profile.commissionBasis, rateBasisPoints: profile.rateBasisPoints, commissionCents: amount }); } }
+        await recordSaleContainers(tx, ctx.user, { saleId, customerId: customer.id, warehouseId: warehouse.id, items: lines.map(line => ({ productId: line.product.id, quantity: line.quantity })), productRows });
         await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Vente créée", entityType: "Facture", entityId: String(saleId), detail: `Facture ${invoiceNumber} créée pour ${customer.name}` });
       });
       return { success: true, invoiceNumber };

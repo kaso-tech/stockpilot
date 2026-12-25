@@ -23,6 +23,7 @@ import { ProductPhotoCacheBridge } from "./components/ProductPhotoCacheBridge";
 const Alerts = lazy(() => import("./pages/Alerts"));
 const Expiry = lazy(() => import("./pages/Expiry"));
 const Authorizations = lazy(() => import("./pages/Authorizations"));
+const Containers = lazy(() => import("./pages/Containers"));
 const Agents = lazy(() => import("./pages/Agents"));
 const AgentDetail = lazy(() => import("./pages/AgentDetail"));
 const Customers = lazy(() => import("./pages/Customers"));
@@ -174,6 +175,7 @@ function DashboardRouter() {
         <Route path={"/alertes"} component={Alerts} />
         <Route path={"/peremptions"} component={Expiry} />
         <Route path={"/reglementations"} component={Authorizations} />
+        <Route path={"/consignes"} component={Containers} />
         <Route path={"/autorisations"} component={Authorizations} />
         <Route path={"/stock-variantes"} component={VariantStock} />
         <Route path={"/numeros-serie"} component={Serials} />

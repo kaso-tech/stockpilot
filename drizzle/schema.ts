@@ -408,6 +408,10 @@ export const products = mysqlTable("products", {
   decimalQuantities: boolean("decimalQuantities").notNull().default(false),
   /** Produit réglementé : profil qui fixe les autorisations exigées à l'achat et à la vente ; null = libre. */
   regulationProfileId: int("regulationProfileId"),
+  /** Emballage consigné remis avec chaque unité vendue (casier, bouteille, bouteille de gaz…). */
+  containerId: int("containerId"),
+  /** Nombre d’emballages par unité vendue. */
+  containerQuantity: int("containerQuantity").notNull().default(1),
   /** Garantie en mois, comptée à partir de la vente (profil numéro de série). */
   warrantyMonths: int("warrantyMonths"),
   /** Code-barres imprimé ou du fabricant (EAN-13, Code 128…), lu en caisse en plus de la référence. */
@@ -570,6 +574,47 @@ export const stockLotWriteOffs = mysqlTable("stockLotWriteOffs", {
  * Profil réglementaire : autorisation exigée de l'entreprise (vente, achat ou les deux) et documents acceptés de
  * l'acheteur (un seul suffit : carte professionnelle FDS ou agrément d'entreprise…).
  */
+/** Type d'emballage consigné (casier Brakina 24, bouteille de gaz 12,5 kg…) et sa consigne unitaire. */
+export const returnableContainers = mysqlTable("returnableContainers", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  name: varchar("name", { length: 120 }).notNull(),
+  depositCents: int("depositCents").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("returnable_containers_company_name_unique").on(table.companyId, table.name)]);
+
+/** Journal des emballages consignés : voir shared/containers.ts pour le sens de chaque colonne. */
+export const containerMovements = mysqlTable("containerMovements", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  containerId: int("containerId").notNull(),
+  warehouseId: int("warehouseId"),
+  partyType: mysqlEnum("partyType", ["customer", "counter", "supplier", "internal"]).notNull(),
+  customerId: int("customerId"),
+  supplierId: int("supplierId"),
+  kind: mysqlEnum("kind", ["sale", "sale_return", "purchase", "customer_return", "supplier_return", "deposit", "loss", "adjustment", "opening"]).notNull(),
+  balanceDelta: int("balanceDelta").notNull().default(0),
+  emptyStockDelta: int("emptyStockDelta").notNull().default(0),
+  depositCents: int("depositCents").notNull().default(0),
+  retainedCents: int("retainedCents").notNull().default(0),
+  method: mysqlEnum("method", ["cash", "mobile_money", "bank_transfer", "card"]),
+  saleId: int("saleId"),
+  purchaseOrderId: int("purchaseOrderId"),
+  saleReturnId: int("saleReturnId"),
+  operationId: varchar("operationId", { length: 80 }),
+  note: varchar("note", { length: 300 }),
+  createdByUserId: int("createdByUserId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [
+  index("container_movements_company_container_idx").on(table.companyId, table.containerId),
+  index("container_movements_company_customer_idx").on(table.companyId, table.customerId),
+  index("container_movements_company_supplier_idx").on(table.companyId, table.supplierId),
+  index("container_movements_company_sale_idx").on(table.companyId, table.saleId),
+  index("container_movements_company_created_idx").on(table.companyId, table.createdAt),
+]);
+
 export const regulationProfiles = mysqlTable("regulationProfiles", {
   id: int("id").autoincrement().primaryKey(),
   companyId: int("companyId").notNull(),
@@ -880,6 +925,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   variantsEnabled: boolean("variantsEnabled").notNull().default(false),
   /** Produits réglementés (matériel militaire, médicaments sur ordonnance…) : masqué tant que l'entreprise ne l'active pas. */
   regulatedProductsEnabled: boolean("regulatedProductsEnabled").notNull().default(false),
+  /** Emballages consignés : masqués tant que l’entreprise ne les active pas. */
+  returnableContainersEnabled: boolean("returnableContainersEnabled").notNull().default(false),
   vatEnabled: boolean("vatEnabled").notNull().default(false),
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   defaultDeliveryFeeCents: int("defaultDeliveryFeeCents").notNull().default(0),

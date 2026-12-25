@@ -47,6 +47,7 @@ export default function SettingsProductTypes() {
       <div className="flex justify-end pt-2"><Button onClick={() => save.mutate({ enabled, variantsEnabled: variants, ...(alertInvalid ? {} : { expiryAlertDays: alertValue }) })} disabled={!dirty || alertInvalid || save.isPending}><Save className="h-4 w-4" />{save.isPending ? "Enregistrement…" : "Enregistrer"}</Button></div>
     </CardContent></Card>
     <RegulatedProductsCard />
+    <ReturnableContainersCard />
     <Card><CardContent className="flex gap-3 p-5 text-sm text-muted-foreground"><Tags className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>Pour demander des informations propres à un métier (marque, dosage, garantie, matière…), ajoutez des <strong className="text-foreground">caractéristiques</strong> à vos catégories dans <Link href="/categories" className="font-medium text-primary hover:underline">Catégories</Link>.</p></CardContent></Card>
   </div>;
 }
@@ -72,5 +73,19 @@ function RegulatedProductsCard() {
       <Switch id="regulated-enabled" checked={Boolean(data?.enabled)} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ enabled })} />
     </div>
     {data?.enabled && <Link href="/reglementations" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Configurer les profils et autorisations<ChevronRight className="h-4 w-4" /></Link>}
+  </CardContent></Card>;
+}
+
+/** Emballages consignés (casiers, bouteilles, gaz) : masqués par défaut. */
+function ReturnableContainersCard() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.containers.settings.useQuery();
+  const save = trpc.containers.saveSettings.useMutation({ onSuccess: async result => { await utils.containers.invalidate(); toast.success(result.enabled ? "Emballages consignés activés." : "Emballages consignés désactivés."); }, onError: error => toast.error(error.message) });
+  return <Card><CardContent className="space-y-3 p-6">
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex min-w-0 gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Package className="h-5 w-5" /></span><div className="min-w-0"><label htmlFor="containers-enabled" className="font-semibold text-card-foreground">Emballages consignés</label><p className="mt-1 text-sm text-muted-foreground">Dépôts de boissons, de gaz ou d’eau : casiers, bouteilles et bonbonnes remis avec la marchandise. Suivi des emballages chez chaque client, de la consigne encaissée et remboursée, des vides en stock et des emballages dus aux fournisseurs.</p></div></div>
+      <Switch id="containers-enabled" checked={Boolean(data?.enabled)} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ enabled })} />
+    </div>
+    {data?.enabled && <Link href="/consignes" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Créer les emballages et suivre les consignes<ChevronRight className="h-4 w-4" /></Link>}
   </CardContent></Card>;
 }

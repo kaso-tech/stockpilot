@@ -8,6 +8,7 @@ import { getDb } from "../db";
 import { MAX_CENTS } from "../numericLimits";
 import { assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
 import { permissionProcedure, router } from "../_core/trpc";
+import { containerCashMovements } from "./containers";
 import { accountingEntries, entriesAreBalanced, fecFile, paymentsJournalCsv, salesJournalCsv, type PaymentRecord, type ReturnRecord, type SaleRecord } from "../accounting";
 const DAY_MS = 86_400_000;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date au format AAAA-MM-JJ attendue.").refine(value => { const parsed = new Date(`${value}T00:00:00.000Z`); return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value; }, "Date civile invalide.");
@@ -45,7 +46,13 @@ export async function daySummary(db: any, companyId: number | null, warehouseId:
   const dayPayments = period.payments.filter(payment => period.inPeriod(payment.createdAt));
   const totals: Record<string, number> = { cash: 0, card: 0, mobile_money: 0, bank_transfer: 0, credit: 0 };
   for (const payment of dayPayments) totals[payment.method] = (totals[payment.method] ?? 0) + payment.amountCents;
-  return { businessDay, totals, documentCount: new Set(dayPayments.map(payment => payment.saleId)).size, totalCents: dayPayments.reduce((sum, payment) => sum + payment.amountCents, 0) };
+  // Consignes d'emballages encaissées ou remboursées : hors chiffre d'affaires, mais bien dans le tiroir.
+  const { start, end } = utcWindow(businessDay, businessDay);
+  const depositRows = (await containerCashMovements(db, companyId, { from: start, to: end, warehouseId })).filter((row: { createdAt: Date }) => period.inPeriod(row.createdAt));
+  const containerDeposits: Record<string, number> = { cash: 0, card: 0, mobile_money: 0, bank_transfer: 0 };
+  for (const row of depositRows as Array<{ method: string; depositCents: number }>) { containerDeposits[row.method] = (containerDeposits[row.method] ?? 0) + row.depositCents; totals[row.method] = (totals[row.method] ?? 0) + row.depositCents; }
+  const containerDepositCents = Object.values(containerDeposits).reduce((sum, value) => sum + value, 0);
+  return { businessDay, totals, containerDeposits, containerDepositCents, documentCount: new Set(dayPayments.map(payment => payment.saleId)).size, totalCents: dayPayments.reduce((sum, payment) => sum + payment.amountCents, 0) + containerDepositCents };
 }
 function isDuplicateKey(error: unknown) {
   const candidate = error as { code?: string; errno?: number; cause?: { code?: string; errno?: number } };

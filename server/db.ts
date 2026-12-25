@@ -11,6 +11,7 @@ import {
   productPriceTiers,
   productPackagings,
   regulationProfiles,
+  returnableContainers,
   saleSettings,
   stockLots,
   stockMovements,
@@ -132,6 +133,9 @@ export async function listProducts(companyId: number | null, warehouseId?: numbe
   // Produits réglementés : nom du profil affiché en badge (caisse, facture, catalogue).
   const profileRows = rows.some(row => row.regulationProfileId) ? await db.select({ id: regulationProfiles.id, name: regulationProfiles.name }).from(regulationProfiles).where(companyScope(regulationProfiles.companyId, companyId)) : [];
   const profileNameById = new Map(profileRows.map(row => [row.id, row.name]));
+  // Emballage consigné : nom et consigne affichés au panier (caisse, facture).
+  const containerRows = rows.some(row => row.containerId) ? await db.select({ id: returnableContainers.id, name: returnableContainers.name, depositCents: returnableContainers.depositCents }).from(returnableContainers).where(companyScope(returnableContainers.companyId, companyId)) : [];
+  const containerById = new Map(containerRows.map(row => [row.id, row]));
   const listed = warehouseId && !options.includeUnlisted && warehouseRow[0]?.productScope === "selected" ? new Set(stockRows.map(stock => stock.productId)) : null;
   // Un service se vend partout, même dans un dépôt qui ne propose que des produits choisis.
   return rows.filter(product => !listed || listed.has(product.id) || product.productType === "service").map(product => {
@@ -141,7 +145,7 @@ export async function listProducts(companyId: number | null, warehouseId?: numbe
     const localizedQuantity = warehouseId === undefined ? product.quantity : stockRows.find(stock => stock.productId === product.id)?.quantity ?? 0;
     const model = product.modelId ? modelById.get(product.modelId) : undefined;
     const modelFields = model ? { modelName: model.name, modelAxes: model.axes as VariantAxis[], variantLabel: variantLabel(model.axes as VariantAxis[], product.variantValues) } : { modelName: null as string | null, modelAxes: null as VariantAxis[] | null, variantLabel: null as string | null };
-    return { ...product, regulationProfileName: product.regulationProfileId ? profileNameById.get(product.regulationProfileId) ?? null : null, quantity: localizedQuantity, priceTiers: retailPriceTiers, retailPriceTiers, wholesalePriceTiers, ...(expiry.get(product.id) ?? NO_EXPIRY), ...modelFields, packagings: (packagingsByProduct.get(product.id) ?? []).map(({ companyId: _companyId, createdAt: _createdAt, updatedAt: _updatedAt, ...packaging }) => packaging) };
+    return { ...product, regulationProfileName: product.regulationProfileId ? profileNameById.get(product.regulationProfileId) ?? null : null, containerName: product.containerId ? containerById.get(product.containerId)?.name ?? null : null, containerDepositCents: product.containerId ? containerById.get(product.containerId)?.depositCents ?? 0 : 0, quantity: localizedQuantity, priceTiers: retailPriceTiers, retailPriceTiers, wholesalePriceTiers, ...(expiry.get(product.id) ?? NO_EXPIRY), ...modelFields, packagings: (packagingsByProduct.get(product.id) ?? []).map(({ companyId: _companyId, createdAt: _createdAt, updatedAt: _updatedAt, ...packaging }) => packaging) };
   });
 }
 

@@ -8,6 +8,7 @@ import { moneyLabel } from "../moneyLabel";
 import { payrollLineNet } from "../payrollRules";
 import { accountForMethod, buildTreasuryForecast, type ForecastItem, type TreasuryAccount } from "../treasuryRules";
 import { permissionProcedure, router } from "../_core/trpc";
+import { containerCashMovements } from "./containers";
 import { projectedOccurrences } from "./paymentDues";
 import { computedLines, paidByBeneficiary } from "./payrollRuns";
 
@@ -36,6 +37,8 @@ async function actualBalances(db: Db, companyId: number | null, opening: typeof 
   for (const row of expenseRows) move("cash", -row.amountCents);
   for (const row of payrollPayments) move("cash", -row.amountCents);
   for (const row of supplierPayments) move(accountForMethod(row.method) ?? "cash", -row.amountCents);
+  // Consignes d'emballages : encaissées (+) ou remboursées / versées au fournisseur (−).
+  for (const row of await containerCashMovements(db, companyId, { since })) move(accountForMethod(row.method) ?? "cash", row.depositCents);
   return { balances, flows };
 }
 

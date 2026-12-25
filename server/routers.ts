@@ -23,6 +23,7 @@ import {
   productPackagings,
   authorizations,
   regulationProfiles,
+  returnableContainers,
   purchaseOrders,
   saleCommissions,
   saleItems,
@@ -68,6 +69,7 @@ import { supplierBillsRouter, syncBillForPurchaseOrder } from "./routers/supplie
 import { duplicatesRouter } from "./routers/duplicates";
 import { expiryRouter } from "./routers/expiry";
 import { assertPurchaseAuthorizations, authorizationsRouter } from "./routers/authorizations";
+import { containersRouter, recordPurchaseContainers } from "./routers/containers";
 import { productModelsRouter } from "./routers/productModels";
 import { serialsRouter } from "./routers/serials";
 import { packagingsRouter } from "./routers/packagings";
@@ -180,6 +182,8 @@ const productInput = z.object({
   decimalQuantities: z.boolean().optional(),
   /** Produit réglementé : profil d'autorisations (null = vente et achat libres). */
   regulationProfileId: z.number().int().positive().nullable().optional(),
+  containerId: z.number().int().positive().nullable().optional(),
+  containerQuantity: z.number().int().min(1).max(1000).optional(),
   /** Taux personnalisé facultatif en points de base (jusqu’à 100 %). */
   vatRateBasisPoints: z.number().int().min(0).max(10_000).nullable().optional(),
   warehouseId: z.number().int().positive().optional(),
@@ -225,6 +229,12 @@ async function assertRegulationProfile(db: any, companyId: number | null, profil
   if (!profileId) return;
   const row = (await db.select({ id: regulationProfiles.id }).from(regulationProfiles).where(and(eq(regulationProfiles.id, profileId), companyScope(regulationProfiles.companyId, companyId))).limit(1))[0];
   if (!row) throw new TRPCError({ code: "BAD_REQUEST", message: "Profil réglementaire introuvable." });
+}
+
+async function assertContainer(db: any, companyId: number | null, containerId: number | null | undefined) {
+  if (!containerId) return;
+  const row = (await db.select({ id: returnableContainers.id }).from(returnableContainers).where(and(eq(returnableContainers.id, containerId), companyScope(returnableContainers.companyId, companyId))).limit(1))[0];
+  if (!row) throw new TRPCError({ code: "BAD_REQUEST", message: "Emballage consigné introuvable." });
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -347,6 +357,7 @@ export const appRouter = router({
   duplicates: duplicatesRouter,
   expiry: expiryRouter,
   authorizations: authorizationsRouter,
+  containers: containersRouter,
   productModels: productModelsRouter,
   serials: serialsRouter,
   packagings: packagingsRouter,
@@ -782,6 +793,7 @@ export const appRouter = router({
       try {
         const { priceTiers, retailPriceTiers, wholesalePriceTiers, warehouseId, categoryId, unitId, attributes, initialLot, initialSerials, ...inputData } = input;
         await assertRegulationProfile(db, ctx.user.companyId, input.regulationProfileId);
+        await assertContainer(db, ctx.user.companyId, input.containerId);
         if (inputData.productType === "serial" && inputData.quantity !== (initialSerials?.length ?? 0)) throw new TRPCError({ code: "BAD_REQUEST", message: `Saisissez un numéro de série par unité du stock initial (${inputData.quantity} attendu(s), ${initialSerials?.length ?? 0} saisi(s)).` });
         if (inputData.barcode !== undefined) inputData.barcode = checkedBarcode(inputData.barcode);
         if (inputData.barcode) await assertBarcodeAvailable(db, ctx.user.companyId, inputData.barcode);
@@ -804,6 +816,7 @@ export const appRouter = router({
       const { id, priceTiers, retailPriceTiers, wholesalePriceTiers, warehouseId, categoryId, unitId, quantity: requestedQuantity, attributes, initialLot: _initialLot, initialSerials: _initialSerials, ...inputValues } = input;
       const values = inputValues.productType === "service" ? { ...inputValues, minimumQuantity: 0 } : inputValues;
       await assertRegulationProfile(db, ctx.user.companyId, input.regulationProfileId);
+      await assertContainer(db, ctx.user.companyId, input.containerId);
       const retailTiers = retailPriceTiers.length ? retailPriceTiers : priceTiers;
       const current = (await db.select({ id: products.id, productType: products.productType, quantity: products.quantity, modelId: products.modelId, name: products.name }).from(products).where(and(eq(products.id, id), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
       if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
@@ -1150,11 +1163,14 @@ export const appRouter = router({
       }
       const result = await db.transaction(async tx => {
         const receivingWarehouse = await assertSellerWarehouseAccess(tx, ctx.user, order.warehouseId ?? (await getDefaultWarehouse(tx, ctx.user.companyId)).id, { requireActive: true });
+        const containerLines: Array<{ productId: number; quantity: number }> = [];
+        const containerProducts: Array<{ id: number; containerId: number | null; containerQuantity: number }> = [];
         for (const item of items.filter(value => requestedByItemId.has(value.id))) {
           const receivedNow = requestedByItemId.get(item.id) ?? 0;
           const product = (await tx.select().from(products).where(and(eq(products.id, item.productId), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
           if (!product) throw new TRPCError({ code: "NOT_FOUND", message: `Produit ${item.productName} introuvable.` });
           assertStockTracked(product, "une réception");
+          if (product.containerId && (requestedByItemId.get(item.id) ?? 0) > 0) { containerLines.push({ productId: product.id, quantity: requestedByItemId.get(item.id) ?? 0 }); containerProducts.push(product); }
           if (receivedNow > 0) await assertPurchaseAuthorizations(tx, ctx.user.companyId, [product]);
           { const invalid = Number.isInteger(item.quantity) ? quantityError(product, receivedNow) : null; if (invalid) throw new TRPCError({ code: "BAD_REQUEST", message: invalid }); }
           // Profil « Lot et péremption » : chaque entrée garde son lot et sa date.
@@ -1173,6 +1189,8 @@ export const appRouter = router({
           if (!affected) throw new TRPCError({ code: "CONFLICT", message: "Ce bon a été modifié. Actualisez la page avant de poursuivre." });
           await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: product.id, warehouseId: receivingWarehouse.id, supplierId: order.supplierId, type: "entry", quantity: receivedNow, previousQuantity: localStock.previousQuantity, resultingQuantity: localStock.resultingQuantity, reason: `${roundQty(item.receivedQuantity + receivedNow) >= item.quantity ? "Réception" : "Réception partielle"} du bon ${order.orderNumber}`, createdByUserId: ctx.user.id });
         }
+        // Emballages consignés reçus avec la marchandise : dus au fournisseur.
+        await recordPurchaseContainers(tx, ctx.user, { purchaseOrderId: input.id, supplierId: order.supplierId, warehouseId: receivingWarehouse.id, lines: containerLines, productRows: containerProducts });
         const complete = items.every(item => roundQty(item.receivedQuantity + (requestedByItemId.get(item.id) ?? 0)) >= item.quantity);
         const status = complete ? "received" : "sent";
         await tx.update(purchaseOrders).set({ status, receivedAt: complete ? new Date() : null }).where(and(eq(purchaseOrders.id, input.id), companyScope(purchaseOrders.companyId, ctx.user.companyId)));
