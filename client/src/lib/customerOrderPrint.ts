@@ -60,3 +60,14 @@ export function printCustomerOrder(input: { identity: Identity; number: string; 
     <p class="muted">Montants hors frais de livraison et taxes, facturés à chaque livraison.</p>`;
   return open(page(input.number, input.identity, body));
 }
+
+/** Feuille de route : arrêts dans l'ordre, puis chargement total du véhicule. */
+export function printRunSheet(input: { identity: Identity; number: string; date: string; driverName: string; vehicle?: string | null; warehouseName?: string | null; stops: Array<{ invoiceNumber: string; deliveryNoteNumber?: string | null; customerName?: string | null; customerPhone?: string | null; address?: string | null; balanceCents: number }>; loading: Array<{ reference: string; name: string; quantity: number }> }) {
+  const stops = input.stops.map((stop, index) => `<tr><td class="n">${index + 1}</td><td><b>${escape(stop.customerName)}</b>${stop.customerPhone ? `<br><span class="muted">${escape(stop.customerPhone)}</span>` : ""}</td><td>${escape(stop.address || "—")}</td><td>${escape(stop.deliveryNoteNumber || stop.invoiceNumber)}</td><td class="n">${stop.balanceCents ? escape(formatCurrency(stop.balanceCents)) : "Payé"}</td><td></td></tr>`).join("");
+  const loading = input.loading.map(line => `<tr><td>${escape(line.reference)}</td><td>${escape(line.name)}</td><td class="n">${escape(formatQuantity(line.quantity))}</td><td></td></tr>`).join("");
+  const body = `<div><h1>FEUILLE DE ROUTE</h1><div class="meta"><b>${escape(input.number)}</b><br>Date : ${escape(day(input.date))}<br>Livreur : ${escape(input.driverName)}${input.vehicle ? `<br>Véhicule : ${escape(input.vehicle)}` : ""}${input.warehouseName ? `<br>Départ : ${escape(input.warehouseName)}` : ""}</div></div></header>
+    <h3>Arrêts</h3><table><thead><tr><th class="n">#</th><th>Client</th><th>Adresse</th><th>Document</th><th class="n">À encaisser</th><th>Signature / observations</th></tr></thead><tbody>${stops}</tbody></table>
+    <h3>Chargement</h3><table><thead><tr><th>Réf.</th><th>Désignation</th><th class="n">Quantité</th><th>Contrôlé</th></tr></thead><tbody>${loading}</tbody></table>
+    <div class="sign"><div><p>Chargé par (magasinier)</p><span class="muted">Nom et signature</span></div><div><p>Livreur</p><span class="muted">Nom et signature</span></div></div>`;
+  return open(page(input.number, input.identity, body));
+}

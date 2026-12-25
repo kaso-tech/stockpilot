@@ -27,6 +27,8 @@ const Containers = lazy(() => import("./pages/Containers"));
 const Production = lazy(() => import("./pages/Production"));
 const Receivables = lazy(() => import("./pages/Receivables"));
 const CustomerOrders = lazy(() => import("./pages/CustomerOrders"));
+const DeliveryRuns = lazy(() => import("./pages/DeliveryRuns"));
+const DeliveryRunDetail = lazy(() => import("./pages/DeliveryRuns").then(module => ({ default: module.DeliveryRunDetail })));
 const CustomerOrderForm = lazy(() => import("./pages/CustomerOrders").then(module => ({ default: module.CustomerOrderForm })));
 const CustomerOrderDetail = lazy(() => import("./pages/CustomerOrders").then(module => ({ default: module.CustomerOrderDetail })));
 const Agents = lazy(() => import("./pages/Agents"));
@@ -184,6 +186,8 @@ function DashboardRouter() {
         <Route path={"/production"} component={Production} />
         <Route path={"/creances"} component={Receivables} />
         <Route path={"/commandes"} component={CustomerOrders} />
+        <Route path={"/tournees"} component={DeliveryRuns} />
+        <Route path={"/tournees/:id"} component={DeliveryRunDetail} />
         <Route path={"/commandes/nouvelle"} component={CustomerOrderForm} />
         <Route path={"/commandes/:id/modifier"} component={CustomerOrderForm} />
         <Route path={"/commandes/:id"} component={CustomerOrderDetail} />

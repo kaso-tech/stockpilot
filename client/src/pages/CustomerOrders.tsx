@@ -271,12 +271,15 @@ function DeliveryDialog({ data, onClose, onCreated }: { data: OrderData; onClose
   const [quantities, setQuantities] = useState<Record<number, string>>(() => Object.fromEntries(open.map(line => [line.id, initial(line)])));
   const [deliveryFee, setDeliveryFee] = useState("");
   const create = trpc.transactions.createDraft.useMutation({ onError: error => toast.error(error.message) });
+  const { data: runSettings } = trpc.deliveryRuns.settings.useQuery();
+  const utils = trpc.useUtils();
   const items = open.map(line => ({ line, quantity: toQty(quantities[line.id] ?? "0") })).filter(item => item.quantity > 0);
   const total = items.reduce((sum, item) => sum + Math.round(item.line.unitPriceCents * item.quantity), 0) + toCents(deliveryFee);
   const tooMuch = items.find(item => item.quantity > item.line.remaining);
   const short = items.find(item => item.line.stock !== null && item.quantity > item.line.stock);
-  const submit = async () => {
+  const submit = async (collectNow = true) => {
     const result = await create.mutateAsync({ channel: "invoice", customerOrderId: data.order.id, customerId: data.order.customerId, warehouseId: data.order.warehouseId, note: `Livraison de la commande ${data.order.orderNumber}`, deliveryAddress: data.order.deliveryAddress, deliveryFeeCents: toCents(deliveryFee), salesAgentId: null, cashierId: null, items: items.map(item => ({ productId: item.line.productId, quantity: item.quantity, customerOrderItemId: item.line.id, discount: { type: "none" as const, value: 0 } })) }).catch(() => null);
+    if (result && !collectNow) { await utils.customerOrders.invalidate(); toast.success(`Livraison ${result.invoiceNumber} prête : ajoutez-la à une tournée, le livreur l’encaissera chez le client.`); onClose(); return; }
     if (result) onCreated({ id: result.id, totalCents: result.totalCents, invoiceNumber: result.invoiceNumber, channel: "invoice", salesAgentId: result.salesAgentId, cashierId: result.cashierId });
   };
   return <Dialog open onOpenChange={value => { if (!value) onClose(); }}>
@@ -289,7 +292,7 @@ function DeliveryDialog({ data, onClose, onCreated }: { data: OrderData; onClose
       <div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor="delivery-fee" className="text-xs text-muted-foreground">Frais de livraison (FCFA)</Label><Input id="delivery-fee" inputMode="decimal" value={deliveryFee} onChange={event => setDeliveryFee(event.target.value)} placeholder="0" /></div><div className="self-end text-right"><p className="text-xs text-muted-foreground">Montant de la livraison (hors TVA)</p><p className="text-lg font-bold text-foreground">{formatCurrency(total)}</p></div></div>
       {tooMuch && <p className="text-sm text-destructive">{tooMuch.line.productName} : il reste {formatQuantity(tooMuch.line.remaining)} à livrer.</p>}
       {!tooMuch && short && <p className="text-sm text-destructive">{short.line.productName} : stock insuffisant ({formatQuantity(short.line.stock ?? 0)}).</p>}
-      <DialogFooter><Button variant="outline" onClick={onClose}>Annuler</Button><Button disabled={!items.length || Boolean(tooMuch) || Boolean(short) || create.isPending} onClick={() => void submit()}>{create.isPending ? "Création…" : "Créer la livraison et encaisser"}</Button></DialogFooter>
+      <DialogFooter><Button variant="outline" onClick={onClose}>Annuler</Button>{runSettings?.enabled && <Button variant="outline" disabled={!items.length || Boolean(tooMuch) || Boolean(short) || create.isPending} onClick={() => void submit(false)}>Préparer pour une tournée</Button>}<Button disabled={!items.length || Boolean(tooMuch) || Boolean(short) || create.isPending} onClick={() => void submit()}>{create.isPending ? "Création…" : "Créer la livraison et encaisser"}</Button></DialogFooter>
     </DialogContent>
   </Dialog>;
 }

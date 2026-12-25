@@ -73,6 +73,7 @@ import { containersRouter, recordPurchaseContainers } from "./routers/containers
 import { productionRouter } from "./routers/production";
 import { customerCreditRouter } from "./routers/customerCredit";
 import { customerOrdersRouter } from "./routers/customerOrders";
+import { deliveryRunsRouter } from "./routers/deliveryRuns";
 import { productModelsRouter } from "./routers/productModels";
 import { serialsRouter } from "./routers/serials";
 import { packagingsRouter } from "./routers/packagings";
@@ -364,6 +365,7 @@ export const appRouter = router({
   production: productionRouter,
   customerCredit: customerCreditRouter,
   customerOrders: customerOrdersRouter,
+  deliveryRuns: deliveryRunsRouter,
   productModels: productModelsRouter,
   serials: serialsRouter,
   packagings: packagingsRouter,

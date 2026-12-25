@@ -961,6 +961,46 @@ export const customerOrderItems = mysqlTable("customerOrderItems", {
   position: int("position").notNull().default(0),
 }, table => [index("customer_order_items_order_idx").on(table.orderId)]);
 
+/** Tournée de livraison : des factures à livrer, un livreur, un véhicule ; argent rapproché au retour. */
+export const deliveryRuns = mysqlTable("deliveryRuns", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  runNumber: varchar("runNumber", { length: 40 }).notNull(),
+  warehouseId: int("warehouseId").notNull(),
+  runDate: varchar("runDate", { length: 10 }).notNull(),
+  /** Livreur : membre de l'équipe (son compte de connexion voit la tournée). */
+  driverAgentId: int("driverAgentId"),
+  driverName: varchar("driverName", { length: 160 }).notNull(),
+  vehicle: varchar("vehicle", { length: 80 }),
+  note: text("note"),
+  status: mysqlEnum("status", ["planned", "in_progress", "returned", "cancelled"]).notNull().default("planned"),
+  departedAt: timestamp("departedAt"),
+  returnedAt: timestamp("returnedAt"),
+  /** Espèces encaissées pendant la tournée, remises au retour, écart (remis − attendu). */
+  expectedCashCents: int("expectedCashCents"),
+  handedCashCents: int("handedCashCents"),
+  cashDifferenceCents: int("cashDifferenceCents"),
+  returnNote: varchar("returnNote", { length: 500 }),
+  returnedByUserId: int("returnedByUserId"),
+  operationId: varchar("operationId", { length: 80 }).notNull(),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("delivery_runs_company_operation_unique").on(table.companyId, table.operationId), uniqueIndex("delivery_runs_company_number_unique").on(table.companyId, table.runNumber), index("delivery_runs_company_date_idx").on(table.companyId, table.runDate)]);
+
+export const deliveryRunStops = mysqlTable("deliveryRunStops", {
+  id: int("id").autoincrement().primaryKey(),
+  runId: int("runId").notNull(),
+  saleId: int("saleId").notNull(),
+  position: int("position").notNull().default(0),
+  status: mysqlEnum("status", ["pending", "delivered", "failed"]).notNull().default("pending"),
+  failureReason: varchar("failureReason", { length: 300 }),
+  receiverName: varchar("receiverName", { length: 160 }),
+  note: varchar("note", { length: 300 }),
+  completedAt: timestamp("completedAt"),
+  completedByUserId: int("completedByUserId"),
+}, table => [uniqueIndex("delivery_run_stops_run_sale_unique").on(table.runId, table.saleId), index("delivery_run_stops_sale_idx").on(table.saleId)]);
+
 export const agents = mysqlTable("agents", {
   id: int("id").autoincrement().primaryKey(),
   companyId: int("companyId").notNull(),
@@ -1089,6 +1129,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   customerCreditEnabled: boolean("customerCreditEnabled").notNull().default(false),
   /** Commandes clients et bons de livraison (désactivé par défaut). */
   customerOrdersEnabled: boolean("customerOrdersEnabled").notNull().default(false),
+  /** Tournées de livraison (désactivé par défaut). */
+  deliveryRunsEnabled: boolean("deliveryRunsEnabled").notNull().default(false),
   /** Délai de paiement par défaut (jours) d'une vente à crédit. */
   defaultPaymentTermDays: int("defaultPaymentTermDays").notNull().default(30),
   /** Refuser un nouveau crédit tant que le client a une facture échue impayée. */
@@ -1346,9 +1388,11 @@ export const salePayments = mysqlTable("salePayments", {
   amountCents: int("amountCents").notNull(),
   /** Règlement de compte client qui a soldé cette vente (en tout ou partie). */
   customerPaymentId: int("customerPaymentId"),
+  /** Encaissement fait par le livreur pendant cette tournée. */
+  deliveryRunId: int("deliveryRunId"),
   createdByUserId: int("createdByUserId").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, table => [index("sale_payments_sale_idx").on(table.saleId), index("sale_payments_offline_idx").on(table.offlineOperationId)]);
+}, table => [index("sale_payments_sale_idx").on(table.saleId), index("sale_payments_offline_idx").on(table.offlineOperationId), index("sale_payments_delivery_run_idx").on(table.deliveryRunId)]);
 
 export const saleItems = mysqlTable("saleItems", {
   id: int("id").autoincrement().primaryKey(),

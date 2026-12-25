@@ -2,7 +2,7 @@ import { can, type Permission } from "./permissions";
 
 export function routePermission(path: string): Permission | null {
   const pathname = path.split("?")[0]!.replace(/\/$/, "") || "/";
-  if (/^\/(factures\/nouvelle|devis\/nouveau|pos)(\/|$)/.test(pathname)) return "sales.create";
+  if (/^\/(factures\/nouvelle|devis\/nouveau|pos|tournees)(\/|$)/.test(pathname)) return "sales.create";
   if (/^\/(factures|devis|tickets|commandes)(\/|$)/.test(pathname)) return "sales.view";
   if (/^\/(clients|creances)(\/|$)/.test(pathname)) return "customers.view";
   if (/^\/produits(\/|$)/.test(pathname)) return "catalog.view";
@@ -24,7 +24,7 @@ export function routePermission(path: string): Permission | null {
 /** Pages ouvertes à l’agent commercial : son espace, les clients, le catalogue et son compte. */
 const AGENT_ROUTES = /^\/($|mon-espace(\/|$)|mes-gains$|clients(\/|$)|commandes(\/|$)|produits(\/|$)|synchronisation$|parametres\/(apparence|securite)$)/;
 /** Pages ouvertes au caissier : son espace (encaissements, caisse du jour), la vente rapide, les clients et son compte. */
-const CASHIER_ROUTES = /^\/($|caisse(\/|$)|mes-gains$|pos(\/|$)|clients(\/|$)|synchronisation$|parametres\/(apparence|securite)$)/;
+const CASHIER_ROUTES = /^\/($|caisse(\/|$)|mes-gains$|pos(\/|$)|tournees(\/|$)|clients(\/|$)|synchronisation$|parametres\/(apparence|securite)$)/;
 export function canOpenRoute(role: string | null | undefined, path: string, customPermissions?: readonly string[] | null): boolean {
   if (!role) return false;
   if (role === "cashier") return CASHIER_ROUTES.test(path.split("?")[0]!.replace(/(.)\/$/, "$1"));

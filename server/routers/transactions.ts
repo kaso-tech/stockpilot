@@ -28,6 +28,7 @@ import { isStockless, parseSoldLots, serializeSoldLots } from "@shared/productTy
 import { consumeRecipeIngredients, restoreRecipeIngredients } from "../recipeSales";
 import { applyCreditPolicy, customerPriceMap } from "./customerCredit";
 import { orderLinesForDelivery } from "./customerOrders";
+import { assertRunCheckout } from "./deliveryRuns";
 import { deliveryNoteNumber } from "@shared/customerOrders";
 
 const toQtyNumber = (value: unknown) => roundQty(Number(value ?? 0));
@@ -383,7 +384,7 @@ export const transactionsRouter = router({
     });
     return created!;
   }),
-  checkout: permissionProcedure("sales.create").input(z.object({ saleId: z.number().int().positive(), settlementMode: z.enum(["full", "partial"]), payments: z.array(paymentInput).min(1), note: z.string().trim().max(1000).nullable().optional(), offlineOperationId: z.string().trim().min(8).max(80).optional(), /** Ticket envoyé en caisse : articles remis au client par le caissier au moment du paiement. */ handedOver: z.boolean().optional() }).merge(agentSelection)).mutation(async ({ ctx, input }) => {
+  checkout: permissionProcedure("sales.create").input(z.object({ /** Encaissement du livreur pendant une tournée. */ deliveryRunId: z.number().int().positive().optional(), saleId: z.number().int().positive(), settlementMode: z.enum(["full", "partial"]), payments: z.array(paymentInput).min(1), note: z.string().trim().max(1000).nullable().optional(), offlineOperationId: z.string().trim().min(8).max(80).optional(), /** Ticket envoyé en caisse : articles remis au client par le caissier au moment du paiement. */ handedOver: z.boolean().optional() }).merge(agentSelection)).mutation(async ({ ctx, input }) => {
     const db = await dbOrThrow();
     let result: { status: "partial" | "paid"; amountPaidCents: number; balanceCents: number } | null = null;
     await db.transaction(async tx => {
@@ -406,6 +407,7 @@ export const transactionsRouter = router({
       try { assertPaymentMethodsEnabled(input.payments.map(payment => payment.method), settings); } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Moyen de paiement invalide." }); }
       let settlement: ReturnType<typeof settlementResult>;
       try { settlement = settlementResult(remainingBefore, input.settlementMode, input.payments.map(payment => payment.amountCents)); } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Règlement invalide." }); }
+      if (input.deliveryRunId) await assertRunCheckout(tx, ctx.user, input.deliveryRunId, sale.id);
       const saleWarehouse = sale.warehouseId ? await assertSellerWarehouseAccess(tx, ctx.user, sale.warehouseId, { permission: "checkout" }) : ctx.user.role === "seller" || ctx.user.role === "cashier" ? await assertSellerWarehouseAccess(tx, ctx.user, (await getDefaultWarehouse(tx, ctx.user.companyId)).id, { permission: "checkout" }) : await getDefaultWarehouse(tx, ctx.user.companyId);
       // Caissier connecté : l’encaissement est enregistré à son nom.
       let checkoutSelection = input;
@@ -434,7 +436,7 @@ export const transactionsRouter = router({
         const beneficiaries = [{ type: "user" as const, id: sale.sellerUserId }, ...(assigned.salesAgentId ? [{ type: "agent" as const, id: assigned.salesAgentId }] : []), ...(assigned.cashierId ? [{ type: "agent" as const, id: assigned.cashierId }] : [])];
         for (const beneficiary of beneficiaries) { const profile = profiles.find((item: any) => item.beneficiaryType === beneficiary.type && item.beneficiaryId === beneficiary.id); if (profile) { const value = commissionCents({ remunerationMode: profile.remunerationMode, commissionBasis: profile.commissionBasis, rateBasisPoints: profile.rateBasisPoints, invoiceRevenueCents: sale.totalCents, invoiceNetProfitCents: sale.netProfitCents }); if (value > 0) await tx.insert(saleCommissions).values({ saleId: sale.id, beneficiaryType: beneficiary.type, beneficiaryId: beneficiary.id, commissionBasis: profile.commissionBasis, rateBasisPoints: profile.rateBasisPoints, commissionCents: value }); } }
       }
-      for (let index = 0; index < input.payments.length; index += 1) { const payment = input.payments[index]!; await tx.insert(salePayments).values({ saleId: sale.id, offlineOperationId: index === 0 ? input.offlineOperationId : undefined, method: payment.method, amountCents: payment.amountCents, createdByUserId: ctx.user.id }); }
+      for (let index = 0; index < input.payments.length; index += 1) { const payment = input.payments[index]!; await tx.insert(salePayments).values({ saleId: sale.id, offlineOperationId: index === 0 ? input.offlineOperationId : undefined, method: payment.method, amountCents: payment.amountCents, deliveryRunId: input.deliveryRunId ?? null, createdByUserId: ctx.user.id }); }
       // Comptes clients : au premier encaissement (seul moment où la dette naît), plafond, suspension et retards
       // sont contrôlés sur ce qui reste dû (solde + moyen « Crédit »), et l'échéance est fixée.
       if (isFirstCollection) {
