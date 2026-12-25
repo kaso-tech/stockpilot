@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { trpc } from "@/lib/trpc";
 import { OPTIONAL_PRODUCT_TYPES, PRODUCT_TYPE_LABELS, type OptionalProductType } from "@shared/productTypes";
-import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench, Factory, HandCoins, ClipboardList, Truck } from "lucide-react";
+import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench, Factory, HandCoins, ClipboardList, Truck, BellRing } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
@@ -51,6 +51,7 @@ export default function SettingsProductTypes() {
     <ReturnableContainersCard />
     <ProductionCard />
     <CustomerCreditCard />
+    <CustomerRemindersCard />
     <CustomerOrdersCard />
     <DeliveryRunsCard />
     <Card><CardContent className="flex gap-3 p-5 text-sm text-muted-foreground"><Tags className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>Pour demander des informations propres à un métier (marque, dosage, garantie, matière…), ajoutez des <strong className="text-foreground">caractéristiques</strong> à vos catégories dans <Link href="/categories" className="font-medium text-primary hover:underline">Catégories</Link>.</p></CardContent></Card>
@@ -150,5 +151,18 @@ function DeliveryRunsCard() {
       <Switch id="runs-enabled" checked={Boolean(data?.enabled)} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ enabled })} />
     </div>
     {data?.enabled && <Link href="/tournees" className="inline-flex items-center gap-1 border-t border-border pt-3 text-sm font-medium text-primary hover:underline">Voir les tournées<ChevronRight className="h-4 w-4" /></Link>}
+  </CardContent></Card>;
+}
+
+function CustomerRemindersCard() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.customerReminders.settings.useQuery();
+  const save = trpc.customerReminders.saveSettings.useMutation({ onSuccess: async result => { await utils.customerReminders.invalidate(); if (result.scheduleError) toast.warning(result.scheduleError); else toast.success("Réglage enregistré."); }, onError: error => toast.error(error.message) });
+  return <Card><CardContent className="space-y-3 p-6">
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex min-w-0 gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><BellRing className="h-5 w-5" /></span><div className="min-w-0"><label htmlFor="reminders-enabled" className="font-semibold text-card-foreground">Relances de paiement</label><p className="mt-1 text-sm text-muted-foreground">Chaque jour, la liste des clients à relancer (avant l’échéance, le jour même, puis en retard) avec le message prêt pour WhatsApp, SMS ou e-mail. Promesses de paiement, pauses et e-mails envoyés automatiquement.</p></div></div>
+      <Switch id="reminders-enabled" checked={Boolean(data?.enabled)} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ enabled })} />
+    </div>
+    {data?.enabled && <Link href="/relances" className="inline-flex items-center gap-1 border-t border-border pt-3 text-sm font-medium text-primary hover:underline">Relances du jour et réglages<ChevronRight className="h-4 w-4" /></Link>}
   </CardContent></Card>;
 }

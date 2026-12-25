@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { automationJobRuns } from "../drizzle/schema";
 
-export type AutomationJobType = "backup" | "payment_due_reminders";
+export type AutomationJobType = "backup" | "payment_due_reminders" | "customer_reminders";
 export type AutomationRunStatus = "success" | "failed" | "skipped";
 
 function isDuplicateKey(error: unknown) {

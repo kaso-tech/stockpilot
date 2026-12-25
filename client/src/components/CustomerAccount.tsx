@@ -95,7 +95,11 @@ export function CustomerAccountCard({ customerId, customerName, phone }: { custo
   const { data } = trpc.customerCredit.account.useQuery({ customerId }, { enabled: Boolean(settings?.enabled) });
   const [collecting, setCollecting] = useState(false);
   const [terms, setTerms] = useState(false);
+  const { data: reminder } = trpc.customerReminders.customerStatus.useQuery({ customerId }, { enabled: Boolean(settings?.enabled), retry: false });
+  const utils = trpc.useUtils();
+  const recordReminder = trpc.customerReminders.record.useMutation({ onSuccess: () => utils.customerReminders.invalidate() });
   if (!settings?.enabled || !data) return null;
+  const reminderMessage = reminder?.entry?.message ?? reminderText(customerName, data.items);
   const canCollect = can(user?.role, "sales.create", user?.permissions);
   const limit = data.customer.creditLimitCents;
   const usage = limit ? Math.min(100, Math.round((data.outstandingCents / limit) * 100)) : null;
@@ -104,10 +108,11 @@ export function CustomerAccountCard({ customerId, customerName, phone }: { custo
       <div><h2 className="flex items-center gap-2 font-semibold text-foreground"><HandCoins className="h-4 w-4 text-primary" />Compte client{data.customer.creditBlocked && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">Crédit suspendu</span>}</h2><p className="text-sm text-muted-foreground">Délai de paiement : {data.customer.paymentTermDays ?? data.settings.defaultPaymentTermDays} jours{data.customer.paymentTermDays === null ? " (par défaut)" : ""}</p></div>
       <div className="flex flex-wrap gap-2">
         {canCollect && data.outstandingCents > 0 && <Button size="sm" onClick={() => setCollecting(true)}><HandCoins className="mr-1.5 h-4 w-4" />Encaisser un règlement</Button>}
-        {phone && data.items.length > 0 && <Button size="sm" variant="outline" asChild><a href={whatsappLink(phone, reminderText(customerName, data.items))} target="_blank" rel="noreferrer"><MessageCircle className="mr-1.5 h-4 w-4" />Relancer</a></Button>}
+        {phone && data.items.length > 0 && <Button size="sm" variant="outline" asChild><a href={whatsappLink(phone, reminderMessage)} target="_blank" rel="noreferrer" onClick={() => { if (reminder) recordReminder.mutate({ customerId, channel: "whatsapp", message: reminderMessage }); }}><MessageCircle className="mr-1.5 h-4 w-4" />Relancer</a></Button>}
         {data.canSetTerms && <Button size="sm" variant="outline" onClick={() => setTerms(true)}><Settings2 className="mr-1.5 h-4 w-4" />Conditions</Button>}
       </div>
     </div>
+    {reminder && <ReminderStatus status={reminder} />}
     <div className="grid gap-3 sm:grid-cols-3">
       <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Encours</p><p className="mt-1 text-lg font-bold text-foreground">{formatCurrency(data.outstandingCents)}</p></div>
       <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Échu impayé</p><p className={`mt-1 text-lg font-bold ${data.overdueCents ? "text-destructive" : "text-foreground"}`}>{formatCurrency(data.overdueCents)}</p>{data.maxOverdueDays > 0 && <p className="text-xs text-destructive">jusqu’à {data.maxOverdueDays} j de retard</p>}</div>
@@ -149,4 +154,20 @@ export function NegotiatedPricesCard({ customerId }: { customerId: number }) {
       <Button disabled={!productId || !toCents(price) || save.isPending} onClick={() => save.mutate({ customerId, productId: Number(productId), priceCents: toCents(price) })}><Plus className="mr-1.5 h-4 w-4" />Enregistrer</Button>
     </div>}
   </CardContent></Card>;
+}
+
+const REMINDER_CHANNELS: Record<string, string> = { whatsapp: "WhatsApp", sms: "SMS", email: "e-mail", call: "appel", visit: "visite" };
+/** Ligne de suivi des relances sur le compte client. */
+function ReminderStatus({ status }: { status: { entry: null | { due: boolean; reason: string | null; nextOn: string | null; stepLabel: string | null; promise: { promisedDate: string; amountCents: number } | null; lastReminder: { channel: string; createdAt: Date | string } | null }; pausedUntil: string | null; disabled: boolean } }) {
+  const day = (value: string) => value.split("-").reverse().join("/");
+  const entry = status.entry;
+  const parts: string[] = [];
+  if (status.disabled) parts.push("Ce client n’est jamais relancé");
+  else if (entry?.due) parts.push(`À relancer aujourd’hui (${entry.stepLabel})`);
+  else if (entry?.promise) parts.push(`Promesse : ${formatCurrency(entry.promise.amountCents)} pour le ${day(entry.promise.promisedDate)}`);
+  else if (entry?.reason === "paused" && status.pausedUntil) parts.push(`Relances en pause jusqu’au ${day(status.pausedUntil)}`);
+  else if (entry?.nextOn) parts.push(`Prochaine relance le ${day(entry.nextOn)}`);
+  if (entry?.lastReminder) parts.push(`dernière relance le ${new Date(entry.lastReminder.createdAt).toLocaleDateString("fr-FR")} par ${REMINDER_CHANNELS[entry.lastReminder.channel] ?? entry.lastReminder.channel}`);
+  if (!parts.length) return null;
+  return <Link href="/relances" className={`block rounded-lg px-3 py-2 text-sm ${entry?.due ? "bg-warning-soft text-warning" : "bg-muted/60 text-muted-foreground"} hover:underline`}>{parts.join(" · ")}</Link>;
 }

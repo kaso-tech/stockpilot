@@ -111,7 +111,7 @@ export const companySyncHealth = mysqlTable("companySyncHealth", {
 export const automationJobRuns = mysqlTable("automationJobRuns", {
   id: int("id").autoincrement().primaryKey(),
   companyId: int("companyId").notNull(),
-  jobType: mysqlEnum("jobType", ["backup", "payment_due_reminders"]).notNull(),
+  jobType: mysqlEnum("jobType", ["backup", "payment_due_reminders", "customer_reminders"]).notNull(),
   periodKey: varchar("periodKey", { length: 48 }).notNull(),
   correlationId: varchar("correlationId", { length: 64 }).notNull(),
   status: mysqlEnum("status", ["running", "success", "failed", "skipped"]).notNull().default("running"),
@@ -897,9 +897,70 @@ export const customers = mysqlTable("customers", {
   paymentTermDays: int("paymentTermDays"),
   /** Crédit suspendu : le client ne peut plus acheter à crédit. */
   creditBlocked: boolean("creditBlocked").notNull().default(false),
+  /** Relances de paiement : suspendues jusqu'à cette date (AAAA-MM-JJ), ou jamais pour ce client. */
+  remindersPausedUntil: varchar("remindersPausedUntil", { length: 10 }),
+  remindersDisabled: boolean("remindersDisabled").notNull().default(false),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
+
+/** Relances de paiement des clients : calendrier, modèles de messages et envoi automatique des e-mails. */
+export const customerReminderSettings = mysqlTable("customerReminderSettings", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  enabled: boolean("enabled").notNull().default(false),
+  /** Étapes : décalage en jours par rapport à l'échéance (−3 = 3 jours avant) et ton du message. */
+  stepsJson: text("stepsJson"),
+  /** Modèles par ton (JSON : friendly, firm, final) ; vide = texte par défaut. */
+  templatesJson: text("templatesJson"),
+  /** En dessous de ce reste dû, pas de relance. */
+  minAmountCents: int("minAmountCents").notNull().default(0),
+  emailAutomatic: boolean("emailAutomatic").notNull().default(false),
+  /** Heure d'envoi automatique (UTC, 0–23). */
+  sendHour: int("sendHour").notNull().default(8),
+  scheduleCronTaskUid: varchar("scheduleCronTaskUid", { length: 120 }),
+  scheduleNextAt: timestamp("scheduleNextAt"),
+  lastRunAt: timestamp("lastRunAt"),
+  lastRunSummary: varchar("lastRunSummary", { length: 300 }),
+  updatedByUserId: int("updatedByUserId"),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("customer_reminder_settings_company_unique").on(table.companyId), index("customer_reminder_settings_task_idx").on(table.scheduleCronTaskUid)]);
+
+/** Relance faite à un client (une étape du calendrier, sur un canal). */
+export const customerReminders = mysqlTable("customerReminders", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  customerId: int("customerId").notNull(),
+  /** Échéance de référence (la plus ancienne due) et étape atteinte : une nouvelle dette repart du début. */
+  anchorDue: varchar("anchorDue", { length: 10 }).notNull(),
+  stepOffset: int("stepOffset").notNull(),
+  channel: mysqlEnum("channel", ["whatsapp", "sms", "email", "call", "visit"]).notNull(),
+  status: mysqlEnum("status", ["sent", "failed"]).notNull().default("sent"),
+  amountCents: int("amountCents").notNull(),
+  invoiceCount: int("invoiceCount").notNull().default(0),
+  message: text("message"),
+  note: varchar("note", { length: 500 }),
+  errorMessage: varchar("errorMessage", { length: 300 }),
+  /** NULL = envoi automatique. */
+  createdByUserId: int("createdByUserId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("customer_reminders_company_customer_idx").on(table.companyId, table.customerId, table.anchorDue), index("customer_reminders_company_created_idx").on(table.companyId, table.createdAt)]);
+
+/** Promesse de paiement d'un client : suspend les relances jusqu'à la date promise. */
+export const customerPaymentPromises = mysqlTable("customerPaymentPromises", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  customerId: int("customerId").notNull(),
+  promisedDate: varchar("promisedDate", { length: 10 }).notNull(),
+  amountCents: int("amountCents").notNull(),
+  /** Reste dû au moment de la promesse : la promesse est tenue si le reste dû baisse d'au moins le montant promis. */
+  owedAtPromiseCents: int("owedAtPromiseCents").notNull(),
+  note: varchar("note", { length: 500 }),
+  status: mysqlEnum("status", ["open", "kept", "broken", "cancelled"]).notNull().default("open"),
+  resolvedAt: timestamp("resolvedAt"),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("customer_payment_promises_company_customer_idx").on(table.companyId, table.customerId, table.status)]);
 
 /** Prix négocié d'un produit pour un client (grossiste, revendeur) : remplace le tarif détail ou gros et ses paliers. */
 export const customerPrices = mysqlTable("customerPrices", {

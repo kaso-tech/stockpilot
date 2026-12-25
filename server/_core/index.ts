@@ -10,6 +10,7 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { runScheduledBackup } from "../scheduledBackups";
 import { runScheduledPaymentDueReminders } from "../scheduledPaymentDueReminders";
+import { runScheduledCustomerReminders } from "../scheduledCustomerReminders";
 import { registerGoogleDriveRoutes } from "../googleDriveRoutes";
 import { serveStatic, setupVite } from "./vite";
 import { ensureAdminFallbackPasswordSeed } from "../adminFallbackSeed";
@@ -59,6 +60,7 @@ async function startServer() {
   registerGoogleDriveRoutes(app);
   app.post("/api/scheduled/backup", runScheduledBackup);
   app.post("/api/scheduled/payment-due-reminders", runScheduledPaymentDueReminders);
+  app.post("/api/scheduled/customer-reminders", runScheduledCustomerReminders);
   // tRPC API
   app.use(
     "/api/trpc",
