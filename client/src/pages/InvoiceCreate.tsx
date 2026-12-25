@@ -988,7 +988,7 @@ export default function InvoiceCreate({
                   <ProductImage product={product} className="h-14 w-14 text-lg" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{product.name}</span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{product.reference} · {product.productType === "service" ? "Service" : `Stock ${formatQuantity(product.quantity)}`}</span><ExpiryBadge product={product} className="mt-1" /><AuthorizationBadge type={product.authorizationType} className="ml-1 mt-0.5" />
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{product.reference} · {product.productType === "service" ? "Service" : `Stock ${formatQuantity(product.quantity)}`}</span><ExpiryBadge product={product} className="mt-1" /><AuthorizationBadge type={product.regulationProfileName} className="ml-1 mt-0.5" />
                     <span className="mt-1 block font-semibold text-primary">{formatCurrency(basePrice(product))}</span>
                     {showWholesale && !isWholesaleCustomer && <WholesalePriceLine product={product} className="mt-0.5" />}
                     {isWholesaleCustomer && product.wholesalePriceCents > 0 && <span className="mt-0.5 block text-xs text-muted-foreground">Prix de gros · détail {formatCurrency(product.retailPriceCents)}</span>}

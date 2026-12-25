@@ -771,6 +771,20 @@
       "when": 1798176654583,
       "tag": "0109_authorizations",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "5",
+      "when": 1798179749352,
+      "tag": "0110_regulation_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "5",
+      "when": 1798179757980,
+      "tag": "0111_drop_product_authorization_type",
+      "breakpoints": true
     }
   ]
 }

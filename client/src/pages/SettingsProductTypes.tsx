@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { trpc } from "@/lib/trpc";
 import { OPTIONAL_PRODUCT_TYPES, PRODUCT_TYPE_LABELS, type OptionalProductType } from "@shared/productTypes";
-import { Boxes, CalendarClock, ChevronLeft, Layers, Package, Save, ScanBarcode, Tags, Wrench } from "lucide-react";
+import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
@@ -46,6 +46,7 @@ export default function SettingsProductTypes() {
       </div>}
       <div className="flex justify-end pt-2"><Button onClick={() => save.mutate({ enabled, variantsEnabled: variants, ...(alertInvalid ? {} : { expiryAlertDays: alertValue }) })} disabled={!dirty || alertInvalid || save.isPending}><Save className="h-4 w-4" />{save.isPending ? "Enregistrement…" : "Enregistrer"}</Button></div>
     </CardContent></Card>
+    <RegulatedProductsCard />
     <Card><CardContent className="flex gap-3 p-5 text-sm text-muted-foreground"><Tags className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>Pour demander des informations propres à un métier (marque, dosage, garantie, matière…), ajoutez des <strong className="text-foreground">caractéristiques</strong> à vos catégories dans <Link href="/categories" className="font-medium text-primary hover:underline">Catégories</Link>.</p></CardContent></Card>
   </div>;
 }
@@ -58,4 +59,18 @@ function TypeRow({ type, checked, disabled = false, count, onChange }: { type: k
     <div className="flex min-w-0 gap-3"><Icon className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><div className="min-w-0"><label htmlFor={id} className="text-sm font-semibold text-foreground">{info.label}</label><p className="mt-1 text-xs text-muted-foreground">{info.description}</p><p className="mt-1 text-xs text-faint">{info.examples}{count ? ` · ${count} produit${count > 1 ? "s" : ""}` : ""}</p></div></div>
     <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
   </div>;
+}
+
+/** Produits réglementés (matériel militaire, médicaments sur ordonnance…) : enregistré immédiatement, masqué par défaut. */
+function RegulatedProductsCard() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.authorizations.settings.useQuery();
+  const save = trpc.authorizations.saveSettings.useMutation({ onSuccess: async result => { await Promise.all([utils.authorizations.settings.invalidate(), utils.authorizations.summary.invalidate()]); toast.success(result.enabled ? "Produits réglementés activés." : "Produits réglementés désactivés."); }, onError: error => toast.error(error.message) });
+  return <Card><CardContent className="space-y-3 p-6">
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex min-w-0 gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><ShieldCheck className="h-5 w-5" /></span><div className="min-w-0"><label htmlFor="regulated-enabled" className="font-semibold text-card-foreground">Produits réglementés</label><p className="mt-1 text-sm text-muted-foreground">Pour les produits soumis à autorisation : matériel militaire et de sécurité, médicaments sur ordonnance, boissons alcoolisées, produits phytosanitaires… Vente réservée aux acheteurs qui présentent un document valable, autorisation de l’entreprise suivie et registre des opérations.</p></div></div>
+      <Switch id="regulated-enabled" checked={Boolean(data?.enabled)} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ enabled })} />
+    </div>
+    {data?.enabled && <Link href="/reglementations" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Configurer les profils et autorisations<ChevronRight className="h-4 w-4" /></Link>}
+  </CardContent></Card>;
 }

@@ -1,22 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { matchAuthorizations, missingAuthorizationMessage, missingCustomerAuthorizationTypes, MISSING_AUTHORIZATION_PREFIX, requiredAuthorizationTypes } from "./authorizations";
+import { MISSING_AUTHORIZATION_PREFIX, REGULATION_TEMPLATES, bestAuthorization, describeAuthorization, missingCustomerMessage, missingCustomerProfiles, requiresCompanyAuthorizationFor, suggestedValidUntil } from "./authorizations";
 
-describe("autorisations des produits réglementés", () => {
-  it("regroupe les types exigés sans tenir compte de la casse ni des accents", () => {
-    expect(requiredAuthorizationTypes([{ authorizationType: "Ordonnance médicale" }, { authorizationType: "ordonnance  medicale" }, { authorizationType: null }, { authorizationType: "Licence" }])).toEqual(["Ordonnance médicale", "Licence"]);
+describe("produits réglementés", () => {
+  it("un seul des documents acceptés suffit, s'il est encore valable", () => {
+    const military = REGULATION_TEMPLATES.find(template => template.key === "military")!;
+    const types = military.acceptedDocuments.map(item => item.type);
+    const records = [
+      { id: 1, type: "Carte professionnelle FDS", number: "C-12", validUntil: "2026-11-30" },
+      { id: 2, type: "agrément matériel militaire et de sécurité", number: "AG-7", validUntil: "2027-05-01" },
+    ];
+    expect(bestAuthorization(types, records, "2026-12-25")?.number).toBe("AG-7");
+    expect(bestAuthorization(types, [records[0]!], "2026-12-25")).toBeNull();
+    expect(bestAuthorization(types, [{ type: "Carte professionnelle FDS", number: "C-13", validUntil: null }], "2026-12-25")?.number).toBe("C-13");
   });
 
-  it("n'accepte qu'une autorisation encore valide à la date du jour", () => {
-    const records = [{ id: 1, type: "Licence", number: "A", validUntil: "2026-12-01" }, { id: 2, type: "licence", number: "B", validUntil: null }];
-    expect(matchAuthorizations(["Licence"], records, "2026-12-25").covered.get("Licence")?.number).toBe("B");
-    const expiredOnly = matchAuthorizations(["Licence"], [records[0]!], "2026-12-25");
-    expect(expiredOnly.missing).toEqual(["Licence"]);
-    expect(matchAuthorizations(["Licence"], [{ type: "Licence", number: "C", validUntil: "2026-12-25" }], "2026-12-25").missing).toEqual([]);
+  it("l'autorisation de l'entreprise peut viser la vente, l'achat ou les deux", () => {
+    expect(requiresCompanyAuthorizationFor("both", "sale")).toBe(true);
+    expect(requiresCompanyAuthorizationFor("purchase", "sale")).toBe(false);
+    expect(requiresCompanyAuthorizationFor("sale", "sale")).toBe(true);
+    expect(requiresCompanyAuthorizationFor("none", "purchase")).toBe(false);
   });
 
-  it("le dialogue de caisse retrouve les types manquants dans le message du serveur", () => {
-    expect(missingCustomerAuthorizationTypes(missingAuthorizationMessage(["Ordonnance médicale", "Licence"], "customer"))).toEqual(["Ordonnance médicale", "Licence"]);
-    expect(missingCustomerAuthorizationTypes(missingAuthorizationMessage(["Licence"], "company"))).toBeNull();
-    expect(missingCustomerAuthorizationTypes(`${MISSING_AUTHORIZATION_PREFIX} Licence. Sélectionnez d’abord le client : ces produits ne se vendent qu’à un client identifié.`)).toBeNull();
+  it("propose la date de fin d'une autorisation annuelle", () => {
+    expect(suggestedValidUntil("2026-03-15", 12)).toBe("2027-03-14");
+    expect(suggestedValidUntil("2026-03-15", null)).toBeNull();
+  });
+
+  it("le dialogue de caisse retrouve les profils dans le message du serveur", () => {
+    expect(missingCustomerProfiles(`${missingCustomerMessage(["Matériel militaire et de sécurité", "Médicaments sur ordonnance"])} (client : SAWADOGO)`)).toEqual(["Matériel militaire et de sécurité", "Médicaments sur ordonnance"]);
+    expect(missingCustomerProfiles(`${MISSING_AUTHORIZATION_PREFIX} Matériel militaire. Sélectionnez d’abord le client : ces produits ne se vendent qu’à un acheteur identifié.`)).toBeNull();
+  });
+
+  it("décrit le document présenté pour le registre", () => {
+    expect(describeAuthorization({ type: "Carte professionnelle FDS", number: "C-12", holderName: "SAWADOGO Ali", details: { registrationNumber: "55 120", corps: "Gendarmerie nationale" }, validUntil: "2028-01-31" }))
+      .toBe("Carte professionnelle FDS n° C-12 · SAWADOGO Ali · Matricule 55 120 · Corps / service Gendarmerie nationale · valable jusqu’au 31/01/2028");
   });
 });

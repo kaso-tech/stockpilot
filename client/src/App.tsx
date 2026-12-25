@@ -173,6 +173,7 @@ function DashboardRouter() {
         <Route path={"/fournisseurs"} component={Suppliers} />
         <Route path={"/alertes"} component={Alerts} />
         <Route path={"/peremptions"} component={Expiry} />
+        <Route path={"/reglementations"} component={Authorizations} />
         <Route path={"/autorisations"} component={Authorizations} />
         <Route path={"/stock-variantes"} component={VariantStock} />
         <Route path={"/numeros-serie"} component={Serials} />

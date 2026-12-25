@@ -141,7 +141,7 @@ export default function PointOfSale() {
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [purchaseListOpen, setPurchaseListOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
-  const regulatedCart = cart.some(item => catalogProducts.find(product => product.id === item.productId)?.authorizationType);
+  const regulatedCart = cart.some(item => catalogProducts.find(product => product.id === item.productId)?.regulationProfileId);
   const { data: regulatedCustomers = [] } = trpc.commerce.customers.list.useQuery(undefined, { enabled: regulatedCart });
   // Sur téléphone, le panier reste une barre de total pour laisser la place aux produits.
   const [cartCollapsed, setCartCollapsed] = useState(true);
@@ -428,7 +428,7 @@ export default function PointOfSale() {
       if (authorizationPrompt.handle(error, documents => draft.mutate({ ...variables, authorizationDocuments: documents }))) return;
       const fallback = offlineDraftRef.current;
       // Un produit réglementé exige la vérification du serveur : pas de vente hors connexion.
-      const regulated = variables.items.some(item => catalogProducts.find(product => product.id === item.productId)?.authorizationType);
+      const regulated = variables.items.some(item => catalogProducts.find(product => product.id === item.productId)?.regulationProfileId);
       if (isNetworkFailure(error) && regulated) { toast.error("Ce panier contient un produit réglementé : la vente exige une connexion pour vérifier l’autorisation du client."); return; }
       if (isNetworkFailure(error) && fallback && !recalled) {
         void confirmServerUnreachable();
@@ -761,7 +761,7 @@ export default function PointOfSale() {
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">{product.reference} · {stockLabel(product)}</p>
                       {!isOnline && product.productType !== "service" && <p className="mt-1 text-xs font-medium text-warning">Stock estimé : {estimatedQuantity} {product.unit}{pendingQuantity ? ` · ${pendingQuantity} en attente` : ""}</p>}
                       {product.priceTiers?.length ? <p className="mt-1 text-xs font-medium text-primary">Paliers dès {product.priceTiers[0].minQuantity} {product.unit}</p> : null}
-                      <ExpiryBadge product={product} className="mt-1" /><AuthorizationBadge type={product.authorizationType} className="mt-1" />
+                      <ExpiryBadge product={product} className="mt-1" /><AuthorizationBadge type={product.regulationProfileName} className="mt-1" />
                       {productIsLowStock && <p className="mt-1 inline-flex w-fit items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Seuil {formatQuantity(product.minimumQuantity)}</p>}
                       {showWholesale && <WholesalePriceLine product={product} className="mt-1" />}<div className="mt-auto flex items-center justify-between pt-2"><span className="font-semibold text-primary">{formatCurrency(product.retailPriceCents)}</span><span className="grid h-7 w-7 place-items-center rounded-full bg-primary-soft text-primary"><Plus className="h-4 w-4" /></span></div>
                     </div>

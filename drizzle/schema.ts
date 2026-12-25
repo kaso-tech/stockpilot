@@ -406,8 +406,8 @@ export const products = mysqlTable("products", {
   productType: mysqlEnum("productType", ["standard", "lot", "service", "serial"]).notNull().default("standard"),
   /** Vente au poids ou à la mesure : quantités décimales autorisées (2,5 kg, 1,75 m). */
   decimalQuantities: boolean("decimalQuantities").notNull().default(false),
-  /** Produit réglementé : type d'autorisation exigé à l'achat et à la vente (ex. « Ordonnance », « Licence armes ») ; null = libre. */
-  authorizationType: varchar("authorizationType", { length: 80 }),
+  /** Produit réglementé : profil qui fixe les autorisations exigées à l'achat et à la vente ; null = libre. */
+  regulationProfileId: int("regulationProfileId"),
   /** Garantie en mois, comptée à partir de la vente (profil numéro de série). */
   warrantyMonths: int("warrantyMonths"),
   /** Code-barres imprimé ou du fabricant (EAN-13, Code 128…), lu en caisse en plus de la référence. */
@@ -567,6 +567,23 @@ export const stockLotWriteOffs = mysqlTable("stockLotWriteOffs", {
 }, table => [index("stock_lot_write_offs_company_created_idx").on(table.companyId, table.createdAt)]);
 
 /**
+ * Profil réglementaire : autorisation exigée de l'entreprise (vente, achat ou les deux) et documents acceptés de
+ * l'acheteur (un seul suffit : carte professionnelle FDS ou agrément d'entreprise…).
+ */
+export const regulationProfiles = mysqlTable("regulationProfiles", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  name: varchar("name", { length: 120 }).notNull(),
+  companyAuthorizationType: varchar("companyAuthorizationType", { length: 80 }),
+  companyAuthorizationScope: mysqlEnum("companyAuthorizationScope", ["none", "sale", "purchase", "both"]).notNull().default("both"),
+  /** Durée habituelle de l'autorisation de l'entreprise (ex. 12 mois renouvelables). */
+  companyAuthorizationMonths: int("companyAuthorizationMonths"),
+  acceptedDocuments: json("acceptedDocuments").$type<Array<{ type: string; holder: "person" | "company"; fields: string[] }>>().notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [index("regulation_profiles_company_idx").on(table.companyId)]);
+
+/**
  * Autorisations d'achat (détenues par l'entreprise) ou de vente (détenues par un client : ordonnance, licence, agrément)
  * exigées pour les produits réglementés.
  */
@@ -580,6 +597,12 @@ export const authorizations = mysqlTable("authorizations", {
   issuer: varchar("issuer", { length: 160 }),
   /** AAAA-MM-JJ ; null = sans date de fin. */
   validUntil: varchar("validUntil", { length: 10 }),
+  /** AAAA-MM-JJ : date de délivrance (renouvellements). */
+  issuedAt: varchar("issuedAt", { length: 10 }),
+  /** Titulaire (nom de l'agent, raison sociale de l'entreprise agréée…). */
+  holderName: varchar("holderName", { length: 160 }),
+  /** Champs propres au document : matricule, corps, grade, unité, IFU, RCCM… */
+  details: json("details").$type<Record<string, string>>(),
   notes: varchar("notes", { length: 500 }),
   createdByUserId: int("createdByUserId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
@@ -852,6 +875,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   expiryAlertDays: int("expiryAlertDays").notNull().default(30),
   /** Produits à variantes (tailles, couleurs…) proposés dans le catalogue. */
   variantsEnabled: boolean("variantsEnabled").notNull().default(false),
+  /** Produits réglementés (matériel militaire, médicaments sur ordonnance…) : masqué tant que l'entreprise ne l'active pas. */
+  regulatedProductsEnabled: boolean("regulatedProductsEnabled").notNull().default(false),
   vatEnabled: boolean("vatEnabled").notNull().default(false),
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   defaultDeliveryFeeCents: int("defaultDeliveryFeeCents").notNull().default(0),
