@@ -13,6 +13,7 @@ export function routePermission(path: string): Permission | null {
   if (/^\/agents(\/|$)/.test(pathname)) return "team.view";
   if (/^\/(depenses|echeances|tresorerie)(\/|$)/.test(pathname)) return "expenses.manage";
   if (/^\/journal(\/|$)/.test(pathname)) return "audit.view";
+  if (/^\/rentabilite(\/|$)/.test(pathname)) return "accounting.export";
   if (/^\/pilotage-entrepots(\/|$)/.test(pathname)) return "settings.manage";
   if (/^\/donnees(\/|$)/.test(pathname)) return "settings.manage";
   if (/^\/sauvegardes(\/|$)/.test(pathname)) return "backups.manage";

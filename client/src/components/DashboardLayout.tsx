@@ -95,6 +95,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Truck,
+  TrendingUp,
   TriangleAlert,
   UserRound,
   Warehouse,
@@ -112,7 +113,7 @@ type MenuItem = { icon: typeof LayoutDashboard; label: string; path: string };
 type MenuSection = { label: string; items: MenuItem[] };
 
 const menuSections: MenuSection[] = [
-  { label: "Pilotage", items: [{ icon: LayoutDashboard, label: "Vue d’ensemble", path: "/" }, { icon: LayoutDashboard, label: "Pilotage consolidé", path: "/pilotage-entrepots" }, { icon: TriangleAlert, label: "Alertes", path: "/alertes" }] },
+  { label: "Pilotage", items: [{ icon: LayoutDashboard, label: "Vue d’ensemble", path: "/" }, { icon: LayoutDashboard, label: "Pilotage consolidé", path: "/pilotage-entrepots" }, { icon: TrendingUp, label: "Rentabilité", path: "/rentabilite" }, { icon: TriangleAlert, label: "Alertes", path: "/alertes" }] },
   { label: "Ventes", items: [{ icon: ShoppingCart, label: "Vente Rapide", path: "/pos" }, { icon: ReceiptText, label: "Tickets", path: "/tickets" }, { icon: ReceiptText, label: "Factures", path: "/factures" }, { icon: FileText, label: "Devis", path: "/devis" }, { icon: ClipboardList, label: "Commandes", path: "/commandes" }, { icon: Truck, label: "Tournées", path: "/tournees" }, { icon: UserRound, label: "Clients", path: "/clients" }, { icon: HandCoins, label: "Créances", path: "/creances" }] },
   { label: "Stocks & logistique", items: [{ icon: PackageSearch, label: "Produits", path: "/produits" }, { icon: Warehouse, label: "Entrepôts", path: "/entrepots" }, { icon: CalendarClock, label: "Péremptions", path: "/peremptions" }, { icon: ShieldCheck, label: "Réglementations", path: "/reglementations" }, { icon: Package, label: "Consignes", path: "/consignes" }, { icon: Factory, label: "Production", path: "/production" }, { icon: Layers, label: "Stock par variante", path: "/stock-variantes" }, { icon: ScanBarcode, label: "Numéros de série", path: "/numeros-serie" }, { icon: Tags, label: "Étiquettes", path: "/etiquettes" }, { icon: ArrowLeftRight, label: "Transferts", path: "/transferts-stock" }, { icon: ArrowLeftRight, label: "Mouvements", path: "/mouvements" }, { icon: ClipboardCheck, label: "Inventaires", path: "/inventaires" }, { icon: Truck, label: "Fournisseurs", path: "/fournisseurs" }, { icon: FileText, label: "Bons de commande", path: "/bons-commande" }, { icon: Boxes, label: "Catégories", path: "/categories" }, { icon: Ruler, label: "Unités", path: "/unites" }] },
   { label: "Équipe & finance", items: [{ icon: UsersRound, label: "Équipe & paie", path: "/agents" }, { icon: WalletCards, label: "Dépenses", path: "/depenses" }, { icon: CalendarClock, label: "À payer", path: "/echeances" }, { icon: Landmark, label: "Trésorerie", path: "/tresorerie" }, { icon: WalletCards, label: "Caisse & comptabilité", path: "/comptabilite" }] },
