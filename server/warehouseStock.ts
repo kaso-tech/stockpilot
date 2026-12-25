@@ -63,7 +63,9 @@ export async function debitWarehouseStock(tx: DbTransaction, companyId: number |
   const allLots = await tx.select().from(stockLots).where(and(companyScope(stockLots.companyId, companyId), eq(stockLots.warehouseId, warehouseId), eq(stockLots.productId, productId), gt(stockLots.quantity, 0))).orderBy(sql`${stockLots.expiryDate} IS NULL`, sql`${stockLots.expiryDate} ASC`, stockLots.receivedAt).for("update");
   const sourceStock = (await tx.select().from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), eq(warehouseStocks.warehouseId, warehouseId), eq(warehouseStocks.productId, productId))).limit(1))[0];
   let lots = allLots;
-  if (options.excludeExpired) {
+  // Seuls les produits « Lot et péremption » sont bloqués à la date de péremption.
+  const tracksExpiry = options.excludeExpired && (await tx.select({ productType: products.productType }).from(products).where(and(companyScope(products.companyId, companyId), eq(products.id, productId))).limit(1))[0]?.productType === "lot";
+  if (tracksExpiry) {
     const today = todayIso();
     const expiredQuantity = allLots.filter((lot: { expiryDate: string | null }) => isExpired(lot.expiryDate, today)).reduce((sum: number, lot: { quantity: number }) => roundQty(sum + lot.quantity), 0);
     lots = allLots.filter((lot: { expiryDate: string | null }) => !isExpired(lot.expiryDate, today));

@@ -43,7 +43,7 @@ async function lotsWithin(db: any, user: any, horizonDays: number, warehouseId?:
   const limit = addDaysIso(today, Math.max(horizonDays, 365));
   const rows = await db.select({ id: stockLots.id, lotNumber: stockLots.lotNumber, expiryDate: stockLots.expiryDate, quantity: stockLots.quantity, unitCostCents: stockLots.unitCostCents, receivedAt: stockLots.receivedAt, warehouseId: stockLots.warehouseId, warehouseName: warehouses.name, productId: products.id, productName: products.name, reference: products.reference, unit: products.unit, categoryId: products.categoryId, purchasePriceCents: products.purchasePriceCents })
     .from(stockLots).innerJoin(products, eq(products.id, stockLots.productId)).innerJoin(warehouses, eq(warehouses.id, stockLots.warehouseId))
-    .where(and(companyScope(stockLots.companyId, user.companyId), companyScope(products.companyId, user.companyId), companyScope(warehouses.companyId, user.companyId), gt(stockLots.quantity, 0), isNotNull(stockLots.expiryDate), lte(stockLots.expiryDate, limit), ...(ids ? [inArray(stockLots.warehouseId, ids)] : [])))
+    .where(and(companyScope(stockLots.companyId, user.companyId), companyScope(products.companyId, user.companyId), companyScope(warehouses.companyId, user.companyId), gt(stockLots.quantity, 0), isNotNull(stockLots.expiryDate), lte(stockLots.expiryDate, limit), eq(products.productType, "lot"), ...(ids ? [inArray(stockLots.warehouseId, ids)] : [])))
     .orderBy(stockLots.expiryDate, warehouses.name).limit(1000);
   return {
     alert,

@@ -149,12 +149,16 @@ async function productExpirySnapshot(db: any, companyId: number | null, warehous
     db.select({ productId: stockLots.productId, quantity: stockLots.quantity, expiryDate: stockLots.expiryDate }).from(stockLots).where(and(companyScope(stockLots.companyId, companyId), gt(stockLots.quantity, 0), isNotNull(stockLots.expiryDate), ...(warehouseId ? [eq(stockLots.warehouseId, warehouseId)] : []))),
     db.select({ expiryAlertDays: saleSettings.expiryAlertDays }).from(saleSettings).where(companyScope(saleSettings.companyId, companyId)).limit(1),
     db.select({ id: productCategories.id, expiryAlertDays: productCategories.expiryAlertDays }).from(productCategories).where(companyScope(productCategories.companyId, companyId)),
-    db.select({ id: products.id, categoryId: products.categoryId }).from(products).where(companyScope(products.companyId, companyId)),
+    db.select({ id: products.id, categoryId: products.categoryId, productType: products.productType }).from(products).where(companyScope(products.companyId, companyId)),
   ]);
+  // La péremption ne concerne que les produits « Lot et péremption » : un lot daté resté sur un produit standard
+  // (saisie facultative d'avant le suivi par lot) ne le rend ni périmé ni bloqué.
+  const lotProducts = new Set((catalog as Array<{ id: number; productType: string }>).filter(product => product.productType === "lot").map(product => product.id));
   const result = new Map<number, typeof NO_EXPIRY>();
   if (!lots?.length) return result;
   const today = todayIso();
   for (const lot of lots as Array<{ productId: number; quantity: number; expiryDate: string }>) {
+    if (!lotProducts.has(lot.productId)) continue;
     const current = result.get(lot.productId) ?? { ...NO_EXPIRY };
     if (lot.expiryDate < today) current.expiredQuantity += lot.quantity;
     else if (!current.nextExpiryDate || lot.expiryDate < current.nextExpiryDate) current.nextExpiryDate = lot.expiryDate;
