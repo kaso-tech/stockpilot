@@ -79,7 +79,7 @@ export async function applyCreditPolicy(tx: Tx, actor: Actor, input: { sale: { i
 
 /** Prix négociés d'un client, par produit. */
 export async function customerPriceMap(db: Tx, companyId: number | null, customerId: number | null | undefined, productIds?: number[]) {
-  if (!customerId) return new Map<number, number>();
+  if (!customerId || !(await creditSettings(db, companyId)).enabled) return new Map<number, number>();
   const rows = await db.select({ productId: customerPrices.productId, priceCents: customerPrices.priceCents }).from(customerPrices).where(and(companyScope(customerPrices.companyId, companyId), eq(customerPrices.customerId, customerId), productIds ? inArray(customerPrices.productId, productIds.length ? productIds : [0]) : sql`1=1`));
   return new Map<number, number>(rows.map((row: any) => [row.productId, row.priceCents]));
 }

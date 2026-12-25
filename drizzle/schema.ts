@@ -928,6 +928,39 @@ export const customerPayments = mysqlTable("customerPayments", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => [uniqueIndex("customer_payments_company_operation_unique").on(table.companyId, table.operationId), index("customer_payments_company_customer_idx").on(table.companyId, table.customerId)]);
 
+/** Commande client : ce que le client a demandé, au prix convenu, livrée en une ou plusieurs fois (chaque livraison = une facture). */
+export const customerOrders = mysqlTable("customerOrders", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  orderNumber: varchar("orderNumber", { length: 40 }).notNull(),
+  customerId: int("customerId").notNull(),
+  warehouseId: int("warehouseId").notNull(),
+  /** open = en cours ; closed = soldée (reliquat abandonné) ; cancelled = annulée avant toute livraison. */
+  status: mysqlEnum("status", ["open", "closed", "cancelled"]).notNull().default("open"),
+  /** Date de livraison souhaitée (AAAA-MM-JJ). */
+  expectedDate: varchar("expectedDate", { length: 10 }),
+  deliveryAddress: text("deliveryAddress"),
+  note: text("note"),
+  totalCents: int("totalCents").notNull().default(0),
+  operationId: varchar("operationId", { length: 80 }).notNull(),
+  createdByUserId: int("createdByUserId").notNull(),
+  closedReason: varchar("closedReason", { length: 300 }),
+  closedAt: timestamp("closedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("customer_orders_company_operation_unique").on(table.companyId, table.operationId), uniqueIndex("customer_orders_company_number_unique").on(table.companyId, table.orderNumber), index("customer_orders_company_status_idx").on(table.companyId, table.status), index("customer_orders_company_customer_idx").on(table.companyId, table.customerId)]);
+
+export const customerOrderItems = mysqlTable("customerOrderItems", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("orderId").notNull(),
+  productId: int("productId").notNull(),
+  productName: varchar("productName", { length: 200 }).notNull(),
+  unit: varchar("unit", { length: 40 }),
+  quantity: qty("quantity").notNull(),
+  unitPriceCents: int("unitPriceCents").notNull(),
+  position: int("position").notNull().default(0),
+}, table => [index("customer_order_items_order_idx").on(table.orderId)]);
+
 export const agents = mysqlTable("agents", {
   id: int("id").autoincrement().primaryKey(),
   companyId: int("companyId").notNull(),
@@ -1054,6 +1087,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   productionEnabled: boolean("productionEnabled").notNull().default(false),
   /** Comptes clients : plafond de crédit, délais de paiement, créances et tarifs négociés (grossistes). */
   customerCreditEnabled: boolean("customerCreditEnabled").notNull().default(false),
+  /** Commandes clients et bons de livraison (désactivé par défaut). */
+  customerOrdersEnabled: boolean("customerOrdersEnabled").notNull().default(false),
   /** Délai de paiement par défaut (jours) d'une vente à crédit. */
   defaultPaymentTermDays: int("defaultPaymentTermDays").notNull().default(30),
   /** Refuser un nouveau crédit tant que le client a une facture échue impayée. */
@@ -1111,6 +1146,9 @@ export const sales = mysqlTable("sales", {
   deliveryAddress: text("deliveryAddress"),
   /** Échéance (AAAA-MM-JJ) d'une vente laissée à crédit, d'après le délai de paiement du client. */
   dueDate: varchar("dueDate", { length: 10 }),
+  /** Facture d'une livraison de commande client, et numéro du bon de livraison. */
+  customerOrderId: int("customerOrderId"),
+  deliveryNoteNumber: varchar("deliveryNoteNumber", { length: 40 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   voidedAt: timestamp("voidedAt"),
   /** Motif d’annulation (ex. ticket annulé en caisse : « client parti »). */
@@ -1136,7 +1174,7 @@ export const sales = mysqlTable("sales", {
   /** Articles remis au client après paiement, et par qui. */
   handedOverAt: timestamp("handedOverAt"),
   handedOverBy: int("handedOverBy"),
-}, table => [index("sales_company_created_idx").on(table.companyId, table.createdAt), index("sales_company_status_idx").on(table.companyId, table.status), index("sales_offline_user_idx").on(table.offlineOperationId, table.sellerUserId)]);
+}, table => [index("sales_company_created_idx").on(table.companyId, table.createdAt), index("sales_company_status_idx").on(table.companyId, table.status), index("sales_offline_user_idx").on(table.offlineOperationId, table.sellerUserId), index("sales_customer_order_idx").on(table.customerOrderId)]);
 
 export const expenses = mysqlTable("expenses", {
   id: int("id").autoincrement().primaryKey(),
@@ -1318,6 +1356,8 @@ export const saleItems = mysqlTable("saleItems", {
   productId: int("productId").notNull(),
   productName: varchar("productName", { length: 200 }).notNull(),
   productReference: varchar("productReference", { length: 80 }).notNull(),
+  /** Ligne de commande client livrée par cette ligne de facture. */
+  customerOrderItemId: int("customerOrderItemId"),
   quantity: qty("quantity").notNull(),
   unitPriceCents: int("unitPriceCents").notNull(),
   purchasePriceCents: int("purchasePriceCents").notNull(),
@@ -1344,7 +1384,7 @@ export const saleItems = mysqlTable("saleItems", {
   /** Taux et montant TVA figés lors de la création de la vente, après remise globale. */
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   vatCents: int("vatCents").notNull().default(0),
-}, table => [index("sale_items_sale_idx").on(table.saleId), index("sale_items_product_idx").on(table.productId)]);
+}, table => [index("sale_items_sale_idx").on(table.saleId), index("sale_items_product_idx").on(table.productId), index("sale_items_order_item_idx").on(table.customerOrderItemId)]);
 
 /** Compteur d’avoirs transactionnel, isolé par entreprise, série et année. */
 export const documentSequences = mysqlTable("documentSequences", {

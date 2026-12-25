@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { trpc } from "@/lib/trpc";
 import { OPTIONAL_PRODUCT_TYPES, PRODUCT_TYPE_LABELS, type OptionalProductType } from "@shared/productTypes";
-import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench, Factory, HandCoins } from "lucide-react";
+import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench, Factory, HandCoins, ClipboardList } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
@@ -51,6 +51,7 @@ export default function SettingsProductTypes() {
     <ReturnableContainersCard />
     <ProductionCard />
     <CustomerCreditCard />
+    <CustomerOrdersCard />
     <Card><CardContent className="flex gap-3 p-5 text-sm text-muted-foreground"><Tags className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>Pour demander des informations propres à un métier (marque, dosage, garantie, matière…), ajoutez des <strong className="text-foreground">caractéristiques</strong> à vos catégories dans <Link href="/categories" className="font-medium text-primary hover:underline">Catégories</Link>.</p></CardContent></Card>
   </div>;
 }
@@ -122,5 +123,18 @@ function CustomerCreditCard() {
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={current.blockCreditWhenOverdue} disabled={save.isPending} onChange={event => save.mutate({ ...current, blockCreditWhenOverdue: event.target.checked })} /><span>Refuser un nouveau crédit au client qui a une facture échue impayée</span></label>
       <Link href="/creances" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Voir les créances<ChevronRight className="h-4 w-4" /></Link>
     </div>}
+  </CardContent></Card>;
+}
+
+function CustomerOrdersCard() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.customerOrders.settings.useQuery();
+  const save = trpc.customerOrders.saveSettings.useMutation({ onSuccess: async result => { await utils.customerOrders.invalidate(); toast.success(result.enabled ? "Commandes clients activées." : "Commandes clients désactivées."); }, onError: error => toast.error(error.message) });
+  return <Card><CardContent className="space-y-3 p-6">
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex min-w-0 gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><ClipboardList className="h-5 w-5" /></span><div className="min-w-0"><label htmlFor="orders-enabled" className="font-semibold text-card-foreground">Commandes clients et bons de livraison</label><p className="mt-1 text-sm text-muted-foreground">Enregistrez ce que le client commande (au prix convenu), livrez en une ou plusieurs fois : chaque livraison crée sa facture et son bon de livraison à faire signer. Les agents commerciaux peuvent prendre des commandes.</p></div></div>
+      <Switch id="orders-enabled" checked={Boolean(data?.enabled)} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ enabled })} />
+    </div>
+    {data?.enabled && <Link href="/commandes" className="inline-flex items-center gap-1 border-t border-border pt-3 text-sm font-medium text-primary hover:underline">Voir les commandes<ChevronRight className="h-4 w-4" /></Link>}
   </CardContent></Card>;
 }
