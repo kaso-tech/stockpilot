@@ -21,6 +21,7 @@ import {
   agents,
   purchaseOrderItems,
   productPackagings,
+  authorizations,
   purchaseOrders,
   saleCommissions,
   saleItems,
@@ -65,6 +66,7 @@ import { loadPayrollOverview, payrollRouter } from "./routers/payroll";
 import { supplierBillsRouter, syncBillForPurchaseOrder } from "./routers/supplierBills";
 import { duplicatesRouter } from "./routers/duplicates";
 import { expiryRouter } from "./routers/expiry";
+import { assertPurchaseAuthorizations, authorizationsRouter } from "./routers/authorizations";
 import { productModelsRouter } from "./routers/productModels";
 import { serialsRouter } from "./routers/serials";
 import { packagingsRouter } from "./routers/packagings";
@@ -175,6 +177,8 @@ const productInput = z.object({
   minimumQuantity: quantitySchema({ min: "zero" }),
   /** Vente au poids ou à la mesure : quantités décimales (2,5 kg, 1,75 m). */
   decimalQuantities: z.boolean().optional(),
+  /** Produit réglementé : type d'autorisation exigé (vide = vente et achat libres). */
+  authorizationType: z.string().trim().max(80).nullable().optional().transform(value => value === undefined ? undefined : value || null),
   /** Taux personnalisé facultatif en points de base (jusqu’à 100 %). */
   vatRateBasisPoints: z.number().int().min(0).max(10_000).nullable().optional(),
   warehouseId: z.number().int().positive().optional(),
@@ -334,6 +338,7 @@ export const appRouter = router({
   supplierBills: supplierBillsRouter,
   duplicates: duplicatesRouter,
   expiry: expiryRouter,
+  authorizations: authorizationsRouter,
   productModels: productModelsRouter,
   serials: serialsRouter,
   packagings: packagingsRouter,
@@ -1060,6 +1065,8 @@ export const appRouter = router({
         const unitPriceCents = item.unitPriceCents ?? product.purchasePriceCents;
         return { product, quantity: item.quantity, unitPriceCents, lineTotalCents: Math.round(item.quantity * unitPriceCents), packagingFields: {} };
       });
+      // Produits réglementés : l'entreprise doit détenir une autorisation d'achat valide.
+      await assertPurchaseAuthorizations(db, ctx.user.companyId, selected.map(item => item.product));
       const subtotalCents = selected.reduce((sum, item) => sum + item.lineTotalCents, 0);
       const totals = calculateCommercialTotals({ subtotalCents, vatRateBasisPoints: settings?.vatEnabled ? settings.vatRateBasisPoints : 0, deliveryFeeCents: input.deliveryFeeCents });
       const orderNumber = `BC-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
@@ -1138,6 +1145,7 @@ export const appRouter = router({
           const product = (await tx.select().from(products).where(and(eq(products.id, item.productId), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
           if (!product) throw new TRPCError({ code: "NOT_FOUND", message: `Produit ${item.productName} introuvable.` });
           assertStockTracked(product, "une réception");
+          if (receivedNow > 0) await assertPurchaseAuthorizations(tx, ctx.user.companyId, [product]);
           { const invalid = Number.isInteger(item.quantity) ? quantityError(product, receivedNow) : null; if (invalid) throw new TRPCError({ code: "BAD_REQUEST", message: invalid }); }
           // Profil « Lot et péremption » : chaque entrée garde son lot et sa date.
           if (receivedNow > 0 && product.productType === "lot") { const lot = lotByItemId.get(item.id); if (!lot?.lotNumber || !lot.expiryDate) throw new TRPCError({ code: "BAD_REQUEST", message: `${item.productName} : le numéro de lot et la date de péremption sont obligatoires.` }); }
@@ -1259,6 +1267,7 @@ export const appRouter = router({
         if (input.resource === "products") images = await deleteProductsInTx(tx, ctx.user.companyId, ids);
         if (input.resource === "suppliers") await tx.delete(suppliers).where(and(inArray(suppliers.id, ids), companyScope(suppliers.companyId, ctx.user.companyId)));
         if (input.resource === "customers") await tx.delete(customers).where(and(inArray(customers.id, ids), companyScope(customers.companyId, ctx.user.companyId)));
+        if (input.resource === "customers") await tx.delete(authorizations).where(and(eq(authorizations.holder, "customer"), inArray(authorizations.customerId, ids), companyScope(authorizations.companyId, ctx.user.companyId)));
         const labels = preview.eligible.map(candidate => candidate.label).join(" · ");
         await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Suppression groupée", entityType: input.resource === "products" ? "Produits" : input.resource === "suppliers" ? "Fournisseurs" : "Clients", entityId: null, detail: `${ids.length} élément(s) supprimé(s)${preview.blocked.length ? `, ${preview.blocked.length} conservé(s) (historique)` : ""} : ${labels.slice(0, 1400)}` });
         return { success: true, deletedCount: ids.length, skippedCount: preview.blocked.length + preview.missingIds.length };

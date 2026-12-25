@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  agentPayments, agents, payrollLines, payrollRuns, supplierBillPayments, supplierBills, treasurySettings, financeSettings, paymentApprovals, auditLogs, backupArchives, customers, expenseBudgets, expenses,
+  agentPayments, agents, authorizations, payrollLines, payrollRuns, supplierBillPayments, supplierBills, treasurySettings, financeSettings, paymentApprovals, auditLogs, backupArchives, customers, expenseBudgets, expenses,
   inventoryItems, inventorySessions, paymentDueBeneficiaryGroupMembers,
   paymentDueBeneficiaryGroups, paymentDueOccurrences, paymentDueReminderEvents,
   paymentDueSchedules, paymentDueSettlements, paymentDueTemplates, productCategories,
@@ -29,7 +29,7 @@ const snapshotSources: SnapshotSource[] = [
   { name: "productModels", table: productModels }, { name: "products", table: products }, { name: "productPriceTiers", table: productPriceTiers },
   { name: "warehouseStocks", table: warehouseStocks }, { name: "stockLots", table: stockLots }, { name: "stockLotWriteOffs", table: stockLotWriteOffs }, { name: "productSerials", table: productSerials }, { name: "productSerialEvents", table: productSerialEvents }, { name: "productPackagings", table: productPackagings }, { name: "warehouseReorderThresholds", table: warehouseReorderThresholds }, { name: "warehouseStockAlerts", table: warehouseStockAlerts },
   { name: "stockTransfers", table: stockTransfers }, { name: "stockTransferItems", table: stockTransferItems },
-  { name: "customers", table: customers }, { name: "agents", table: agents }, { name: "salesAgentWarehouseAssignments", table: salesAgentWarehouseAssignments },
+  { name: "customers", table: customers }, { name: "authorizations", table: authorizations }, { name: "agents", table: agents }, { name: "salesAgentWarehouseAssignments", table: salesAgentWarehouseAssignments },
   { name: "remunerationProfiles", table: remunerationProfiles }, { name: "saleSettings", table: saleSettings }, { name: "vatRatePresets", table: vatRatePresets },
   { name: "purchaseOrders", table: purchaseOrders }, { name: "purchaseOrderItems", table: purchaseOrderItems },
   { name: "sales", table: sales }, { name: "salePayments", table: salePayments }, { name: "saleItems", table: saleItems }, { name: "saleCommissions", table: saleCommissions }, { name: "saleReturns", table: saleReturns }, { name: "saleReturnItems", table: saleReturnItems }, { name: "documentSequences", table: documentSequences }, { name: "cashClosures", table: cashClosures },

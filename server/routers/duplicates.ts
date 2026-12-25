@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { auditLogs, customers, partyDuplicateDismissals, products, purchaseOrders, sales, stockMovements, supplierBills, suppliers } from "../../drizzle/schema";
+import { auditLogs, authorizations, customers, partyDuplicateDismissals, products, purchaseOrders, sales, stockMovements, supplierBills, suppliers } from "../../drizzle/schema";
 import { duplicateGroups, emailKey, nameKey, phoneKey, taxKey, type PartyKind, type PartyRecord } from "@shared/duplicates";
 import { companyScope } from "../companyScope";
 import { getDb } from "../db";
@@ -99,6 +99,7 @@ export const duplicatesRouter = router({
     await db.transaction(async tx => {
       if (input.kind === "customer") {
         await tx.update(sales).set({ customerId: keep.id }).where(and(inArray(sales.customerId, mergeIds), companyScope(sales.companyId, companyId)));
+        await tx.update(authorizations).set({ customerId: keep.id }).where(and(eq(authorizations.holder, "customer"), inArray(authorizations.customerId, mergeIds), companyScope(authorizations.companyId, companyId)));
         if (Object.keys(patch).length) await tx.update(customers).set(patch).where(and(eq(customers.id, keep.id), companyScope(customers.companyId, companyId)));
         await tx.delete(customers).where(and(inArray(customers.id, mergeIds), companyScope(customers.companyId, companyId)));
       } else {

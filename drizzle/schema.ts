@@ -406,6 +406,8 @@ export const products = mysqlTable("products", {
   productType: mysqlEnum("productType", ["standard", "lot", "service", "serial"]).notNull().default("standard"),
   /** Vente au poids ou à la mesure : quantités décimales autorisées (2,5 kg, 1,75 m). */
   decimalQuantities: boolean("decimalQuantities").notNull().default(false),
+  /** Produit réglementé : type d'autorisation exigé à l'achat et à la vente (ex. « Ordonnance », « Licence armes ») ; null = libre. */
+  authorizationType: varchar("authorizationType", { length: 80 }),
   /** Garantie en mois, comptée à partir de la vente (profil numéro de série). */
   warrantyMonths: int("warrantyMonths"),
   /** Code-barres imprimé ou du fabricant (EAN-13, Code 128…), lu en caisse en plus de la référence. */
@@ -563,6 +565,25 @@ export const stockLotWriteOffs = mysqlTable("stockLotWriteOffs", {
   createdByUserId: int("createdByUserId").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => [index("stock_lot_write_offs_company_created_idx").on(table.companyId, table.createdAt)]);
+
+/**
+ * Autorisations d'achat (détenues par l'entreprise) ou de vente (détenues par un client : ordonnance, licence, agrément)
+ * exigées pour les produits réglementés.
+ */
+export const authorizations = mysqlTable("authorizations", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  holder: mysqlEnum("holder", ["company", "customer"]).notNull(),
+  customerId: int("customerId"),
+  type: varchar("type", { length: 80 }).notNull(),
+  number: varchar("number", { length: 120 }).notNull(),
+  issuer: varchar("issuer", { length: 160 }),
+  /** AAAA-MM-JJ ; null = sans date de fin. */
+  validUntil: varchar("validUntil", { length: 10 }),
+  notes: varchar("notes", { length: 500 }),
+  createdByUserId: int("createdByUserId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("authorizations_company_holder_idx").on(table.companyId, table.holder, table.customerId)]);
 
 /** Seuil de réapprovisionnement spécifique à un produit dans un entrepôt. */
 export const warehouseReorderThresholds = mysqlTable("warehouseReorderThresholds", {
@@ -855,6 +876,8 @@ export const sales = mysqlTable("sales", {
   companyId: int("companyId").notNull(),
   invoiceNumber: varchar("invoiceNumber", { length: 60 }).notNull().unique(),
   creditNoteNumber: varchar("creditNoteNumber", { length: 60 }),
+  /** Autorisations présentées pour les produits réglementés (JSON : type, number, issuer, validUntil, holderName). */
+  authorizationsJson: text("authorizationsJson"),
   refundedAt: timestamp("refundedAt"),
   returnedCents: int("returnedCents").notNull().default(0),
   returnedCostCents: int("returnedCostCents").notNull().default(0),

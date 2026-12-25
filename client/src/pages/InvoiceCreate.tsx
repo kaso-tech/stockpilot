@@ -1,4 +1,5 @@
 import { CartSerials, SerialPickDialog } from "@/components/SerialFields";
+import { AuthorizationBadge, useAuthorizationPrompt } from "@/components/AuthorizationPrompt";
 import { QuantityInput } from "@/components/QuantityInput";
 import { formatQuantity, roundQty } from "@shared/quantity";
 import { ExpiryBadge } from "@/components/ExpiryBadge";
@@ -445,6 +446,8 @@ export default function InvoiceCreate({
       )
     );
   };
+  // Produits réglementés : document du client demandé puis document relancé.
+  const authorizationPrompt = useAuthorizationPrompt();
   const draft = trpc.transactions.createDraft.useMutation({
     onSuccess: result => {
       utils.transactions.list.invalidate();
@@ -459,7 +462,7 @@ export default function InvoiceCreate({
         }
       );
     },
-    onError: error => toast.error(error.message),
+    onError: (error, variables) => { if (!authorizationPrompt.handle(error, documents => draft.mutate({ ...variables, authorizationDocuments: documents }))) toast.error(error.message); },
   });
   const payload = () => ({
     channel: documentType,
@@ -603,6 +606,7 @@ export default function InvoiceCreate({
   );
   return (
     <div className="mx-auto max-w-5xl space-y-6">
+      {authorizationPrompt.dialog}
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-foreground">
@@ -984,7 +988,7 @@ export default function InvoiceCreate({
                   <ProductImage product={product} className="h-14 w-14 text-lg" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{product.name}</span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{product.reference} · {product.productType === "service" ? "Service" : `Stock ${formatQuantity(product.quantity)}`}</span><ExpiryBadge product={product} className="mt-1" />
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{product.reference} · {product.productType === "service" ? "Service" : `Stock ${formatQuantity(product.quantity)}`}</span><ExpiryBadge product={product} className="mt-1" /><AuthorizationBadge type={product.authorizationType} className="ml-1 mt-0.5" />
                     <span className="mt-1 block font-semibold text-primary">{formatCurrency(basePrice(product))}</span>
                     {showWholesale && !isWholesaleCustomer && <WholesalePriceLine product={product} className="mt-0.5" />}
                     {isWholesaleCustomer && product.wholesalePriceCents > 0 && <span className="mt-0.5 block text-xs text-muted-foreground">Prix de gros · détail {formatCurrency(product.retailPriceCents)}</span>}

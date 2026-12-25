@@ -764,6 +764,13 @@
       "when": 1798148671507,
       "tag": "0108_decimal_quantities",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "5",
+      "when": 1798176654583,
+      "tag": "0109_authorizations",
+      "breakpoints": true
     }
   ]
 }

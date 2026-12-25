@@ -1,4 +1,6 @@
 import { CartSerials, SerialPickDialog } from "@/components/SerialFields";
+import { SearchableSelect } from "@/components/SearchableSelect";
+import { AuthorizationBadge, useAuthorizationPrompt } from "@/components/AuthorizationPrompt";
 import { QuantityInput } from "@/components/QuantityInput";
 import { formatQuantity, roundQty } from "@shared/quantity";
 import { parseSerialsJson } from "@shared/serials";
@@ -62,6 +64,7 @@ import {
   XCircle,
   PackageCheck,
   Printer,
+  ShieldCheck,
 } from "lucide-react";
 import { formatQueueNumber, playAlert } from "@/lib/notifySound";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -120,6 +123,8 @@ export default function PointOfSale() {
   const hasSeparateCashier = capabilities.data?.hasCashier ?? false;
   const myTickets = trpc.posTickets.mine.useQuery({ warehouseId: selectedWarehouseId ?? 0 }, { enabled: Boolean(selectedWarehouseId), refetchInterval: 5_000 });
   const [holdLabel, setHoldLabel] = useState("");
+  /** Client identifié : obligatoire seulement si le panier contient un produit réglementé. */
+  const [regulatedCustomerId, setRegulatedCustomerId] = useState("");
   const [sentTicket, setSentTicket] = useState<{ saleId: number; queueNumber: number | null; invoiceNumber: string; label: string; totalCents: number; items: Array<{ name: string; quantity: number }> } | null>(null);
   const { data: sellerDiscountPermissions } =
     trpc.sellerDiscountPermissions.get.useQuery(undefined, {
@@ -136,6 +141,8 @@ export default function PointOfSale() {
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [purchaseListOpen, setPurchaseListOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const regulatedCart = cart.some(item => catalogProducts.find(product => product.id === item.productId)?.authorizationType);
+  const { data: regulatedCustomers = [] } = trpc.commerce.customers.list.useQuery(undefined, { enabled: regulatedCart });
   // Sur téléphone, le panier reste une barre de total pour laisser la place aux produits.
   const [cartCollapsed, setCartCollapsed] = useState(true);
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -395,6 +402,7 @@ export default function PointOfSale() {
     });
   const clearCart = () => {
     setCart([]);
+    setRegulatedCustomerId("");
     setInvoiceDiscount(noDiscount);
     setCartCollapsed(true);
     setRecalled(null);
@@ -406,6 +414,8 @@ export default function PointOfSale() {
   const abandonDraft = trpc.transactions.removeDraft.useMutation({ onSuccess: () => utils.transactions.list.invalidate(), onError: () => undefined });
   // Brouillon hors connexion préparé à chaque encaissement : utilisé si le serveur ne répond pas.
   const offlineDraftRef = useRef<{ draft: OfflinePosDraft; totalCents: number } | null>(null);
+  // Produits réglementés : document du client demandé puis vente relancée.
+  const authorizationPrompt = useAuthorizationPrompt();
   const draft = trpc.transactions.createDraft.useMutation({
     onSuccess: result => {
       utils.transactions.list.invalidate();
@@ -414,8 +424,12 @@ export default function PointOfSale() {
       else freshDraftId.current = result.id;
       setCheckoutSale({ ...result, channel: "pos" });
     },
-    onError: error => {
+    onError: (error, variables) => {
+      if (authorizationPrompt.handle(error, documents => draft.mutate({ ...variables, authorizationDocuments: documents }))) return;
       const fallback = offlineDraftRef.current;
+      // Un produit réglementé exige la vérification du serveur : pas de vente hors connexion.
+      const regulated = variables.items.some(item => catalogProducts.find(product => product.id === item.productId)?.authorizationType);
+      if (isNetworkFailure(error) && regulated) { toast.error("Ce panier contient un produit réglementé : la vente exige une connexion pour vérifier l’autorisation du client."); return; }
       if (isNetworkFailure(error) && fallback && !recalled) {
         void confirmServerUnreachable();
         toast.warning("Serveur injoignable : la vente est enregistrée hors connexion et sera envoyée au retour du réseau.");
@@ -432,7 +446,7 @@ export default function PointOfSale() {
       toast.success(`Panier${holdLabel.trim() ? ` « ${holdLabel.trim()} »` : ""} mis de côté.`, { description: "Il n’est pas visible en caisse. Reprenez-le quand le client revient." });
       clearCart();
     },
-    onError: error => toast.error(error.message),
+    onError: (error, variables) => { if (!authorizationPrompt.handle(error, documents => savePendingTicket.mutate({ ...variables, authorizationDocuments: documents }))) toast.error(error.message); },
   });
   const openCheckout = useCallback(() => {
     if (!cart.length)
@@ -481,7 +495,7 @@ export default function PointOfSale() {
       holdLabel: holdLabel.trim() || null,
       replacesSaleId: recalled?.id,
       warehouseId: selectedWarehouseId ?? undefined,
-      customerId: null,
+      customerId: regulatedCart && regulatedCustomerId ? Number(regulatedCustomerId) : null,
       salesAgentId: null,
       cashierId: null,
       note: null,
@@ -512,6 +526,7 @@ export default function PointOfSale() {
       setCart(items.map(item => { const packaging = item.packagingId ? products.find(product => product.id === item.productId)?.packagings.find(value => value.id === item.packagingId) : undefined; const units = packaging?.unitsPerPackage ?? 1; return { productId: item.productId, quantity: packaging && item.quantity % units === 0 ? item.quantity / units : item.quantity, ...(packaging && item.quantity % units === 0 ? { packagingId: packaging.id } : {}), discount: toForm(item.discountType, item.discountValue), serialNumbers: parseSerialsJson(item.serialsJson) }; }));
       setInvoiceDiscount(toForm(detail.invoiceDiscountType, detail.invoiceDiscountValue));
       if (settings?.vatEnabled) setPosApplyVat(detail.vatCents > 0);
+      setRegulatedCustomerId(detail.customerId ? String(detail.customerId) : "");
       setRecalled({ id: detail.id, invoiceNumber: detail.invoiceNumber });
       setHoldLabel(detail.holdLabel ?? "");
       setCartCollapsed(false);
@@ -553,7 +568,7 @@ export default function PointOfSale() {
       setSentTicket({ saleId: result.id, queueNumber: result.queueNumber ?? null, invoiceNumber: result.invoiceNumber, label: holdLabel.trim(), totalCents: result.totalCents, items: lines.map(line => ({ name: line.product.name, quantity: line.quantity })) });
       clearCart();
     },
-    onError: error => toast.error(error.message),
+    onError: (error, variables) => { if (!authorizationPrompt.handle(error, documents => sendToCashierMutation.mutate({ ...variables, authorizationDocuments: documents }))) toast.error(error.message); },
   });
   /** Envoie le panier terminé en caisse : il reçoit un numéro du jour et apparaît dans la file du caissier. */
   const sendToCashier = () => {
@@ -565,7 +580,7 @@ export default function PointOfSale() {
       holdLabel: holdLabel.trim() || null,
       replacesSaleId: recalled?.id,
       warehouseId: selectedWarehouseId ?? undefined,
-      customerId: null,
+      customerId: regulatedCart && regulatedCustomerId ? Number(regulatedCustomerId) : null,
       salesAgentId: null,
       cashierId: null,
       note: null,
@@ -590,7 +605,7 @@ export default function PointOfSale() {
       holdLabel: holdLabel.trim() || null,
       replacesSaleId: recalled?.id,
       warehouseId: selectedWarehouseId ?? undefined,
-      customerId: null,
+      customerId: regulatedCart && regulatedCustomerId ? Number(regulatedCustomerId) : null,
       salesAgentId: null,
       cashierId: null,
       note: null,
@@ -672,6 +687,7 @@ export default function PointOfSale() {
         {vatCents > 0 && <div className="flex items-center justify-between"><span>TVA ({vatRatesLabel(vatBreakdown.byRate.filter(rate => rate.vatCents > 0).map(rate => rate.vatRateBasisPoints)) || `${(vatRateBasisPoints / 100).toFixed(2)} %`})</span><span>{formatCurrency(vatCents)}</span></div>}
       </div>
       <div className="flex items-baseline justify-between"><span className="text-sm font-medium text-foreground">Total TTC</span><span className="text-2xl font-bold tracking-tight text-foreground">{formatCurrency(totalCents)}</span></div>
+      {regulatedCart && <div className="space-y-1"><SearchableSelect ariaLabel="Client du produit réglementé" value={regulatedCustomerId} onValueChange={setRegulatedCustomerId} placeholder="Client * (produit réglementé)" searchPlaceholder="Nom ou téléphone du client" options={regulatedCustomers.map(item => ({ value: String(item.id), label: item.name, hint: item.phone ?? null, keywords: [item.phone, item.taxNumber, item.email] }))} /><p className="flex items-center gap-1 text-xs text-warning"><ShieldCheck className="h-3 w-3 shrink-0" />Produit réglementé : client identifié et autorisation exigés.</p></div>}
       <Input aria-label="Repère du client" value={holdLabel} onChange={event => setHoldLabel(event.target.value)} maxLength={80} placeholder="Repère du client (facultatif) : Awa, monsieur en bleu…" className="h-9 bg-card text-sm" />
       {canCheckoutHere ? <>
         <Button onClick={openCheckout} disabled={!cart.length || draft.isPending} className="h-12 w-full text-base">{draft.isPending ? "Préparation…" : <><Keyboard className="h-4 w-4" />{isOnline ? "Encaisser" : "Encaisser hors connexion"}<span className="ml-1 rounded bg-primary-foreground/15 px-1.5 py-0.5 text-xs">F9</span></>}</Button>
@@ -695,6 +711,7 @@ export default function PointOfSale() {
   );
   return (
     <div className="mx-auto max-w-[1600px] pb-24 md:pb-0">
+      {authorizationPrompt.dialog}
       <div className={`grid items-start gap-5 ${showCart ? "md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]" : ""}`}>
         <div className="min-w-0 space-y-4">
           <header className="flex flex-wrap items-end justify-between gap-3">
@@ -744,7 +761,7 @@ export default function PointOfSale() {
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">{product.reference} · {stockLabel(product)}</p>
                       {!isOnline && product.productType !== "service" && <p className="mt-1 text-xs font-medium text-warning">Stock estimé : {estimatedQuantity} {product.unit}{pendingQuantity ? ` · ${pendingQuantity} en attente` : ""}</p>}
                       {product.priceTiers?.length ? <p className="mt-1 text-xs font-medium text-primary">Paliers dès {product.priceTiers[0].minQuantity} {product.unit}</p> : null}
-                      <ExpiryBadge product={product} className="mt-1" />
+                      <ExpiryBadge product={product} className="mt-1" /><AuthorizationBadge type={product.authorizationType} className="mt-1" />
                       {productIsLowStock && <p className="mt-1 inline-flex w-fit items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"><AlertTriangle className="h-3 w-3" />Seuil {formatQuantity(product.minimumQuantity)}</p>}
                       {showWholesale && <WholesalePriceLine product={product} className="mt-1" />}<div className="mt-auto flex items-center justify-between pt-2"><span className="font-semibold text-primary">{formatCurrency(product.retailPriceCents)}</span><span className="grid h-7 w-7 place-items-center rounded-full bg-primary-soft text-primary"><Plus className="h-4 w-4" /></span></div>
                     </div>
