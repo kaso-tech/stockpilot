@@ -4,11 +4,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trpc } from "@/lib/trpc";
 import { CORPS_SUGGESTIONS, fieldLabel, missingCustomerProfiles, type AcceptedDocument, type DocumentField } from "@shared/authorizations";
-import { ShieldCheck } from "lucide-react";
-import { useCallback, useState } from "react";
+import { compressDocumentScan } from "@/lib/productImage";
+import { storedFileUrl } from "@/lib/storedFileUrl";
+import { Camera, FileText, Loader2, ShieldCheck, X } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
+import { toast } from "sonner";
 
-export type AuthorizationDocumentDraft = { type: string; number: string; issuer: string | null; validUntil: string | null; holderName: string | null; details: Partial<Record<DocumentField, string>> | null };
-type DraftValues = { type: string; number: string; issuer: string; validUntil: string; fields: Partial<Record<DocumentField, string>> };
+export type AuthorizationDocumentDraft = { type: string; number: string; issuer: string | null; validUntil: string | null; holderName: string | null; details: Partial<Record<DocumentField, string>> | null; scanUrl?: string | null; scanName?: string | null };
+export type DocumentScan = { url: string; name: string };
+type DraftValues = { type: string; number: string; issuer: string; validUntil: string; fields: Partial<Record<DocumentField, string>>; scan?: DocumentScan | null };
 
 /**
  * Vente d'un produit réglementé : si le serveur réclame le document de l'acheteur, le demande (selon les documents
@@ -46,12 +50,13 @@ export function documentComplete(accepted: AcceptedDocument | undefined, values:
 export function toDocumentDraft(accepted: AcceptedDocument, values: DraftValues): AuthorizationDocumentDraft {
   const { holderName, ...details } = values.fields;
   const cleaned = Object.fromEntries(Object.entries(details).map(([key, value]) => [key, (value ?? "").trim()]).filter(([, value]) => value));
-  return { type: accepted.type, number: values.number.trim(), issuer: values.issuer.trim() || null, validUntil: values.validUntil || null, holderName: holderName?.trim() || null, details: Object.keys(cleaned).length ? cleaned : null };
+  return { type: accepted.type, number: values.number.trim(), issuer: values.issuer.trim() || null, validUntil: values.validUntil || null, holderName: holderName?.trim() || null, details: Object.keys(cleaned).length ? cleaned : null, ...(values.scan === undefined ? {} : { scanUrl: values.scan?.url ?? null, scanName: values.scan?.name ?? null }) };
 }
 
 export function AuthorizationDocumentsDialog({ profileNames, open, onOpenChange, onConfirm }: { profileNames: string[]; open: boolean; onOpenChange: (open: boolean) => void; onConfirm: (documents: AuthorizationDocumentDraft[]) => void }) {
   const { data: profiles = [] } = trpc.authorizations.profiles.useQuery(undefined, { enabled: open });
   const [values, setValues] = useState<Record<string, DraftValues>>({});
+  const [uploading, setUploading] = useState(0);
   const wanted = profileNames.map(name => profiles.find(profile => profile.name === name)).filter((profile): profile is NonNullable<typeof profile> => Boolean(profile));
   const valueOf = (name: string, firstType: string) => values[name] ?? { type: firstType, number: "", issuer: "", validUntil: "", fields: {} };
   const set = (name: string, firstType: string, patch: Partial<DraftValues>) => setValues(current => ({ ...current, [name]: { ...valueOf(name, firstType), ...patch } }));
@@ -85,11 +90,12 @@ export function AuthorizationDocumentsDialog({ profileNames, open, onOpenChange,
               </div>
               <DocumentFields accepted={accepted} idPrefix={id} values={current.fields} onChange={(field, value) => set(profile.name, firstType, { fields: { ...current.fields, [field]: value } })} />
               <div><Label htmlFor={`${id}-issuer`} className="text-xs text-muted-foreground">Délivré par</Label><Input id={`${id}-issuer`} value={current.issuer} onChange={event => set(profile.name, firstType, { issuer: event.target.value })} maxLength={160} placeholder="Ministère, état-major, médecin…" className="mt-1" /></div>
+              <DocumentScanField id={`${id}-scan`} value={current.scan ?? null} onChange={scan => set(profile.name, firstType, { scan })} onBusy={busy => setUploading(count => count + (busy ? 1 : -1))} />
             </>}
           </fieldset>;
         })}
       </div>
-      <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Annuler</Button><Button disabled={!complete} onClick={submit}><ShieldCheck className="mr-2 h-4 w-4" />Enregistrer et continuer</Button></DialogFooter>
+      <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Annuler</Button><Button disabled={!complete || uploading > 0} onClick={submit}><ShieldCheck className="mr-2 h-4 w-4" />Enregistrer et continuer</Button></DialogFooter>
     </DialogContent>
   </Dialog>;
 }
@@ -98,4 +104,39 @@ export function AuthorizationDocumentsDialog({ profileNames, open, onOpenChange,
 export function AuthorizationBadge({ type, className = "" }: { type?: string | null; className?: string }) {
   if (!type) return null;
   return <span className={`inline-flex w-fit items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning ${className}`}><ShieldCheck className="h-3 w-3 shrink-0" />{type}</span>;
+}
+
+/** Scan ou photo du document, facultatif : envoyé dès le choix, puis rattaché au document à l'enregistrement. */
+export function DocumentScanField({ id, value, onChange, onBusy }: { id: string; value: DocumentScan | null; onChange: (scan: DocumentScan | null) => void; onBusy?: (busy: boolean) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const upload = trpc.authorizations.uploadScan.useMutation();
+  const [busy, setBusy] = useState(false);
+  const pick = async (file?: File) => {
+    if (!file) return;
+    setBusy(true); onBusy?.(true);
+    try {
+      const dataUrl = await compressDocumentScan(file);
+      const result = await upload.mutateAsync({ dataUrl, filename: file.name.slice(0, 180) || "scan" });
+      onChange({ url: result.url, name: result.filename });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Envoi du scan impossible.");
+    } finally {
+      setBusy(false); onBusy?.(false);
+      if (input.current) input.current.value = "";
+    }
+  };
+  return <div>
+    <Label htmlFor={id} className="text-xs text-muted-foreground">Scan ou photo du document (facultatif)</Label>
+    <input ref={input} id={id} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="sr-only" onChange={event => void pick(event.target.files?.[0])} />
+    {value ? <div className="mt-1 flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm">
+      <FileText className="h-4 w-4 shrink-0 text-primary" /><a href={storedFileUrl(value.url) ?? value.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate font-medium text-primary hover:underline">{value.name}</a>
+      <Button type="button" variant="ghost" size="sm" aria-label="Retirer le scan" onClick={() => onChange(null)}><X className="h-4 w-4" /></Button>
+    </div> : <Button type="button" variant="outline" size="sm" className="mt-1 w-full justify-center" disabled={busy} onClick={() => input.current?.click()}>{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Camera className="mr-2 h-4 w-4" />}{busy ? "Envoi…" : "Photographier ou joindre le document"}</Button>}
+  </div>;
+}
+
+/** Lien « Voir le scan » d'un document enregistré. */
+export function ScanLink({ url, className = "" }: { url?: string | null; className?: string }) {
+  if (!url) return null;
+  return <a href={storedFileUrl(url) ?? url} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline ${className}`}><FileText className="h-3.5 w-3.5" />Voir le scan</a>;
 }

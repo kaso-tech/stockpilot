@@ -58,7 +58,7 @@ export const REGULATION_TEMPLATES: Array<Omit<RegulationProfileShape, "id"> & { 
 
 export type AuthorizationRecord = { id?: number; type: string; number: string; issuer?: string | null; validUntil?: string | null; holderName?: string | null; details?: Record<string, string> | null };
 /** Copie conservée sur la vente : ce qui a été présenté, même si la fiche du client change ensuite. */
-export type SaleAuthorization = { authorizationId?: number; profile?: string; type: string; number: string; issuer: string | null; validUntil: string | null; holderName: string | null; details?: Record<string, string> | null };
+export type SaleAuthorization = { authorizationId?: number; profile?: string; type: string; number: string; issuer: string | null; validUntil: string | null; holderName: string | null; details?: Record<string, string> | null; scanUrl?: string | null };
 
 /** Clé de comparaison : « Carte  professionnelle fds » = « Carte professionnelle FDS ». */
 export function authorizationKey(type: string | null | undefined): string {

@@ -1,4 +1,4 @@
-import { DocumentFields, documentComplete, toDocumentDraft } from "@/components/AuthorizationPrompt";
+import { DocumentFields, DocumentScanField, ScanLink, documentComplete, toDocumentDraft, type DocumentScan } from "@/components/AuthorizationPrompt";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -11,8 +11,8 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 
-type Row = { id: number; customerId: number | null; customerName?: string | null; type: string; number: string; issuer: string | null; issuedAt: string | null; validUntil: string | null; holderName: string | null; details: unknown; notes: string | null };
-type Form = { id?: number; type: string; number: string; issuer: string; issuedAt: string; validUntil: string; notes: string; fields: Partial<Record<DocumentField, string>> };
+type Row = { id: number; customerId: number | null; customerName?: string | null; type: string; number: string; issuer: string | null; issuedAt: string | null; validUntil: string | null; holderName: string | null; details: unknown; scanUrl?: string | null; scanName?: string | null; notes: string | null };
+type Form = { id?: number; type: string; number: string; issuer: string; issuedAt: string; validUntil: string; notes: string; fields: Partial<Record<DocumentField, string>>; scan: DocumentScan | null };
 
 const formatDate = (value: string) => value.split("-").reverse().join("/");
 
@@ -34,6 +34,7 @@ export function AuthorizationList({ holder, customerId, canManage, emptyText }: 
   const { data: profiles = [] } = trpc.authorizations.profiles.useQuery();
   const editable = canManage && (holder === "company" || Boolean(customerId));
   const [form, setForm] = useState<Form | null>(null);
+  const [uploading, setUploading] = useState(0);
   // Types proposés : autorisations exigées de l'entreprise, ou documents acceptés des acheteurs.
   const companyTypes = Array.from(new Map(profiles.filter(profile => profile.companyAuthorizationType && profile.companyAuthorizationScope !== "none").map(profile => [authorizationKey(profile.companyAuthorizationType), { type: profile.companyAuthorizationType!, months: profile.companyAuthorizationMonths }])).values());
   const acceptedDocuments = Array.from(new Map(profiles.flatMap(profile => profile.acceptedDocuments).map(item => [authorizationKey(item.type), item as AcceptedDocument])).values());
@@ -43,18 +44,18 @@ export function AuthorizationList({ holder, customerId, canManage, emptyText }: 
   const refresh = async () => { await Promise.all([utils.authorizations.list.invalidate(), utils.authorizations.summary.invalidate()]); };
   const save = trpc.authorizations.save.useMutation({ onSuccess: async () => { await refresh(); setForm(null); toast.success("Autorisation enregistrée."); }, onError: error => toast.error(error.message) });
   const remove = trpc.authorizations.remove.useMutation({ onSuccess: async () => { await refresh(); toast.success("Autorisation supprimée."); }, onError: error => toast.error(error.message) });
-  const blank = (type = typeOptions[0] ?? ""): Form => ({ type, number: "", issuer: "", issuedAt: holder === "company" ? todayIso() : "", validUntil: "", notes: "", fields: {} });
+  const blank = (type = typeOptions[0] ?? ""): Form => ({ type, number: "", issuer: "", issuedAt: holder === "company" ? todayIso() : "", validUntil: "", notes: "", fields: {}, scan: null });
   const submit = () => {
     if (!form) return;
     if (form.type.trim().length < 2) return toast.error("Indiquez le type d’autorisation.");
     if (!form.number.trim()) return toast.error("Indiquez le numéro du document.");
     if (accepted && !documentComplete(accepted, form)) return toast.error("Complétez les informations du titulaire.");
     const draft = accepted ? toDocumentDraft(accepted, form) : { type: form.type.trim(), number: form.number.trim(), issuer: form.issuer.trim() || null, validUntil: form.validUntil || null, holderName: null, details: null };
-    save.mutate({ ...(form.id ? { id: form.id } : {}), holder, customerId: customerId ?? null, ...draft, issuer: form.issuer.trim() || null, issuedAt: form.issuedAt || null, notes: form.notes.trim() || null });
+    save.mutate({ ...(form.id ? { id: form.id } : {}), holder, customerId: customerId ?? null, ...draft, scanUrl: form.scan?.url ?? null, scanName: form.scan?.name ?? null, issuer: form.issuer.trim() || null, issuedAt: form.issuedAt || null, notes: form.notes.trim() || null });
   };
-  const edit = (row: Row) => { const details = (row.details ?? {}) as Partial<Record<DocumentField, string>>; setForm({ id: row.id, type: row.type, number: row.number, issuer: row.issuer ?? "", issuedAt: row.issuedAt ?? "", validUntil: row.validUntil ?? "", notes: row.notes ?? "", fields: { ...details, ...(row.holderName ? { holderName: row.holderName } : {}) } }); };
+  const edit = (row: Row) => { const details = (row.details ?? {}) as Partial<Record<DocumentField, string>>; setForm({ id: row.id, type: row.type, number: row.number, issuer: row.issuer ?? "", issuedAt: row.issuedAt ?? "", validUntil: row.validUntil ?? "", notes: row.notes ?? "", scan: row.scanUrl ? { url: row.scanUrl, name: row.scanName ?? "Scan du document" } : null, fields: { ...details, ...(row.holderName ? { holderName: row.holderName } : {}) } }); };
   // Renouvellement : nouvelle autorisation du même type ; l'ancienne reste dans l'historique.
-  const renew = (row: Row) => setForm({ ...blank(row.type), issuer: row.issuer ?? "", fields: {} });
+  const renew = (row: Row) => setForm({ ...blank(row.type), issuer: row.issuer ?? "", fields: {}, scan: null });
   return <div className="space-y-3">
     {editable && <div className="flex justify-end"><Button size="sm" disabled={!typeOptions.length && holder === "customer"} onClick={() => setForm(blank())}><Plus className="mr-1.5 h-4 w-4" />{holder === "company" ? "Ajouter une autorisation" : "Ajouter un document"}</Button></div>}
     {isLoading ? <p className="py-6 text-center text-sm text-faint">Chargement…</p> : rows.length ? <div className="divide-y divide-border rounded-xl border border-border">
@@ -62,6 +63,7 @@ export function AuthorizationList({ holder, customerId, canManage, emptyText }: 
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground"><ShieldCheck className="h-4 w-4 shrink-0 text-primary" />{row.type}<AuthorizationStatus validUntil={row.validUntil} /></p>
           <p className="mt-0.5 text-xs text-muted-foreground">{describeAuthorization({ ...row, type: "", details: row.details as Record<string, string> | null, validUntil: null }).replace(/^ n° /, "N° ")}{row.issuedAt ? ` · délivrée le ${formatDate(row.issuedAt)}` : ""}</p>
+          <ScanLink url={row.scanUrl} className="mt-0.5" />
           {!customerId && holder === "customer" && row.customerId && <Link href={`/clients/${row.customerId}`} className="mt-0.5 inline-block text-xs font-medium text-primary hover:underline">{row.customerName ?? "Client"}</Link>}
         </div>
         {editable && <div className="flex shrink-0 gap-1">{holder === "company" && <Button variant="ghost" size="sm" onClick={() => renew(row)}><RefreshCw className="mr-1 h-4 w-4" />Renouveler</Button>}<Button variant="ghost" size="sm" aria-label={`Modifier ${row.type}`} onClick={() => edit(row)}><Edit3 className="h-4 w-4" /></Button><Button variant="ghost" size="sm" aria-label={`Supprimer ${row.type}`} disabled={remove.isPending} onClick={() => { if (window.confirm(`Supprimer « ${row.type} » n° ${row.number} ?`)) remove.mutate({ id: row.id }); }}><Trash2 className="h-4 w-4 text-destructive" /></Button></div>}
@@ -82,9 +84,10 @@ export function AuthorizationList({ holder, customerId, canManage, emptyText }: 
           </div>
           {accepted && <DocumentFields accepted={accepted} idPrefix="authorization" values={form.fields} onChange={(field, value) => setForm({ ...form, fields: { ...form.fields, [field]: value } })} />}
           <div><Label htmlFor="authorization-issuer" className="text-xs text-muted-foreground">Délivrée par</Label><Input id="authorization-issuer" maxLength={160} value={form.issuer} onChange={event => setForm({ ...form, issuer: event.target.value })} placeholder="Ministère de la Sécurité, état-major…" className="mt-1" /></div>
+          <DocumentScanField id="authorization-scan" value={form.scan} onChange={scan => setForm({ ...form, scan })} onBusy={busy => setUploading(count => count + (busy ? 1 : -1))} />
           <div><Label htmlFor="authorization-notes" className="text-xs text-muted-foreground">Note</Label><Input id="authorization-notes" maxLength={500} value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} className="mt-1" /></div>
         </div>}
-        <DialogFooter><Button variant="outline" onClick={() => setForm(null)}>Annuler</Button><Button disabled={save.isPending} onClick={() => { if (form && holder === "company" && !form.validUntil) { const suggested = suggestedValidUntil(form.issuedAt, months); if (suggested) { form.validUntil = suggested; } } submit(); }}>Enregistrer</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" onClick={() => setForm(null)}>Annuler</Button><Button disabled={save.isPending || uploading > 0} onClick={() => { if (form && holder === "company" && !form.validUntil) { const suggested = suggestedValidUntil(form.issuedAt, months); if (suggested) { form.validUntil = suggested; } } submit(); }}>Enregistrer</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   </div>;

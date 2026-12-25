@@ -1,4 +1,5 @@
 import { AuthorizationList } from "@/components/AuthorizationList";
+import { ScanLink } from "@/components/AuthorizationPrompt";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -133,9 +134,10 @@ function RegisterPanel() {
     quantityLabel: `${row.direction === "exit" ? "−" : "+"}${formatQuantity(row.quantity)} ${row.unit}`,
     serials: row.serialNumbers.join(", "),
     document: row.documents.map(item => describeAuthorization(item)).join(" | "),
+    scanned: row.documents.some(item => item.scanUrl),
   })), [rows]);
-  const headers = ["Date", "Mouvement", "Référence", "Profil", "Produit", "Réf. produit", "Quantité", "N° de série", "Acheteur / fournisseur", "Document de l’acheteur", "Autorisation de l’entreprise", "Opérateur", "Entrepôt"];
-  const table = lines.map(line => [line.when, line.movement, line.reference, line.profile, line.productName, line.productReference, line.quantityLabel, line.serials, line.party, line.document, line.companyAuthorization ?? "", line.userName, line.warehouseName]);
+  const headers = ["Date", "Mouvement", "Référence", "Profil", "Produit", "Réf. produit", "Quantité", "N° de série", "Acheteur / fournisseur", "Document de l’acheteur", "Scan joint", "Autorisation de l’entreprise", "Opérateur", "Entrepôt"];
+  const table = lines.map(line => [line.when, line.movement, line.reference, line.profile, line.productName, line.productReference, line.quantityLabel, line.serials, line.party, line.document, line.direction === "exit" ? (line.scanned ? "Oui" : "Non") : "", line.companyAuthorization ?? "", line.userName, line.warehouseName]);
   const exportCsv = () => downloadCsv(`registre-reglemente-${from}-${to}.csv`, headers, table);
   const exportPdf = async () => {
     const { jsPDF } = await import("jspdf");
@@ -149,7 +151,7 @@ function RegisterPanel() {
     };
     head();
     for (const line of lines) {
-      const cells = [line.when, line.direction === "exit" ? "Sortie" : "Entrée", line.reference, `${line.productName} (${line.productReference})${line.serials ? `\nN° ${line.serials}` : ""}`, line.quantityLabel, line.party, line.document || "—", line.companyAuthorization ?? "—"];
+      const cells = [line.when, line.direction === "exit" ? "Sortie" : "Entrée", line.reference, `${line.productName} (${line.productReference})${line.serials ? `\nN° ${line.serials}` : ""}`, line.quantityLabel, line.party, line.document ? `${line.document}${line.scanned ? " (scan joint)" : ""}` : "—", line.companyAuthorization ?? "—"];
       const wrapped = cells.map((cell, index) => doc.splitTextToSize(cell, columns[index]!.width - 4) as string[]);
       const height = Math.max(...wrapped.map(cell => cell.length)) * 8 + 6;
       if (y + height > 570) { doc.addPage(); y = 40; head(); }
@@ -172,7 +174,7 @@ function RegisterPanel() {
       {lines.map((line, index) => <div key={`${line.direction}-${index}`} className="grid gap-1 p-3 text-sm sm:grid-cols-[150px_minmax(0,1fr)_minmax(0,1fr)]">
         <div><p className={`flex items-center gap-1 text-xs font-semibold ${line.direction === "exit" ? "text-destructive" : "text-success"}`}>{line.direction === "exit" ? <ArrowUpFromLine className="h-3.5 w-3.5" /> : <ArrowDownToLine className="h-3.5 w-3.5" />}{line.movement}</p><p className="text-xs text-muted-foreground">{line.when}</p>{line.saleId ? <Link href={`/factures/${line.saleId}`} className="text-xs font-medium text-primary hover:underline">{line.reference}</Link> : <p className="text-xs text-muted-foreground">{line.reference}</p>}</div>
         <div className="min-w-0"><p className="font-medium text-foreground">{line.productName} <span className="font-normal text-muted-foreground">{line.quantityLabel}</span></p><p className="text-xs text-muted-foreground">{line.profile}{line.serials ? ` · N° ${line.serials}` : ""}</p><p className="text-xs text-faint">{line.userName}{line.warehouseName ? ` · ${line.warehouseName}` : ""}</p></div>
-        <div className="min-w-0"><p className="text-foreground">{line.party || "—"}</p>{line.document && <p className="text-xs text-muted-foreground">{line.document}</p>}{line.companyAuthorization && <p className="text-xs text-faint">Entreprise : {line.companyAuthorization}</p>}</div>
+        <div className="min-w-0"><p className="text-foreground">{line.party || "—"}</p>{line.document && <p className="text-xs text-muted-foreground">{line.document}</p>}{line.documents.map(item => <ScanLink key={`${item.type}-${item.number}`} url={item.scanUrl} />)}{line.companyAuthorization && <p className="text-xs text-faint">Entreprise : {line.companyAuthorization}</p>}</div>
       </div>)}
     </div> : <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">Aucune opération sur des produits réglementés pour cette période.</p>}
   </CardContent></Card>;

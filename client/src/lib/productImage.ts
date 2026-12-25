@@ -107,3 +107,20 @@ export async function compressAvatarImage(file: File): Promise<string> {
   }
   throw new Error("La photo reste trop lourde après compression.");
 }
+
+export const DOCUMENT_SCAN_SIZE = 2000;
+export const DOCUMENT_SCAN_MAX_BYTES = 1200 * 1024;
+export const DOCUMENT_PDF_MAX_BYTES = 5 * 1024 * 1024;
+
+/** Scan d'un document (carte, agrément) : photo réduite et lisible, ou PDF tel quel (5 Mo). */
+export async function compressDocumentScan(file: File): Promise<string> {
+  if (file.type === "application/pdf") {
+    if (file.size > DOCUMENT_PDF_MAX_BYTES) throw new Error("Le PDF ne doit pas dépasser 5 Mo.");
+    return await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error("Fichier illisible.")); reader.readAsDataURL(file); });
+  }
+  if (!ACCEPTED.test(file.type)) throw new Error("Choisissez une photo (JPEG, PNG, WEBP) ou un PDF.");
+  if (file.size > PRODUCT_IMAGE_INPUT_MAX_BYTES) throw new Error("La photo dépasse 25 Mo.");
+  let source: LoadedImage;
+  try { source = await loadImage(file); } catch { throw new Error("Cette photo ne peut pas être lue par le navigateur."); }
+  try { return encode(source, DOCUMENT_SCAN_SIZE, DOCUMENT_SCAN_MAX_BYTES); } finally { source.close?.(); }
+}

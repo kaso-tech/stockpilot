@@ -11,6 +11,8 @@ import { addDaysIso, todayIso } from "@shared/expiry";
 import { can } from "@shared/permissions";
 import { companyScope } from "../companyScope";
 import { getDb } from "../db";
+import { storagePut } from "../storage";
+import { randomUUID } from "node:crypto";
 import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
 
 async function requireDb() {
@@ -34,12 +36,30 @@ export const authorizationDocumentInput = z.object({
   holderName: z.string().trim().max(160).nullable().optional(),
   details: detailsInput,
   notes: z.string().trim().max(500).nullable().optional(),
+  /** Absent : scan inchangé ; null : scan retiré. */
+  scanUrl: z.string().max(1024).nullable().optional(),
+  scanName: z.string().trim().max(180).nullable().optional(),
 });
 export type AuthorizationDocument = z.infer<typeof authorizationDocumentInput>;
 
 function cleanDetails(details: AuthorizationDocument["details"]): Record<string, string> | null {
   const entries = Object.entries(details ?? {}).map(([key, value]) => [key, (value ?? "").trim()] as const).filter(([, value]) => value);
   return entries.length ? Object.fromEntries(entries) : null;
+}
+
+const SCAN_TYPES: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+export const AUTHORIZATION_SCAN_MAX_BYTES = 5 * 1024 * 1024;
+
+/** Le scan doit avoir été envoyé par uploadScan pour cette entreprise : pas de lien vers un autre fichier. */
+export function isAuthorizationScanUrl(url: string, companyId: number | null) {
+  return companyId != null && new RegExp(`^/manus-storage/company/${companyId}/authorizations/[A-Za-z0-9_-]+\\.(pdf|jpg|png|webp)$`).test(url);
+}
+
+function scanValues(document: AuthorizationDocument, companyId: number | null) {
+  if (document.scanUrl === undefined) return {};
+  if (document.scanUrl === null) return { scanUrl: null, scanName: null };
+  if (!isAuthorizationScanUrl(document.scanUrl, companyId)) throw new TRPCError({ code: "BAD_REQUEST", message: "Scan du document invalide : envoyez-le à nouveau." });
+  return { scanUrl: document.scanUrl, scanName: document.scanName?.trim() || "Scan du document" };
 }
 
 function documentValues(document: AuthorizationDocument) {
@@ -97,6 +117,7 @@ export async function assertSaleAuthorizations(tx: Tx, actor: Actor, input: { cu
     if (!accepted) continue;
     const values = { ...documentValues(document), type: accepted.type };
     assertDocumentComplete(values, accepted);
+    Object.assign(values, scanValues(document, actor.companyId));
     const existing = (await tx.select({ id: authorizations.id }).from(authorizations).where(and(companyScope(authorizations.companyId, actor.companyId), eq(authorizations.holder, "customer"), eq(authorizations.customerId, customer.id), eq(authorizations.type, values.type), eq(authorizations.number, values.number))).limit(1))[0];
     if (existing) await tx.update(authorizations).set(values).where(eq(authorizations.id, existing.id));
     else await tx.insert(authorizations).values({ ...values, companyId: actor.companyId!, holder: "customer", customerId: customer.id, createdByUserId: actor.id });
@@ -107,7 +128,7 @@ export async function assertSaleAuthorizations(tx: Tx, actor: Actor, input: { cu
   for (const profile of profiles) {
     const record = bestAuthorization(profile.acceptedDocuments.map(item => item.type), records, today) as AuthorizationRow | null;
     if (!record) { missing.push(profile.name); continue; }
-    snapshot.push({ authorizationId: record.id, profile: profile.name, type: record.type, number: record.number, issuer: record.issuer ?? null, validUntil: record.validUntil ?? null, holderName: record.holderName ?? customer.name, details: (record.details as Record<string, string> | null) ?? null });
+    snapshot.push({ authorizationId: record.id, profile: profile.name, type: record.type, number: record.number, issuer: record.issuer ?? null, validUntil: record.validUntil ?? null, holderName: record.holderName ?? customer.name, details: (record.details as Record<string, string> | null) ?? null, scanUrl: record.scanUrl ?? null });
   }
   if (missing.length) {
     if (input.atCheckout) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Document de l’acheteur absent ou expiré (${missing.join(" ; ")}). Mettez à jour la fiche de ${customer.name} avant d’encaisser.` });
@@ -196,7 +217,7 @@ export const authorizationsRouter = router({
   /** Autorisations de l'entreprise ou d'un client ; sans client : tous les documents clients, avec le nom du client. */
   list: protectedProcedure.input(z.object({ holder: z.enum(["company", "customer"]), customerId: z.number().int().positive().optional() })).query(async ({ ctx, input }) => {
     const db = await requireDb();
-    const columns = { id: authorizations.id, holder: authorizations.holder, customerId: authorizations.customerId, customerName: customers.name, type: authorizations.type, number: authorizations.number, issuer: authorizations.issuer, issuedAt: authorizations.issuedAt, validUntil: authorizations.validUntil, holderName: authorizations.holderName, details: authorizations.details, notes: authorizations.notes, createdAt: authorizations.createdAt };
+    const columns = { id: authorizations.id, holder: authorizations.holder, customerId: authorizations.customerId, customerName: customers.name, type: authorizations.type, number: authorizations.number, issuer: authorizations.issuer, issuedAt: authorizations.issuedAt, validUntil: authorizations.validUntil, holderName: authorizations.holderName, details: authorizations.details, scanUrl: authorizations.scanUrl, scanName: authorizations.scanName, notes: authorizations.notes, createdAt: authorizations.createdAt };
     return db.select(columns).from(authorizations).leftJoin(customers, eq(customers.id, authorizations.customerId))
       .where(and(companyScope(authorizations.companyId, ctx.user.companyId), eq(authorizations.holder, input.holder), ...(input.customerId ? [eq(authorizations.customerId, input.customerId)] : [])))
       .orderBy(asc(authorizations.type), desc(authorizations.validUntil)).limit(1000);
@@ -226,6 +247,17 @@ export const authorizationsRouter = router({
     };
   }),
 
+  /** Scan ou photo d'un document (PDF, JPEG, PNG, WEBP ; 5 Mo). Rattaché ensuite par save ou à la vente. */
+  uploadScan: protectedProcedure.input(z.object({ dataUrl: z.string().min(30).max(7_000_000), filename: z.string().trim().min(1).max(180) })).mutation(async ({ ctx, input }) => {
+    if (!ctx.user.companyId) throw new TRPCError({ code: "FORBIDDEN", message: "Entreprise introuvable." });
+    const match = input.dataUrl.match(/^data:(application\/pdf|image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) throw new TRPCError({ code: "BAD_REQUEST", message: "Le scan doit être un PDF ou une photo (JPEG, PNG, WEBP)." });
+    const buffer = Buffer.from(match[2]!, "base64");
+    if (buffer.byteLength > AUTHORIZATION_SCAN_MAX_BYTES) throw new TRPCError({ code: "PAYLOAD_TOO_LARGE", message: "Le scan ne doit pas dépasser 5 Mo." });
+    const { url } = await storagePut(`company/${ctx.user.companyId}/authorizations/${randomUUID().replace(/-/g, "")}.${SCAN_TYPES[match[1]!]}`, buffer, match[1]!);
+    return { url, filename: input.filename };
+  }),
+
   save: protectedProcedure.input(saveInput).mutation(async ({ ctx, input }) => {
     const permission = input.holder === "company" ? "purchasing.manage" : "customers.manage";
     if (!can(ctx.user.role, permission, ctx.user.permissions)) throw new TRPCError({ code: "FORBIDDEN", message: "Action non autorisée pour votre rôle." });
@@ -235,7 +267,7 @@ export const authorizationsRouter = router({
       const customer = (await db.select({ id: customers.id }).from(customers).where(and(eq(customers.id, input.customerId!), companyScope(customers.companyId, ctx.user.companyId))).limit(1))[0];
       if (!customer) throw new TRPCError({ code: "NOT_FOUND", message: "Client introuvable." });
     }
-    const values = documentValues(input);
+    const values = { ...documentValues(input), ...scanValues(input, ctx.user.companyId) };
     if (values.issuedAt && values.validUntil && values.validUntil < values.issuedAt) throw new TRPCError({ code: "BAD_REQUEST", message: "La date de fin précède la date de délivrance." });
     if (input.id) {
       const existing = (await db.select().from(authorizations).where(and(eq(authorizations.id, input.id), companyScope(authorizations.companyId, ctx.user.companyId))).limit(1))[0];
@@ -290,9 +322,13 @@ export const authorizationsRouter = router({
       const record = companyRows.filter(row => authorizationKey(row.type) === authorizationKey(profile.companyAuthorizationType) && (!row.issuedAt || row.issuedAt <= day) && isAuthorizationValid(row, day)).sort((left, right) => (right.validUntil ?? "9999").localeCompare(left.validUntil ?? "9999"))[0];
       return record ? `${record.type} n° ${record.number}` : null;
     };
+    // Scan actuel du document (il a pu être joint après la vente, depuis la fiche du client).
+    const documentIds = Array.from(new Set(exits.flatMap(row => parseSaleAuthorizations(row.authorizationsJson).map(item => item.authorizationId).filter((id): id is number => typeof id === "number"))));
+    const scans = new Map((documentIds.length ? await db.select({ id: authorizations.id, scanUrl: authorizations.scanUrl }).from(authorizations).where(and(companyScope(authorizations.companyId, ctx.user.companyId), inArray(authorizations.id, documentIds))) : []).map(row => [row.id, row.scanUrl]));
+    const withScan = (item: SaleAuthorization): SaleAuthorization => ({ ...item, scanUrl: (item.authorizationId ? scans.get(item.authorizationId) : undefined) ?? item.scanUrl ?? null });
     const parseSerials = (json: string | null) => { try { const value = json ? JSON.parse(json) : []; return Array.isArray(value) ? value.map(String) : []; } catch { return []; } };
     return [
-      ...exits.map(row => ({ direction: "exit" as const, date: row.date, reference: row.reference, saleId: row.saleId, profile: profileName(row.profileId), productName: row.productName, productReference: row.productReference, unit: row.unit, quantity: row.quantity, serialNumbers: parseSerials(row.serialsJson), party: row.customerName ?? "", partyPhone: row.customerPhone ?? null, documents: parseSaleAuthorizations(row.authorizationsJson).filter(item => !item.profile || item.profile === profileName(row.profileId)), companyAuthorization: companyAuthorizationAt(row.profileId, row.date), userName: row.sellerName ?? "", warehouseName: row.warehouseName ?? "" })),
+      ...exits.map(row => ({ direction: "exit" as const, date: row.date, reference: row.reference, saleId: row.saleId, profile: profileName(row.profileId), productName: row.productName, productReference: row.productReference, unit: row.unit, quantity: row.quantity, serialNumbers: parseSerials(row.serialsJson), party: row.customerName ?? "", partyPhone: row.customerPhone ?? null, documents: parseSaleAuthorizations(row.authorizationsJson).map(withScan).filter(item => !item.profile || item.profile === profileName(row.profileId)), companyAuthorization: companyAuthorizationAt(row.profileId, row.date), userName: row.sellerName ?? "", warehouseName: row.warehouseName ?? "" })),
       ...entries.map(row => ({ direction: "entry" as const, date: row.date, reference: row.reason, saleId: null, profile: profileName(row.profileId), productName: row.productName, productReference: row.productReference, unit: row.unit, quantity: row.quantity, serialNumbers: [] as string[], party: row.supplierName ?? "", partyPhone: null, documents: [] as SaleAuthorization[], companyAuthorization: companyAuthorizationAt(row.profileId, row.date), userName: row.userName ?? "", warehouseName: row.warehouseName ?? "" })),
     ].sort((left, right) => new Date(right.date).getTime() - new Date(left.date).getTime());
   }),

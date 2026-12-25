@@ -785,6 +785,13 @@
       "when": 1798179757980,
       "tag": "0111_drop_product_authorization_type",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "5",
+      "when": 1798181424843,
+      "tag": "0112_authorization_scans",
+      "breakpoints": true
     }
   ]
 }

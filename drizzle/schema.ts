@@ -603,6 +603,9 @@ export const authorizations = mysqlTable("authorizations", {
   holderName: varchar("holderName", { length: 160 }),
   /** Champs propres au document : matricule, corps, grade, unité, IFU, RCCM… */
   details: json("details").$type<Record<string, string>>(),
+  /** Scan ou photo du document (stockage privé de l'entreprise). */
+  scanUrl: varchar("scanUrl", { length: 1024 }),
+  scanName: varchar("scanName", { length: 180 }),
   notes: varchar("notes", { length: 500 }),
   createdByUserId: int("createdByUserId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
