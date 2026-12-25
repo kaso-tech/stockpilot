@@ -1446,6 +1446,15 @@ export const paymentDueReminderJobSettings = mysqlTable("paymentDueReminderJobSe
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
+/** Notifications lues par chaque utilisateur d'une entreprise (partagé entre ses appareils). */
+export const userNotificationReads = mysqlTable("userNotificationReads", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  userId: int("userId").notNull(),
+  notificationKey: varchar("notificationKey", { length: 180 }).notNull(),
+  readAt: timestamp("readAt").defaultNow().notNull(),
+}, table => [uniqueIndex("user_notification_reads_user_key_unique").on(table.userId, table.notificationKey), index("user_notification_reads_user_read_idx").on(table.userId, table.readAt)]);
+
 /** État de lecture individuel des alertes de facturation SaaS affichées dans la console plateforme. */
 export const platformNotificationReads = mysqlTable("platformNotificationReads", {
   id: int("id").autoincrement().primaryKey(),

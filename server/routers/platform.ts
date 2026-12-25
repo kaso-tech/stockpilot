@@ -191,7 +191,7 @@ export const platformRouter = router({
       const alerts = await getPlatformBillingAlerts(db, ctx.user.id);
       return { alerts, unreadCount: alerts.filter(alert => !alert.read).length };
     }),
-    markRead: authenticatedProcedure.input(z.object({ keys: z.array(z.string().regex(/^subscription:\d+:(past_due|grace_end|trial_end|period_end)$/)).min(1).max(50) })).mutation(async ({ ctx, input }) => {
+    markRead: authenticatedProcedure.input(z.object({ keys: z.array(z.string().regex(/^subscription:\d+:(past_due|grace_end|trial_end|period_end)(:\d{4}-\d{2}-\d{2})?$/)).min(1).max(50) })).mutation(async ({ ctx, input }) => {
       const { db, access } = await requirePlatformAccess(ctx);
       if (!canManagePlatformBilling(access.platformRole)) throw new TRPCError({ code: "FORBIDDEN" });
       const activeKeys = new Set((await getPlatformBillingAlerts(db, ctx.user.id)).map(alert => alert.key));

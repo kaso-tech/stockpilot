@@ -13,7 +13,8 @@ import { trpc } from "@/lib/trpc";
 import { Banknote, CheckCircle2, Clock, Lock, QrCode, Search, ShoppingCart, Undo2, Wallet, XCircle } from "lucide-react";
 import { BarcodeCameraDialog } from "@/components/BarcodeCameraDialog";
 import { saleIdFromTicketQr } from "@/lib/posTicketStub";
-import { formatQueueNumber, playAlert } from "@/lib/notifySound";
+import { DeviceAlertsButton } from "@/components/DeviceAlertsButton";
+import { formatQueueNumber, notifyDevice, playAlert } from "@/lib/notifySound";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
@@ -30,7 +31,8 @@ export default function CashierSpace() {
   const { activeWarehouseId, activeWarehouse } = useActiveWarehouse();
   const context = trpc.cashierSpace.context.useQuery();
   const warehouseInput = { warehouseId: activeWarehouseId ?? 0 };
-  const queue = trpc.cashierSpace.queue.useQuery(warehouseInput, { enabled: Boolean(activeWarehouseId) && context.isSuccess, refetchInterval: 5_000 });
+  // La file reste surveillée quand l’application est réduite : le caissier est prévenu des nouveaux tickets.
+  const queue = trpc.cashierSpace.queue.useQuery(warehouseInput, { enabled: Boolean(activeWarehouseId) && context.isSuccess, refetchInterval: 5_000, refetchIntervalInBackground: true });
   const summary = trpc.accounting.cash.summary.useQuery(warehouseInput, { enabled: Boolean(activeWarehouseId) && context.isSuccess, refetchInterval: 30_000 });
   const [checkoutTicket, setCheckoutTicket] = useState<QueueTicket | null>(null);
   const [containerSaleId, setContainerSaleId] = useState<number | null>(null);
@@ -52,7 +54,7 @@ export default function CashierSpace() {
     const rows = queue.data as QueueTicket[] | undefined;
     if (!rows) return;
     const ids = new Set(rows.map(row => row.id));
-    if (knownTickets.current) { const fresh = rows.filter(row => !knownTickets.current!.has(row.id)); if (fresh.length) { playAlert("info"); toast.info(fresh.length === 1 ? `Nouveau ticket n° ${formatQueueNumber(fresh[0].queueNumber)}${fresh[0].holdLabel ? ` · ${fresh[0].holdLabel}` : ""}` : `${fresh.length} nouveaux tickets en caisse`); } }
+    if (knownTickets.current) { const fresh = rows.filter(row => !knownTickets.current!.has(row.id)); if (fresh.length) { playAlert("info"); notifyDevice(fresh.length === 1 ? `Nouveau ticket n° ${formatQueueNumber(fresh[0].queueNumber)}` : `${fresh.length} nouveaux tickets en caisse`, fresh[0].holdLabel ?? "À encaisser", "cashier-queue"); toast.info(fresh.length === 1 ? `Nouveau ticket n° ${formatQueueNumber(fresh[0].queueNumber)}${fresh[0].holdLabel ? ` · ${fresh[0].holdLabel}` : ""}` : `${fresh.length} nouveaux tickets en caisse`); } }
     knownTickets.current = ids;
   }, [queue.data]);
   const [closing, setClosing] = useState(false);
@@ -77,7 +79,7 @@ export default function CashierSpace() {
   };
   return <div className="mx-auto max-w-5xl space-y-5">
     <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div><p className="text-xs font-medium text-primary">Caisse · {activeWarehouse?.name ?? "Entrepôt"}</p><h1 className="text-[22px] font-bold tracking-tight text-foreground">Bonjour {context.data.cashier.name.split(" ")[0]}</h1></div>
+      <div><p className="text-xs font-medium text-primary">Caisse · {activeWarehouse?.name ?? "Entrepôt"}</p><h1 className="text-[22px] font-bold tracking-tight text-foreground">Bonjour {context.data.cashier.name.split(" ")[0]}</h1><DeviceAlertsButton label="Être prévenu des nouveaux tickets même application réduite" /></div>
       <Button onClick={() => setLocation("/pos")} className="h-11 bg-primary text-primary-foreground hover:bg-primary/90"><ShoppingCart className="h-5 w-5" />Vente rapide</Button>
     </header>
 

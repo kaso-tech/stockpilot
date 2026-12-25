@@ -1,7 +1,9 @@
+import { plural } from "@shared/packaging";
+import { can } from "@shared/permissions";
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, sql, ne } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { quantitySchema } from "@shared/quantity";
+import { quantitySchema , formatQuantity } from "@shared/quantity";
 import { auditLogs, products, sellerCredentials, sellerWarehouseAssignments, stockLots, stockTransfers, userWarehousePreferences, users, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks, warehouses } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { adminProcedure, permissionProcedure, protectedProcedure, router } from "../_core/trpc";
@@ -36,6 +38,37 @@ const dangerInput = z.object({ id: z.number().int().positive(), confirmName: z.s
 /** Action irréversible : le nom exact de l'entrepôt doit être ressaisi. */
 function assertConfirmed(warehouse: { name: string }, confirmName: string) {
   if (confirmName.trim() !== warehouse.name.trim()) throw new TRPCError({ code: "BAD_REQUEST", message: "Le nom saisi ne correspond pas à celui de l’entrepôt." });
+}
+
+/**
+ * Alertes de stock à afficher dans la cloche : responsables du stock et des achats seulement
+ * (un caissier, un agent ou un lecteur ne reçoit pas les ruptures de toute l'entreprise) ;
+ * un vendeur ne les reçoit que pour les dépôts dont il est gérant.
+ */
+export async function stockAlertNotifications(db: any, user: { id: number; companyId: number | null; role: string; permissions?: any }) {
+  if (user.companyId === null) return [];
+  if (!["admin", "manager", "seller", "storekeeper", "purchaser"].includes(user.role) && !(user.role === "custom" && can(user.role, "stock.adjust", user.permissions))) return [];
+  let warehouseIds: number[] | null = null;
+  if (user.role === "seller") {
+    const roles = await db.select({ warehouseId: sellerWarehouseAssignments.warehouseId }).from(sellerWarehouseAssignments).where(and(companyScope(sellerWarehouseAssignments.companyId, user.companyId), eq(sellerWarehouseAssignments.sellerUserId, user.id), eq(sellerWarehouseAssignments.warehouseRole, "manager")));
+    const assigned: number[] = roles.map((role: { warehouseId: number }) => role.warehouseId);
+    if (!assigned.length) return [];
+    warehouseIds = assigned;
+  }
+  const cutoff = new Date(Date.now() - 1000 * 60 * 60 * 24 * 7);
+  const recent = sql`(${warehouseStockAlerts.status} = 'active' OR (${warehouseStockAlerts.status} = 'resolved' AND ${warehouseStockAlerts.updatedAt} >= ${cutoff}))`;
+  const scope = warehouseIds ? and(companyScope(warehouseStockAlerts.companyId, user.companyId), inArray(warehouseStockAlerts.warehouseId, warehouseIds), recent) : and(companyScope(warehouseStockAlerts.companyId, user.companyId), recent);
+  const rows = await db.select({ id: warehouseStockAlerts.id, warehouseId: warehouseStockAlerts.warehouseId, productId: warehouseStockAlerts.productId, status: warehouseStockAlerts.status, urgency: warehouseStockAlerts.urgency, coverageDays: warehouseStockAlerts.coverageDays, threshold: warehouseStockAlerts.threshold, observedQuantity: warehouseStockAlerts.observedQuantity, acknowledgedAt: warehouseStockAlerts.acknowledgedAt, updatedAt: warehouseStockAlerts.updatedAt, warehouseName: warehouses.name, productName: products.name, productUnit: products.unit }).from(warehouseStockAlerts).innerJoin(warehouses, eq(warehouses.id, warehouseStockAlerts.warehouseId)).innerJoin(products, eq(products.id, warehouseStockAlerts.productId)).where(scope).orderBy(desc(warehouseStockAlerts.updatedAt)).limit(50);
+  return rows.map((row: any) => ({
+    id: warehouseAlertNotificationId({ alertId: row.id, warehouseId: row.warehouseId, productId: row.productId, status: row.status, updatedAt: row.updatedAt }),
+    title: warehouseAlertNotificationTitle(row.status),
+    detail: row.status === "active" ? `${row.productName} : ${formatQuantity(Number(row.observedQuantity))} ${plural(row.productUnit, Number(row.observedQuantity))} pour un seuil de ${formatQuantity(Number(row.threshold))}${row.coverageDays === null ? "" : ` · couverture ${row.coverageDays} j`} · ${row.warehouseName}.` : `${row.productName} est repassé au-dessus du seuil dans ${row.warehouseName}.`,
+    status: row.status as "active" | "resolved",
+    urgency: row.urgency,
+    acknowledgedAt: row.acknowledgedAt,
+    warehouseId: row.warehouseId,
+    updatedAt: row.updatedAt as Date,
+  }));
 }
 
 export const warehousesRouter = router({
@@ -138,28 +171,7 @@ export const warehousesRouter = router({
     return rows.map(row => ({ ...row, expired: (row.expiryDate ?? "") < today }));
   }),
 
-  managerAlerts: protectedProcedure.query(async ({ ctx }) => {
-    const db = await dbOrThrow();
-    if (ctx.user.companyId === null) return [];
-    let warehouseIds: number[] | null = null;
-    if (ctx.user.role === "seller") {
-      const roles = await db.select({ warehouseId: sellerWarehouseAssignments.warehouseId }).from(sellerWarehouseAssignments).where(and(companyScope(sellerWarehouseAssignments.companyId, ctx.user.companyId), eq(sellerWarehouseAssignments.sellerUserId, ctx.user.id), eq(sellerWarehouseAssignments.warehouseRole, "manager")));
-      warehouseIds = roles.map(role => role.warehouseId);
-      if (!warehouseIds.length) return [];
-    }
-    const cutoff = new Date(Date.now() - 1000 * 60 * 60 * 24 * 7);
-    const scope = warehouseIds ? and(companyScope(warehouseStockAlerts.companyId, ctx.user.companyId), inArray(warehouseStockAlerts.warehouseId, warehouseIds), sql`(${warehouseStockAlerts.status} = 'active' OR (${warehouseStockAlerts.status} = 'resolved' AND ${warehouseStockAlerts.updatedAt} >= ${cutoff}))`) : and(companyScope(warehouseStockAlerts.companyId, ctx.user.companyId), sql`(${warehouseStockAlerts.status} = 'active' OR (${warehouseStockAlerts.status} = 'resolved' AND ${warehouseStockAlerts.updatedAt} >= ${cutoff}))`);
-    const rows = await db.select({ id: warehouseStockAlerts.id, warehouseId: warehouseStockAlerts.warehouseId, productId: warehouseStockAlerts.productId, status: warehouseStockAlerts.status, urgency: warehouseStockAlerts.urgency, coverageDays: warehouseStockAlerts.coverageDays, threshold: warehouseStockAlerts.threshold, observedQuantity: warehouseStockAlerts.observedQuantity, acknowledgedAt: warehouseStockAlerts.acknowledgedAt, updatedAt: warehouseStockAlerts.updatedAt, warehouseName: warehouses.name, productName: products.name, productUnit: products.unit }).from(warehouseStockAlerts).innerJoin(warehouses, eq(warehouses.id, warehouseStockAlerts.warehouseId)).innerJoin(products, eq(products.id, warehouseStockAlerts.productId)).where(scope).orderBy(desc(warehouseStockAlerts.updatedAt)).limit(50);
-    return rows.map(row => ({
-      id: warehouseAlertNotificationId({ alertId: row.id, warehouseId: row.warehouseId, productId: row.productId, status: row.status, updatedAt: row.updatedAt }),
-      title: warehouseAlertNotificationTitle(row.status),
-      detail: row.status === "active" ? `${row.productName} : ${row.observedQuantity} ${row.productUnit} pour un seuil de ${row.threshold}${row.coverageDays === null ? "" : ` · couverture ${row.coverageDays} j` } · ${row.warehouseName}.` : `${row.productName} est repassé au-dessus du seuil dans ${row.warehouseName}.`,
-      status: row.status,
-      urgency: row.urgency,
-      acknowledgedAt: row.acknowledgedAt,
-      warehouseId: row.warehouseId,
-    }));
-  }),
+  managerAlerts: protectedProcedure.query(async ({ ctx }) => stockAlertNotifications(await dbOrThrow(), ctx.user)),
 
   acknowledgeAlert: permissionProcedure("stock.adjust").input(z.object({ alertId: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
     const db = await dbOrThrow();

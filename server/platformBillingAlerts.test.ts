@@ -10,8 +10,8 @@ describe("buildPlatformBillingAlerts", () => {
       { companyId: 3, companyName: "Entreprise C", platformStatus: "suspended", subscriptionStatus: "past_due", trialEndsAt: null, currentPeriodEndsAt: null, graceEndsAt: null },
     ], now);
     expect(alerts.map(alert => ({ key: alert.key, priority: alert.priority }))).toEqual([
-      { key: "subscription:1:past_due", priority: "critical" },
-      { key: "subscription:2:period_end", priority: "info" },
+      { key: "subscription:1:past_due:2026-08-20", priority: "critical" },
+      { key: "subscription:2:period_end:2026-09-03", priority: "info" },
     ]);
     expect(alerts.every(alert => alert.section === "subscriptions" && !Object.hasOwn(alert, "ownerEmail"))).toBe(true);
   });

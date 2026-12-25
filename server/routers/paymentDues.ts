@@ -11,7 +11,8 @@ import { buildPaymentDueForecast, paymentDueForecastMonths } from "../paymentDue
 import { isPaymentDueReceiptKeyInScope } from "../paymentReceiptRules";
 import { getDefaultWarehouse, getScopedWarehouse } from "../warehouseStock";
 import { storagePut } from "../storage";
-import { permissionProcedure, router } from "../_core/trpc";
+import { permissionProcedure, protectedProcedure, router } from "../_core/trpc";
+import { can } from "@shared/permissions";
 import { assertPaymentAllowed } from "./finance";
 import { TRPCError } from "@trpc/server";
 
@@ -247,6 +248,17 @@ async function scopedOccurrence(db: any, companyId: number | null, id: number) {
   const row = (await db.select({ occurrence: paymentDueOccurrences, schedule: paymentDueSchedules }).from(paymentDueOccurrences).innerJoin(paymentDueSchedules, eq(paymentDueOccurrences.scheduleId, paymentDueSchedules.id)).where(and(eq(paymentDueOccurrences.id, id), companyScope(paymentDueOccurrences.companyId, companyId))).limit(1))[0];
   if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Échéance introuvable." });
   return row;
+}
+
+/** Échéances à rappeler dans la cloche (14 derniers jours, non réglées), pour les rôles financiers seulement. */
+export async function paymentDueNotifications(db: any, user: { id: number; companyId: number | null; role: string; permissions?: any }) {
+  if (user.companyId === null || !can(user.role, "finance.notifications", user.permissions)) return [];
+  const recent = new Date(); recent.setDate(recent.getDate() - 14);
+  const rows = await db.select({ id: paymentDueReminderEvents.id, reminderKind: paymentDueReminderEvents.reminderKind, createdAt: paymentDueReminderEvents.createdAt, occurrenceId: paymentDueOccurrences.id, dueAt: paymentDueOccurrences.dueAt, status: paymentDueOccurrences.status, amountCents: paymentDueOccurrences.amountCents, paidCents: paymentDueOccurrences.paidCents, title: paymentDueSchedules.title, warehouseId: paymentDueOccurrences.warehouseId, warehouseName: warehouses.name }).from(paymentDueReminderEvents).innerJoin(paymentDueOccurrences, eq(paymentDueReminderEvents.occurrenceId, paymentDueOccurrences.id)).innerJoin(paymentDueSchedules, eq(paymentDueOccurrences.scheduleId, paymentDueSchedules.id)).leftJoin(warehouses, eq(paymentDueOccurrences.warehouseId, warehouses.id)).where(and(companyScope(paymentDueReminderEvents.companyId, user.companyId), gte(paymentDueReminderEvents.createdAt, recent))).orderBy(desc(paymentDueReminderEvents.createdAt)).limit(50);
+  // Un seul rappel par échéance : le plus récent (« à venir » puis « aujourd'hui » puis « en retard » remplacent le précédent).
+  const latest = new Map<number, any>();
+  for (const row of rows) if (!["paid", "cancelled"].includes(row.status) && !latest.has(row.occurrenceId)) latest.set(row.occurrenceId, row);
+  return Array.from(latest.values()).map((row: any) => ({ id: `payment-due:${row.id}`, title: row.reminderKind === "overdue" ? "Échéance en retard" : row.reminderKind === "due" ? "Échéance à régler aujourd’hui" : "Échéance à venir", detail: `${row.title} · ${moneyLabel(Math.max(0, row.amountCents - row.paidCents))} · ${row.warehouseName ?? "Entrepôt"} · échéance ${row.dueAt.toLocaleDateString("fr-FR", { timeZone: "UTC" })}`, tone: row.reminderKind === "overdue" ? "rose" as const : row.reminderKind === "due" ? "amber" as const : "violet" as const, path: "/echeances", at: row.createdAt as Date }));
 }
 
 export const paymentDuesRouter = router({
@@ -527,16 +539,5 @@ export const paymentDuesRouter = router({
       return { settled, totalCents };
     });
   }),
-  notifications: permissionProcedure("finance.notifications").query(async ({ ctx }) => {
-    const db = await dbOrThrow();
-    if (ctx.user.companyId === null) return [];
-    let allowedWarehouseIds: number[] | null = null;
-    if (ctx.user.role !== "admin") {
-      allowedWarehouseIds = (await db.select({ warehouseId: sellerWarehouseAssignments.warehouseId }).from(sellerWarehouseAssignments).where(and(companyScope(sellerWarehouseAssignments.companyId, ctx.user.companyId), eq(sellerWarehouseAssignments.sellerUserId, ctx.user.id), eq(sellerWarehouseAssignments.warehouseRole, "manager")))).map(row => row.warehouseId);
-      if (!allowedWarehouseIds.length) return [];
-    }
-    const recent = new Date(); recent.setDate(recent.getDate() - 14);
-    const rows = await db.select({ id: paymentDueReminderEvents.id, reminderKind: paymentDueReminderEvents.reminderKind, createdAt: paymentDueReminderEvents.createdAt, occurrenceId: paymentDueOccurrences.id, dueAt: paymentDueOccurrences.dueAt, status: paymentDueOccurrences.status, title: paymentDueSchedules.title, warehouseId: paymentDueOccurrences.warehouseId, warehouseName: warehouses.name }).from(paymentDueReminderEvents).innerJoin(paymentDueOccurrences, eq(paymentDueReminderEvents.occurrenceId, paymentDueOccurrences.id)).innerJoin(paymentDueSchedules, eq(paymentDueOccurrences.scheduleId, paymentDueSchedules.id)).leftJoin(warehouses, eq(paymentDueOccurrences.warehouseId, warehouses.id)).where(and(companyScope(paymentDueReminderEvents.companyId, ctx.user.companyId), gte(paymentDueReminderEvents.createdAt, recent), ...(allowedWarehouseIds ? [inArray(paymentDueOccurrences.warehouseId, allowedWarehouseIds)] : []))).orderBy(desc(paymentDueReminderEvents.createdAt)).limit(50);
-    return rows.filter(row => !["paid", "cancelled"].includes(row.status)).map(row => ({ id: `payment-due:${row.id}`, title: row.reminderKind === "overdue" ? "Échéance en retard" : row.reminderKind === "due" ? "Échéance à régler aujourd’hui" : "Échéance à venir", detail: `${row.title} · ${row.warehouseName ?? "Entrepôt"} · échéance ${row.dueAt.toLocaleDateString("fr-FR")}`, tone: row.reminderKind === "overdue" ? "rose" as const : row.reminderKind === "due" ? "amber" as const : "violet" as const, path: "/echeances" }));
-  }),
+  notifications: protectedProcedure.query(async ({ ctx }) => paymentDueNotifications(await dbOrThrow(), ctx.user)),
 });

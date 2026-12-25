@@ -122,7 +122,7 @@ export default function PaymentDues() {
   const refresh = () => {
     utils.paymentDues.list.invalidate(); utils.paymentDues.schedules.list.invalidate();
     utils.paymentDues.templates.list.invalidate(); utils.paymentDues.groups.list.invalidate();
-    utils.paymentDues.notifications.invalidate(); utils.expenses.list.invalidate();
+    utils.notifications.list.invalidate(); utils.expenses.list.invalidate();
     utils.expenses.report.invalidate(); utils.payroll.overview.invalidate(); utils.dashboard.get.invalidate();
   };
   const saveSchedule = trpc.paymentDues.schedules.save.useMutation({ onSuccess: result => { refresh(); setScheduleOpen(false); setScheduleForm(blankSchedule()); if (editingScheduleId) { setEditingScheduleId(null); toast.success("members" in result && (result.members ?? 0) > 1 ? `Appliqué aux ${result.members} membres du groupe : ${result.updated} mis à jour, ${result.created} créé(s).` : "Échéancier modifié : les échéances à venir non réglées sont recalculées."); return; } toast.success("members" in result && (result.members ?? 0) > 1 ? `Appliqué à ${result.members} membres : ${result.created} créé(s), ${result.updated} mis à jour.` : result.created > 1 ? `${result.created} échéanciers créés pour le groupe.` : "Échéancier enregistré."); }, onError: error => toast.error(error.message) });

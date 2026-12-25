@@ -69,7 +69,7 @@ import {
   Printer,
   ShieldCheck,
 } from "lucide-react";
-import { formatQueueNumber, playAlert } from "@/lib/notifySound";
+import { formatQueueNumber, notifyDevice, playAlert } from "@/lib/notifySound";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
@@ -125,7 +125,7 @@ export default function PointOfSale() {
   const canCheckoutHere = capabilities.data?.canCheckout ?? true;
   // Sans caissier séparé dans l’entrepôt, on encaisse directement : pas de bouton « Envoyer en caisse ».
   const hasSeparateCashier = capabilities.data?.hasCashier ?? false;
-  const myTickets = trpc.posTickets.mine.useQuery({ warehouseId: selectedWarehouseId ?? 0 }, { enabled: Boolean(selectedWarehouseId), refetchInterval: 5_000 });
+  const myTickets = trpc.posTickets.mine.useQuery({ warehouseId: selectedWarehouseId ?? 0 }, { enabled: Boolean(selectedWarehouseId), refetchInterval: 5_000, refetchIntervalInBackground: true });
   const [holdLabel, setHoldLabel] = useState("");
   /** Client identifié : obligatoire seulement si le panier contient un produit réglementé. */
   const [regulatedCustomerId, setRegulatedCustomerId] = useState("");
@@ -185,9 +185,9 @@ export default function PointOfSale() {
       const old = before.get(ticket.id);
       if (!old || !old.startsWith("queued")) continue;
       const name = `Ticket n° ${formatQueueNumber(ticket.queueNumber)}${ticket.holdLabel ? ` (${ticket.holdLabel})` : ""}`;
-      if (ticket.state === "paid") { playAlert("success"); toast.success(`${name} payé en caisse.`, { description: "Vous pouvez remettre les articles au client.", duration: 10_000 }); }
-      else if (ticket.state === "parked" && ticket.returnedReason) { playAlert("warning"); toast.warning(`${name} renvoyé par la caisse.`, { description: ticket.returnedReason, duration: 15_000 }); }
-      else if (ticket.state === "cancelled") { playAlert("warning"); toast.error(`${name} annulé en caisse.`, { description: ticket.voidReason ?? undefined, duration: 15_000 }); }
+      if (ticket.state === "paid") { playAlert("success"); notifyDevice(`${name} payé en caisse`, "Remettez les articles au client.", `ticket-${ticket.id}`); toast.success(`${name} payé en caisse.`, { description: "Vous pouvez remettre les articles au client.", duration: 10_000 }); }
+      else if (ticket.state === "parked" && ticket.returnedReason) { playAlert("warning"); notifyDevice(`${name} renvoyé par la caisse`, ticket.returnedReason, `ticket-${ticket.id}`); toast.warning(`${name} renvoyé par la caisse.`, { description: ticket.returnedReason, duration: 15_000 }); }
+      else if (ticket.state === "cancelled") { playAlert("warning"); notifyDevice(`${name} annulé en caisse`, ticket.voidReason ?? undefined, `ticket-${ticket.id}`); toast.error(`${name} annulé en caisse.`, { description: ticket.voidReason ?? undefined, duration: 15_000 }); }
     }
   }, [myTickets.data]);
 

@@ -848,6 +848,13 @@
       "when": 1798203583182,
       "tag": "0120_promotions_loyalty",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "5",
+      "when": 1798205492517,
+      "tag": "0121_user_notification_reads",
+      "breakpoints": true
     }
   ]
 }

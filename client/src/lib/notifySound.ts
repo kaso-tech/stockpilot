@@ -7,6 +7,8 @@ export function playAlert(kind: "info" | "success" | "warning" = "info") {
     const Context = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Context) return;
     audioContext ??= new Context();
+    // Navigateurs : le son reste bloqué tant que la page n'a pas été touchée ; on relance le contexte audio.
+    if (audioContext.state === "suspended") void audioContext.resume().catch(() => undefined);
     const notes = kind === "success" ? [660, 880] : kind === "warning" ? [520, 390] : [740];
     notes.forEach((frequency, index) => {
       const oscillator = audioContext!.createOscillator();
@@ -27,4 +29,26 @@ export function playAlert(kind: "info" | "success" | "warning" = "info") {
 /** Numéro court affiché : 001, 012. */
 export function formatQueueNumber(value: number | null | undefined) {
   return value ? String(value).padStart(3, "0") : "—";
+}
+
+/** Alertes de l'appareil (barre de notifications) : utiles quand StockPilot est réduit ou dans un autre onglet. */
+export function deviceAlertsSupported() {
+  return typeof window !== "undefined" && "Notification" in window;
+}
+export function deviceAlertsEnabled() {
+  return deviceAlertsSupported() && Notification.permission === "granted";
+}
+export async function enableDeviceAlerts() {
+  if (!deviceAlertsSupported()) return false;
+  if (Notification.permission === "granted") return true;
+  if (Notification.permission === "denied") return false;
+  return (await Notification.requestPermission()) === "granted";
+}
+/** Affiche une alerte de l'appareil seulement si la page n'est pas sous les yeux de l'utilisateur. */
+export function notifyDevice(title: string, body?: string, tag?: string) {
+  try {
+    if (!deviceAlertsEnabled() || document.visibilityState === "visible") return;
+    const notification = new Notification(title, { body, tag, icon: "/favicon.ico" });
+    notification.onclick = () => { window.focus(); notification.close(); };
+  } catch { /* certains navigateurs mobiles exigent un service worker : le son et la vibration restent */ }
 }
