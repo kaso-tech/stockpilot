@@ -813,6 +813,13 @@
       "when": 1798194431011,
       "tag": "0115_recipe_at_sale",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "5",
+      "when": 1798195654906,
+      "tag": "0116_customer_credit",
+      "breakpoints": true
     }
   ]
 }

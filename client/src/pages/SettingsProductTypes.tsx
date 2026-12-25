@@ -1,11 +1,12 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { trpc } from "@/lib/trpc";
 import { OPTIONAL_PRODUCT_TYPES, PRODUCT_TYPE_LABELS, type OptionalProductType } from "@shared/productTypes";
-import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench, Factory } from "lucide-react";
+import { Boxes, CalendarClock, ChevronLeft, ChevronRight, ShieldCheck, Layers, Package, Save, ScanBarcode, Tags, Wrench, Factory, HandCoins } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
@@ -49,6 +50,7 @@ export default function SettingsProductTypes() {
     <RegulatedProductsCard />
     <ReturnableContainersCard />
     <ProductionCard />
+    <CustomerCreditCard />
     <Card><CardContent className="flex gap-3 p-5 text-sm text-muted-foreground"><Tags className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>Pour demander des informations propres à un métier (marque, dosage, garantie, matière…), ajoutez des <strong className="text-foreground">caractéristiques</strong> à vos catégories dans <Link href="/categories" className="font-medium text-primary hover:underline">Catégories</Link>.</p></CardContent></Card>
   </div>;
 }
@@ -101,5 +103,24 @@ function ProductionCard() {
       <Switch id="production-enabled" checked={Boolean(data?.enabled)} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ enabled })} />
     </div>
     {data?.enabled && <Link href="/production" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Créer les recettes et produire<ChevronRight className="h-4 w-4" /></Link>}
+  </CardContent></Card>;
+}
+
+function CustomerCreditCard() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.customerCredit.settings.useQuery();
+  const [term, setTerm] = useState<string | null>(null);
+  const save = trpc.customerCredit.saveSettings.useMutation({ onSuccess: async result => { await utils.customerCredit.invalidate(); setTerm(null); toast.success(result.enabled ? "Comptes clients enregistrés." : "Comptes clients désactivés."); }, onError: error => toast.error(error.message) });
+  const current = { enabled: Boolean(data?.enabled), defaultPaymentTermDays: data?.defaultPaymentTermDays ?? 30, blockCreditWhenOverdue: Boolean(data?.blockCreditWhenOverdue) };
+  return <Card><CardContent className="space-y-3 p-6">
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex min-w-0 gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><HandCoins className="h-5 w-5" /></span><div className="min-w-0"><label htmlFor="credit-enabled" className="font-semibold text-card-foreground">Comptes clients et crédit</label><p className="mt-1 text-sm text-muted-foreground">Grossistes et revendeurs : plafond de crédit et délai de paiement par client, échéances des factures, créances et relances, règlements répartis sur les factures, tarifs négociés par client.</p></div></div>
+      <Switch id="credit-enabled" checked={current.enabled} disabled={!data || save.isPending} onCheckedChange={enabled => save.mutate({ ...current, enabled })} />
+    </div>
+    {current.enabled && <div className="space-y-3 border-t border-border pt-3">
+      <div className="flex flex-wrap items-end gap-2"><div><Label htmlFor="credit-term" className="text-xs text-muted-foreground">Délai de paiement par défaut (jours)</Label><Input id="credit-term" inputMode="numeric" className="w-32" value={term ?? String(current.defaultPaymentTermDays)} onChange={event => setTerm(event.target.value.replace(/\D/g, ""))} /></div>{term !== null && term !== String(current.defaultPaymentTermDays) && <Button size="sm" disabled={!term || save.isPending} onClick={() => save.mutate({ ...current, defaultPaymentTermDays: Math.min(365, Number(term)) })}>Enregistrer</Button>}</div>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={current.blockCreditWhenOverdue} disabled={save.isPending} onChange={event => save.mutate({ ...current, blockCreditWhenOverdue: event.target.checked })} /><span>Refuser un nouveau crédit au client qui a une facture échue impayée</span></label>
+      <Link href="/creances" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Voir les créances<ChevronRight className="h-4 w-4" /></Link>
+    </div>}
   </CardContent></Card>;
 }

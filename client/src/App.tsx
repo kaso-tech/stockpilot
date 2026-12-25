@@ -25,6 +25,7 @@ const Expiry = lazy(() => import("./pages/Expiry"));
 const Authorizations = lazy(() => import("./pages/Authorizations"));
 const Containers = lazy(() => import("./pages/Containers"));
 const Production = lazy(() => import("./pages/Production"));
+const Receivables = lazy(() => import("./pages/Receivables"));
 const Agents = lazy(() => import("./pages/Agents"));
 const AgentDetail = lazy(() => import("./pages/AgentDetail"));
 const Customers = lazy(() => import("./pages/Customers"));
@@ -178,6 +179,7 @@ function DashboardRouter() {
         <Route path={"/reglementations"} component={Authorizations} />
         <Route path={"/consignes"} component={Containers} />
         <Route path={"/production"} component={Production} />
+        <Route path={"/creances"} component={Receivables} />
         <Route path={"/autorisations"} component={Authorizations} />
         <Route path={"/stock-variantes"} component={VariantStock} />
         <Route path={"/numeros-serie"} component={Serials} />

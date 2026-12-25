@@ -213,15 +213,23 @@ export default function InvoiceCreate({
         refreshVatChoice
       );
   }, []);
+  // Tarifs négociés du client (comptes clients activés) : ils remplacent son prix et les paliers, comme au serveur.
+  const { data: creditSettings } = trpc.customerCredit.settings.useQuery();
+  const { data: negotiatedRows = [] } = trpc.customerCredit.prices.useQuery({ customerId: Number(customerId) }, { enabled: Boolean(creditSettings?.enabled) && Number(customerId) > 0 });
+  const { data: customerAccount } = trpc.customerCredit.account.useQuery({ customerId: Number(customerId) }, { enabled: Boolean(creditSettings?.enabled) && Number(customerId) > 0 && documentType !== "quote" });
+  const negotiatedPrices = new Map(Number(customerId) > 0 ? negotiatedRows.map(row => [row.productId, row.priceCents]) : []);
   const lines = cart
     .map(line => {
       const product = products.find(item => item.id === line.productId);
       if (!product) return null;
       const packaging = line.packagingId ? product.packagings.find(item => item.id === line.packagingId) ?? null : null;
       if (line.packagingId && !packaging) return null;
+      const negotiated = negotiatedPrices.get(product.id);
       const pricing = packaging
         ? { unitPriceCents: basePrice(packagingPrices(packaging, product)), tierMinQuantity: null }
-        : priceForQuantityTier(
+        : negotiated !== undefined
+          ? { unitPriceCents: negotiated, tierMinQuantity: null }
+          : priceForQuantityTier(
             basePrice(product),
             line.quantity,
             isWholesaleCustomer
@@ -645,7 +653,16 @@ export default function InvoiceCreate({
                     Client prérempli depuis sa fiche
                   </Badge>
                 )}
+                {negotiatedRows.length > 0 && <Badge className="border-0 bg-primary/10 text-primary">{negotiatedRows.length} tarif(s) négocié(s)</Badge>}
               </div>
+            )}
+            {customerAccount && (customerAccount.outstandingCents > 0 || customerAccount.customer.creditBlocked) && (
+              <p className={`rounded-lg px-3 py-2 text-xs ${customerAccount.customer.creditBlocked || customerAccount.overdueCents > 0 || (customerAccount.availableCents !== null && customerAccount.availableCents <= 0) ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>
+                {customerAccount.customer.creditBlocked ? "Crédit suspendu : vente au comptant uniquement. " : ""}
+                Encours {formatCurrency(customerAccount.outstandingCents)}
+                {customerAccount.overdueCents > 0 ? ` · ${formatCurrency(customerAccount.overdueCents)} échu (${customerAccount.maxOverdueDays} j)` : ""}
+                {customerAccount.availableCents !== null ? ` · crédit encore possible ${formatCurrency(customerAccount.availableCents)}` : ""}
+              </p>
             )}
           </div>
           {settings?.customerSuggestionsEnabled !== false && customerContext?.suggestions.length ? (

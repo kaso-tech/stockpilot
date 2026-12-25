@@ -61,7 +61,7 @@ export default function InvoiceDetail({ documentType = "invoice" }: { documentTy
     <section className="rounded-xl border border-border bg-card p-5 sm:p-6">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
         <div><p className="text-xs font-semibold text-primary">{documentLabel}</p><h1 className="text-[22px] font-bold tracking-tight text-foreground">{sale.invoiceNumber}</h1><p className="mt-2 text-sm text-faint">Émis le {formatDate(sale.createdAt, true)}</p></div>
-        <div className="grid grid-cols-2 gap-3 text-right"><Info label="Total" value={formatCurrency(sale.totalCents)} /><Info label="Solde" value={formatCurrency(remaining)} /></div>
+        <div className="grid grid-cols-2 gap-3 text-right"><Info label="Total" value={formatCurrency(sale.totalCents)} /><Info label="Solde" value={formatCurrency(remaining)} />{sale.dueDate && <div className="col-span-2"><Info label="Échéance" value={new Date(`${sale.dueDate}T00:00:00`).toLocaleDateString("fr-FR")} /></div>}</div>
       </div>
       <div className="mt-6 grid gap-4 border-t border-border pt-5 sm:grid-cols-2 lg:grid-cols-4"><Info label="Client" value={detail.customer?.name || "Client comptoir"} /><Info label="Vendeur" value={detail.participants?.seller?.name || "—"} /><Info label="Agent commercial" value={detail.participants?.salesAgent?.name || "Aucun"} /><Info label="Caissier" value={detail.participants?.cashier?.name || "Aucun"} /></div>
       {sale.creditNoteNumber && <p className="mt-4 text-sm font-medium text-warning">Remboursement total · avoir {sale.creditNoteNumber}</p>}

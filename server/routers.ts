@@ -71,6 +71,7 @@ import { expiryRouter } from "./routers/expiry";
 import { assertPurchaseAuthorizations, authorizationsRouter } from "./routers/authorizations";
 import { containersRouter, recordPurchaseContainers } from "./routers/containers";
 import { productionRouter } from "./routers/production";
+import { customerCreditRouter } from "./routers/customerCredit";
 import { productModelsRouter } from "./routers/productModels";
 import { serialsRouter } from "./routers/serials";
 import { packagingsRouter } from "./routers/packagings";
@@ -360,6 +361,7 @@ export const appRouter = router({
   authorizations: authorizationsRouter,
   containers: containersRouter,
   production: productionRouter,
+  customerCredit: customerCreditRouter,
   productModels: productModelsRouter,
   serials: serialsRouter,
   packagings: packagingsRouter,

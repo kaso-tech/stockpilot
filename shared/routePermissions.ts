@@ -4,7 +4,7 @@ export function routePermission(path: string): Permission | null {
   const pathname = path.split("?")[0]!.replace(/\/$/, "") || "/";
   if (/^\/(factures\/nouvelle|devis\/nouveau|pos)(\/|$)/.test(pathname)) return "sales.create";
   if (/^\/(factures|devis|tickets)(\/|$)/.test(pathname)) return "sales.view";
-  if (/^\/clients(\/|$)/.test(pathname)) return "customers.view";
+  if (/^\/(clients|creances)(\/|$)/.test(pathname)) return "customers.view";
   if (/^\/produits(\/|$)/.test(pathname)) return "catalog.view";
   if (/^\/(categories|unites|fournisseurs|bons-commande|autorisations|reglementations)(\/|$)/.test(pathname)) return "catalog.manage";
   if (/^\/(mouvements|entrepots|alertes|peremptions|stock-variantes|numeros-serie|etiquettes|consignes|production)(\/|$)/.test(pathname)) return "stock.view";
