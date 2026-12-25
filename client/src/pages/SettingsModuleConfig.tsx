@@ -1,0 +1,99 @@
+import { useAuth } from "@/_core/hooks/useAuth";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ReminderSettingsForm } from "@/components/settings/ReminderSettingsForm";
+import { trpc } from "@/lib/trpc";
+import { ChevronLeft, ChevronRight, Save } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { Link } from "wouter";
+import { Restricted } from "./AuditLog";
+
+/**
+ * Pages de réglage, une par module : uniquement la configuration du module.
+ * L’activation se fait seulement dans Paramètres › Modules.
+ */
+function ModuleConfigPage({ title, description, enabled, workLink, children }: { title: string; description: string; enabled: boolean | undefined; workLink?: { href: string; label: string }; children: ReactNode }) {
+  const { user } = useAuth();
+  if (user?.role !== "admin") return <Restricted title={title} description="Ce réglage est réservé aux administrateurs." />;
+  return <div className="mx-auto max-w-3xl space-y-6">
+    <Link href="/parametres/modules" className="inline-flex items-center gap-1 text-sm text-primary hover:underline"><ChevronLeft className="h-4 w-4" />Retour aux modules</Link>
+    <header><h1 className="text-[22px] font-bold tracking-tight text-foreground">{title}</h1><p className="mt-1 text-sm text-muted-foreground">{description}</p></header>
+    {enabled === false ? <Card className="gap-0 py-0"><CardContent className="p-6 text-sm text-muted-foreground">Ce module est désactivé. Activez-le dans <Link href="/parametres/modules" className="font-medium text-primary hover:underline">Paramètres › Modules</Link> pour le régler.</CardContent></Card>
+      : enabled === undefined ? null
+      : <Card className="gap-0 py-0"><CardContent className="p-6">{children}</CardContent></Card>}
+    {enabled && workLink && <Link href={workLink.href} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">{workLink.label}<ChevronRight className="h-4 w-4" /></Link>}
+  </div>;
+}
+
+/** Lots et péremption : délai d’alerte avant la date. */
+export function SettingsLots() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.productTypes.get.useQuery();
+  const [days, setDays] = useState("");
+  useEffect(() => { if (data) setDays(String(data.expiryAlertDays)); }, [data]);
+  const value = Number(days);
+  const invalid = !Number.isInteger(value) || value < 0 || value > 365;
+  const save = trpc.productTypes.save.useMutation({ onSuccess: async () => { await utils.productTypes.invalidate(); void utils.expiry.invalidate(); toast.success("Délai d’alerte enregistré."); }, onError: error => toast.error(error.message) });
+  return <ModuleConfigPage title="Lots et péremption" description="Quand un lot doit être signalé « à écouler » avant sa date de péremption." enabled={data ? data.enabled.includes("lot") : undefined} workLink={{ href: "/peremptions", label: "Voir les péremptions" }}>
+    <div className="space-y-4">
+      <div className="space-y-1.5"><Label htmlFor="expiry-alert-days">Alerte avant péremption (jours)</Label><div className="flex items-center gap-2"><Input id="expiry-alert-days" type="number" inputMode="numeric" min={0} max={365} className="w-28" value={days} onChange={event => setDays(event.target.value)} aria-invalid={invalid} /><span className="text-sm text-muted-foreground">jours avant la date</span></div></div>
+      <p className="text-xs text-muted-foreground">Une catégorie peut avoir son propre délai, dans la page <Link href="/categories" className="font-medium text-primary hover:underline">Catégories</Link>.</p>
+      <div className="flex justify-end"><Button disabled={!data || invalid || value === data.expiryAlertDays || save.isPending} onClick={() => data && save.mutate({ enabled: data.enabled, expiryAlertDays: value })}><Save className="h-4 w-4" />Enregistrer</Button></div>
+    </div>
+  </ModuleConfigPage>;
+}
+
+/** Crédit clients : délai par défaut et blocage en cas d’impayé échu. */
+export function SettingsCredit() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.customerCredit.settings.useQuery();
+  const [term, setTerm] = useState("");
+  const [block, setBlock] = useState(false);
+  useEffect(() => { if (data) { setTerm(String(data.defaultPaymentTermDays)); setBlock(Boolean(data.blockCreditWhenOverdue)); } }, [data]);
+  const save = trpc.customerCredit.saveSettings.useMutation({ onSuccess: async () => { await utils.customerCredit.invalidate(); toast.success("Crédit clients enregistré."); }, onError: error => toast.error(error.message) });
+  const termValue = Math.min(365, Number(term || 0));
+  const dirty = Boolean(data) && (termValue !== data!.defaultPaymentTermDays || block !== Boolean(data!.blockCreditWhenOverdue));
+  return <ModuleConfigPage title="Crédit clients" description="Règles appliquées aux ventes à crédit. Le plafond et le délai propres à un client se règlent dans sa fiche." enabled={data?.enabled} workLink={{ href: "/creances", label: "Voir les créances" }}>
+    <div className="space-y-4">
+      <div className="space-y-1.5"><Label htmlFor="credit-term">Délai de paiement par défaut (jours)</Label><Input id="credit-term" inputMode="numeric" className="w-28" value={term} onChange={event => setTerm(event.target.value.replace(/\D/g, ""))} /></div>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={block} onChange={event => setBlock(event.target.checked)} /><span>Refuser un nouveau crédit au client qui a une facture échue impayée</span></label>
+      <div className="flex justify-end"><Button disabled={!dirty || !term || save.isPending} onClick={() => save.mutate({ enabled: true, defaultPaymentTermDays: termValue, blockCreditWhenOverdue: block })}><Save className="h-4 w-4" />Enregistrer</Button></div>
+    </div>
+  </ModuleConfigPage>;
+}
+
+/** Relances de paiement : calendrier, messages, minimum et e-mails automatiques. */
+export function SettingsReminders() {
+  const { data } = trpc.customerReminders.settings.useQuery();
+  return <ModuleConfigPage title="Relances de paiement" description="Quand et comment les clients sont relancés : étapes avant et après l’échéance, ton des messages, envoi automatique des e-mails." enabled={data?.enabled} workLink={{ href: "/relances", label: "Relances du jour" }}>
+    {data && <ReminderSettingsForm settings={data} />}
+  </ModuleConfigPage>;
+}
+
+/** Fidélité : barème des points. */
+export function SettingsLoyalty() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.promotions.settings.useQuery();
+  const [earn, setEarn] = useState(""); const [value, setValue] = useState(""); const [min, setMin] = useState("");
+  useEffect(() => { if (data) { setEarn(String(data.loyalty.earnPerCents / 100)); setValue(String(data.loyalty.pointValueCents / 100)); setMin(String(data.loyalty.minRedeemPoints)); } }, [data]);
+  const save = trpc.promotions.saveSettings.useMutation({ onSuccess: async () => { await utils.promotions.invalidate(); toast.success("Barème des points enregistré."); }, onError: error => toast.error(error.message) });
+  const rules = { earnPerCents: Math.round(Number(earn) * 100), pointValueCents: Math.round(Number(value) * 100), minRedeemPoints: Math.round(Number(min)) };
+  const valid = rules.earnPerCents >= 100 && rules.pointValueCents >= 1 && Number.isInteger(rules.minRedeemPoints) && rules.minRedeemPoints >= 0;
+  const dirty = Boolean(data) && valid && (rules.earnPerCents !== data!.loyalty.earnPerCents || rules.pointValueCents !== data!.loyalty.pointValueCents || rules.minRedeemPoints !== data!.loyalty.minRedeemPoints);
+  const rate = valid ? (rules.pointValueCents / rules.earnPerCents) * 100 : 0;
+  const points = valid ? Math.floor(10_000_000 / rules.earnPerCents) : 0;
+  return <ModuleConfigPage title="Fidélité" description="Combien de points le client gagne quand ses ventes sont payées, et ce qu’ils valent en remise." enabled={data?.loyalty.enabled} workLink={{ href: "/fidelite", label: "Clients fidèles" }}>
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="space-y-1.5"><Label htmlFor="loyalty-earn">1 point tous les (FCFA)</Label><Input id="loyalty-earn" type="number" min={1} inputMode="numeric" value={earn} onChange={event => setEarn(event.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="loyalty-value">Valeur d’un point (FCFA)</Label><Input id="loyalty-value" type="number" min={0.01} step="any" inputMode="decimal" value={value} onChange={event => setValue(event.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="loyalty-min">Utilisables dès (points)</Label><Input id="loyalty-min" type="number" min={0} inputMode="numeric" value={min} onChange={event => setMin(event.target.value)} /></div>
+      </div>
+      {valid && <p className="text-xs text-muted-foreground">Le client récupère {rate.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} % de ce qu’il paie. Exemple : 100 000 F payés = {points} points = {(points * rules.pointValueCents / 100).toLocaleString("fr-FR")} F de remise.</p>}
+      <div className="flex justify-end"><Button disabled={!dirty || save.isPending} onClick={() => data && save.mutate({ promotionsEnabled: data.promotionsEnabled, loyaltyEnabled: data.loyalty.enabled, ...rules })}><Save className="h-4 w-4" />Enregistrer</Button></div>
+    </div>
+  </ModuleConfigPage>;
+}

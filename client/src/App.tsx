@@ -7,7 +7,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { trpc } from "@/lib/trpc";
 import NotFound from "@/pages/NotFound";
-import { Route, Switch } from "wouter";
+import { Route, Switch, Redirect } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { lazy, Suspense } from "react";
 import { ThemeProvider } from "./contexts/ThemeContext";
@@ -67,14 +67,12 @@ const SettingsCurrency = lazy(() => import("./pages/SettingsCurrency"));
 const SettingsIdentity = lazy(() => import("./pages/SettingsIdentity"));
 const SettingsFinance = lazy(() => import("./pages/SettingsFinance"));
 const SettingsFiscal = lazy(() => import("./pages/SettingsFiscal"));
-const SettingsProductTypes = lazy(() => import("./pages/SettingsProductTypes"));
 const SettingsModules = lazy(() => import("./pages/SettingsModules"));
-const SettingsReminders = lazy(() => import("./pages/SettingsReminders"));
+const SettingsLots = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsLots })));
+const SettingsCredit = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsCredit })));
+const SettingsReminders = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsReminders })));
+const SettingsLoyalty = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsLoyalty })));
 const SettingsNotifications = lazy(() => import("./pages/SettingsNotifications"));
-const SettingsCatalogModules = lazy(() => import("./pages/SettingsModulePages").then(module => ({ default: module.SettingsCatalogModules })));
-const SettingsDeliveries = lazy(() => import("./pages/SettingsModulePages").then(module => ({ default: module.SettingsDeliveries })));
-const SettingsCredit = lazy(() => import("./pages/SettingsModulePages").then(module => ({ default: module.SettingsCredit })));
-const SettingsLoyalty = lazy(() => import("./pages/SettingsModulePages").then(module => ({ default: module.SettingsLoyalty })));
 const Backups = lazy(() => import("./pages/Backups"));
 const Expenses = lazy(() => import("./pages/Expenses"));
 const Categories = lazy(() => import("./pages/Categories"));
@@ -159,13 +157,18 @@ function DashboardRouter() {
         <Route path={"/parametres/apparence"} component={SettingsAppearance} />
         <Route path={"/parametres/devise"} component={SettingsCurrency} />
         <Route path={"/parametres/fiscalite"} component={SettingsFiscal} />
-        <Route path={"/parametres/types-produits"} component={SettingsProductTypes} />
         <Route path={"/parametres/modules"} component={SettingsModules} />
-        <Route path={"/parametres/catalogue-stock"} component={SettingsCatalogModules} />
-        <Route path={"/parametres/livraisons"} component={SettingsDeliveries} />
-        <Route path={"/parametres/credit"} component={SettingsCredit} />
-        <Route path={"/parametres/relances"} component={SettingsReminders} />
-        <Route path={"/parametres/promotions-fidelite"} component={SettingsLoyalty} />
+        <Route path={"/parametres/modules/lots"} component={SettingsLots} />
+        <Route path={"/parametres/modules/credit"} component={SettingsCredit} />
+        <Route path={"/parametres/modules/relances"} component={SettingsReminders} />
+        <Route path={"/parametres/modules/fidelite"} component={SettingsLoyalty} />
+        {/* Anciennes adresses des réglages, conservées pour les favoris. */}
+        <Route path={"/parametres/types-produits"}><Redirect to="/parametres/modules" /></Route>
+        <Route path={"/parametres/catalogue-stock"}><Redirect to="/parametres/modules" /></Route>
+        <Route path={"/parametres/livraisons"}><Redirect to="/parametres/modules" /></Route>
+        <Route path={"/parametres/credit"}><Redirect to="/parametres/modules/credit" /></Route>
+        <Route path={"/parametres/relances"}><Redirect to="/parametres/modules/relances" /></Route>
+        <Route path={"/parametres/promotions-fidelite"}><Redirect to="/parametres/modules/fidelite" /></Route>
         <Route path={"/parametres/notifications"} component={SettingsNotifications} />
         <Route path={"/parametres/identite"} component={SettingsIdentity} />
         <Route path={"/parametres/finances"} component={SettingsFinance} />

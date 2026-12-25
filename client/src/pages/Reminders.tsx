@@ -57,7 +57,7 @@ export default function Reminders() {
       <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-primary/10 text-primary"><BellRing className="h-5 w-5" /></span><div><h1 className="text-[22px] font-bold tracking-tight text-foreground">Relances clients</h1><p className="text-sm text-muted-foreground">Chaque jour, les clients à relancer selon votre calendrier, avec le message prêt à envoyer.</p></div></div>
       <div className="flex flex-wrap gap-2">
         {settings?.mailer && withEmail > 0 && <Button variant="outline" disabled={sendAll.isPending} onClick={() => sendAll.mutate()}><Send className="mr-1.5 h-4 w-4" />Envoyer les e-mails ({withEmail})</Button>}
-        {isAdmin && <Button variant="outline" asChild><Link href="/parametres/relances"><Settings2 className="mr-1.5 h-4 w-4" />Réglages</Link></Button>}
+        {isAdmin && <Button variant="outline" asChild><Link href="/parametres/modules/relances"><Settings2 className="mr-1.5 h-4 w-4" />Réglages</Link></Button>}
       </div>
     </header>
     {data && !data.enabled && <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">Les relances sont désactivées. {isAdmin ? "Activez-les dans Paramètres › Modules." : "Demandez à l’administrateur de les activer."}</p>}

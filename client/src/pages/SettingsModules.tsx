@@ -5,33 +5,34 @@ import { Switch } from "@/components/ui/switch";
 import { SettingsPageHeader } from "@/components/settings/SettingsPageHeader";
 import { useModuleStates, type ModuleId } from "@/hooks/useModuleStates";
 import { trpc } from "@/lib/trpc";
-import { BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, HandCoins, Layers, Package, ScanBarcode, ShieldCheck, Tags, Truck, Wrench, type LucideIcon } from "lucide-react";
+import { BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Truck, Wrench, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { Restricted } from "./AuditLog";
 
-type ModuleInfo = { id: ModuleId; icon: LucideIcon; label: string; description: string; configure: string };
+/** configure : page de réglage propre au module ; open : écran de travail du module (profils, emballages, recettes…). */
+type ModuleInfo = { id: ModuleId; icon: LucideIcon; label: string; description: string; configure?: string; open?: { href: string; label: string } };
 export const MODULE_FAMILIES: { label: string; modules: ModuleInfo[] }[] = [
   { label: "Catalogue et stock", modules: [
-    { id: "lot", icon: CalendarClock, label: "Lots et péremption", description: "Numéro de lot et date de péremption à chaque entrée ; le plus ancien sort en premier.", configure: "/parametres/types-produits" },
-    { id: "serial", icon: ScanBarcode, label: "Numéros de série", description: "IMEI ou numéro de série par unité, garantie suivie à la vente.", configure: "/parametres/types-produits" },
-    { id: "service", icon: Wrench, label: "Services", description: "Prestations vendues sans stock : installation, réparation, livraison.", configure: "/parametres/types-produits" },
-    { id: "variants", icon: Layers, label: "Produits à variantes", description: "Tailles, couleurs, contenances : un stock et un prix par variante.", configure: "/parametres/types-produits" },
-    { id: "regulated", icon: ShieldCheck, label: "Produits réglementés", description: "Vente sur présentation d’une autorisation valable, registre des opérations.", configure: "/parametres/catalogue-stock" },
-    { id: "containers", icon: Package, label: "Emballages consignés", description: "Casiers, bouteilles et bonbonnes suivis chez les clients et les fournisseurs.", configure: "/parametres/catalogue-stock" },
-    { id: "production", icon: Factory, label: "Recettes et production", description: "Recettes, fabrication et coût de revient ; ingrédients déduits à la vente.", configure: "/parametres/catalogue-stock" },
+    { id: "lot", icon: CalendarClock, label: "Lots et péremption", description: "Numéro de lot et date de péremption à chaque entrée ; le plus ancien sort en premier.", configure: "/parametres/modules/lots", open: { href: "/peremptions", label: "Péremptions" } },
+    { id: "serial", icon: ScanBarcode, label: "Numéros de série", description: "IMEI ou numéro de série par unité, garantie suivie à la vente.", open: { href: "/numeros-serie", label: "Numéros de série" } },
+    { id: "service", icon: Wrench, label: "Services", description: "Prestations vendues sans stock : installation, réparation, livraison." },
+    { id: "variants", icon: Layers, label: "Produits à variantes", description: "Tailles, couleurs, contenances : un stock et un prix par variante.", open: { href: "/stock-variantes", label: "Stock par variante" } },
+    { id: "regulated", icon: ShieldCheck, label: "Produits réglementés", description: "Vente sur présentation d’une autorisation valable, registre des opérations.", open: { href: "/reglementations", label: "Profils et autorisations" } },
+    { id: "containers", icon: Package, label: "Emballages consignés", description: "Casiers, bouteilles et bonbonnes suivis chez les clients et les fournisseurs.", open: { href: "/consignes", label: "Emballages et consignes" } },
+    { id: "production", icon: Factory, label: "Recettes et production", description: "Recettes, fabrication et coût de revient ; ingrédients déduits à la vente.", open: { href: "/production", label: "Recettes et production" } },
   ] },
   { label: "Ventes et livraison", modules: [
-    { id: "orders", icon: ClipboardList, label: "Commandes clients et bons de livraison", description: "Commandes au prix convenu, livrées en une ou plusieurs fois.", configure: "/parametres/livraisons" },
-    { id: "runs", icon: Truck, label: "Tournées de livraison", description: "Feuille de route par livreur, encaissement chez le client, retour rapproché.", configure: "/parametres/livraisons" },
+    { id: "orders", icon: ClipboardList, label: "Commandes clients et bons de livraison", description: "Commandes au prix convenu, livrées en une ou plusieurs fois.", open: { href: "/commandes", label: "Commandes" } },
+    { id: "runs", icon: Truck, label: "Tournées de livraison", description: "Feuille de route par livreur, encaissement chez le client, retour rapproché.", open: { href: "/tournees", label: "Tournées" } },
   ] },
   { label: "Clients et recouvrement", modules: [
-    { id: "credit", icon: HandCoins, label: "Crédit clients", description: "Plafond et délai par client, échéances des factures et créances.", configure: "/parametres/credit" },
-    { id: "reminders", icon: BellRing, label: "Relances de paiement", description: "Clients à relancer chaque jour, messages prêts, promesses de paiement.", configure: "/parametres/relances" },
+    { id: "credit", icon: HandCoins, label: "Crédit clients", description: "Plafond et délai par client, échéances des factures et créances.", configure: "/parametres/modules/credit", open: { href: "/creances", label: "Créances" } },
+    { id: "reminders", icon: BellRing, label: "Relances de paiement", description: "Clients à relancer chaque jour, messages prêts, promesses de paiement.", configure: "/parametres/modules/relances", open: { href: "/relances", label: "Relances du jour" } },
   ] },
   { label: "Fidélisation", modules: [
-    { id: "promotions", icon: Tags, label: "Promotions", description: "Remises datées appliquées d’office en caisse et sur les factures.", configure: "/parametres/promotions-fidelite" },
-    { id: "loyalty", icon: Gift, label: "Fidélité", description: "Points gagnés à chaque achat payé, utilisés en remise.", configure: "/parametres/promotions-fidelite" },
+    { id: "promotions", icon: Tags, label: "Promotions", description: "Remises datées appliquées d’office en caisse et sur les factures.", open: { href: "/promotions", label: "Promotions" } },
+    { id: "loyalty", icon: Gift, label: "Fidélité", description: "Points gagnés à chaque achat payé, utilisés en remise.", configure: "/parametres/modules/fidelite", open: { href: "/fidelite", label: "Clients fidèles" } },
   ] },
 ];
 
@@ -89,7 +90,7 @@ export default function SettingsModules() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2"><label htmlFor={id} className="font-semibold text-foreground">{module.label}</label>{ready && <Badge variant="outline" className={on ? "border-0 bg-success-soft text-success" : "border-0 bg-muted text-muted-foreground"}>{on ? "Activé" : "Désactivé"}</Badge>}</div>
             <p className="mt-0.5 text-xs text-muted-foreground">{module.description}</p>
-            {on && <Link href={module.configure} className="mt-1 inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline">Configurer<ChevronRight className="h-3.5 w-3.5" /></Link>}
+            {on && (module.configure || module.open) && <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">{module.configure && <Link href={module.configure} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><Settings2 className="h-3.5 w-3.5" />Configurer</Link>}{module.open && <Link href={module.open.href} className="inline-flex items-center gap-0.5 text-xs font-medium text-muted-foreground hover:text-primary hover:underline">{module.open.label}<ChevronRight className="h-3.5 w-3.5" /></Link>}</div>}
           </div>
           <Switch id={id} checked={on} disabled={!ready || pending} onCheckedChange={value => toggle(module, value)} />
         </div>;

@@ -23,10 +23,9 @@ describe("filterSettingsSections", () => {
   });
 
   it("cache les réglages des modules désactivés", () => {
-    const sections = visibleSettingsSections({ credit: true, reminders: false, orders: false, runs: false, promotions: false, loyalty: false, regulated: false, containers: false, production: false });
-    const customers = sections.find(section => section.id === "customers");
-    expect(customers?.links.map(link => link.href)).toEqual(["/parametres/credit"]);
-    expect(sections.find(section => section.id === "loyalty")).toBeUndefined();
+    const sections = visibleSettingsSections({ lot: false, credit: true, reminders: false, loyalty: false });
+    expect(sections.find(section => section.id === "module-settings")?.links.map(link => link.href)).toEqual(["/parametres/modules/credit"]);
+    expect(visibleSettingsSections({ lot: false, credit: false, reminders: false, loyalty: false }).find(section => section.id === "module-settings")).toBeUndefined();
     expect(sections.find(section => section.id === "modules")?.links).toHaveLength(1);
   });
 

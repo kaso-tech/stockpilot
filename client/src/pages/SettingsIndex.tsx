@@ -2,7 +2,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { matchesSearch } from "@/lib/search";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Bell, BellRing, Boxes, Building2, ChevronRight, CircleDollarSign, DatabaseBackup, Factory, Gift, HandCoins, History, KeyRound, Landmark, LayoutDashboard, Palette, Printer, Puzzle, Search, Settings2, ShieldCheck, Tags, Truck, UsersRound } from "lucide-react";
+import { Bell, BellRing, Building2, CalendarClock, ChevronRight, CircleDollarSign, DatabaseBackup, Gift, HandCoins, History, KeyRound, Landmark, LayoutDashboard, Palette, Printer, Puzzle, Search, Settings2, ShieldCheck, Tags, UsersRound } from "lucide-react";
 import { useModuleStates, type ModuleId } from "@/hooks/useModuleStates";
 import type { LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -21,21 +21,18 @@ export const settingsSections: SettingsSection[] = [
     { href: "/parametres/finances", icon: Landmark, label: "Finances avancées", keywords: "approbation validation paiement seuil plan de comptes comptabilité syscohada export mode avancé" },
   ] },
   { id: "modules", label: "Modules", links: [{ href: "/parametres/modules", icon: Puzzle, label: "Modules de l’application", description: "Activer ou désactiver les fonctions selon votre activité", keywords: "module activer désactiver fonction lot péremption série service variante réglementé consigne emballage production recette commande livraison tournée crédit créance relance promotion fidélité points" }] },
-  { id: "catalog", label: "Catalogue et stock", links: [
-    { href: "/parametres/types-produits", icon: Boxes, label: "Types de produits", keywords: "produit lot péremption date série service variante taille couleur caractéristiques catalogue" },
-    { href: "/parametres/catalogue-stock", icon: Factory, label: "Produits réglementés, consignes et production", keywords: "réglementé autorisation ordonnance consigne emballage casier bouteille gaz production recette fabrication", modules: ["regulated", "containers", "production"] },
-  ] },
   { id: "sales", label: "Vente et caisse", links: [
     { href: "/parametres/pos/rattachement", icon: UsersRound, label: "Rattachement des ventes", keywords: "agent caissier commission affectation" },
     { href: "/parametres/pos/paiements", icon: Settings2, label: "Moyens de paiement", keywords: "paiement encaissement cash carte mobile money" },
     { href: "/parametres/pos/actions-vendeurs", icon: ShieldCheck, label: "Autorisations des vendeurs", keywords: "vendeur sécurité permission remise remboursement prix" },
-    { href: "/parametres/livraisons", icon: Truck, label: "Commandes et tournées de livraison", keywords: "commande client bon de livraison tournée livreur véhicule", modules: ["orders", "runs"] },
   ] },
-  { id: "customers", label: "Clients et recouvrement", links: [
-    { href: "/parametres/credit", icon: HandCoins, label: "Crédit clients", keywords: "crédit plafond délai paiement échéance créance", modules: ["credit"] },
-    { href: "/parametres/relances", icon: BellRing, label: "Relances de paiement", keywords: "relance rappel impayé message modèle whatsapp sms e-mail automatique", modules: ["reminders"] },
+  // Réglages propres à un module : un lien par module activé qui a des réglages (l’activation reste dans « Modules »).
+  { id: "module-settings", label: "Réglages des modules", links: [
+    { href: "/parametres/modules/lots", icon: CalendarClock, label: "Lots et péremption", keywords: "lot péremption date alerte délai", modules: ["lot"] },
+    { href: "/parametres/modules/credit", icon: HandCoins, label: "Crédit clients", keywords: "crédit plafond délai paiement échéance créance blocage", modules: ["credit"] },
+    { href: "/parametres/modules/relances", icon: BellRing, label: "Relances de paiement", keywords: "relance rappel impayé message modèle whatsapp sms e-mail automatique calendrier", modules: ["reminders"] },
+    { href: "/parametres/modules/fidelite", icon: Gift, label: "Fidélité", keywords: "fidélité points barème remise", modules: ["loyalty"] },
   ] },
-  { id: "loyalty", label: "Promotions et fidélité", links: [{ href: "/parametres/promotions-fidelite", icon: Gift, label: "Promotions et barème des points", keywords: "promotion remise fidélité points barème", modules: ["promotions", "loyalty"] }] },
   { id: "printing", label: "Impression", links: [{ href: "/parametres/impression", icon: Printer, label: "Documents, tickets et imprimante", keywords: "impression imprimante thermique ticket caisse reçu facture a4 signature" }] },
   { id: "notifications", label: "Notifications", links: [{ href: "/parametres/notifications", icon: Bell, label: "Alertes envoyées et préférences", keywords: "notification alerte cloche rôle son téléphone" }] },
   { id: "account", label: "Mon compte", links: [

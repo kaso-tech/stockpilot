@@ -49,7 +49,7 @@ export default function Promotions() {
       </div>}
     </div>
     {settings && (tab === "loyalty" ? settings.loyalty.enabled : settings.promotionsEnabled) === false
-      ? <Card><CardContent className="p-6 text-sm text-muted-foreground">{tab === "loyalty" ? "La fidélité" : "Les promotions"} ne sont pas activées. L’administrateur les active dans <Link href="/parametres/types-produits" className="font-medium text-primary hover:underline">Paramètres › Modules</Link>.</CardContent></Card>
+      ? <Card><CardContent className="p-6 text-sm text-muted-foreground">{tab === "loyalty" ? "La fidélité" : "Les promotions"} ne sont pas activées. L’administrateur les active dans <Link href="/parametres/modules" className="font-medium text-primary hover:underline">Paramètres › Modules</Link>.</CardContent></Card>
       : tab === "loyalty" ? <LoyaltyTab /> : <PromotionsTab />}
   </div>;
 }
