@@ -21,6 +21,17 @@ export const DOCUMENT_FIELD_LABELS: Record<DocumentField, string> = {
 };
 export const CORPS_SUGGESTIONS = ["Armée de terre", "Armée de l’air", "Gendarmerie nationale", "Police nationale", "Douanes", "Eaux et Forêts", "Garde de sécurité pénitentiaire", "Sapeurs-pompiers", "Police municipale"] as const;
 
+/** Informations proposées selon le titulaire : une personne (carte, matricule…) ou une entreprise (raison sociale, identifiants). */
+export const DOCUMENT_FIELDS_BY_HOLDER: Record<"person" | "company", readonly DocumentField[]> = {
+  person: ["holderName", "registrationNumber", "corps", "rank", "unit"],
+  company: ["holderName", "taxNumber", "tradeRegister"],
+};
+/** Noms de documents suggérés à la création d'un profil. */
+export const DOCUMENT_TYPE_SUGGESTIONS: Record<"person" | "company", readonly string[]> = {
+  person: ["Carte professionnelle", "Ordonnance médicale", "Permis", "Carte d’applicateur agréé", "Pièce d’identité"],
+  company: ["Agrément", "Autorisation d’exercer", "Agrément ou autorisation", "Licence d’exploitation", "Licence de débit de boissons"],
+};
+
 export type AcceptedDocument = { type: string; holder: "person" | "company"; fields: DocumentField[] };
 export type RegulationProfileShape = { id: number; name: string; companyAuthorizationType: string | null; companyAuthorizationScope: CompanyAuthorizationScope; companyAuthorizationMonths: number | null; acceptedDocuments: AcceptedDocument[] };
 
@@ -36,7 +47,7 @@ export const REGULATION_TEMPLATES: Array<Omit<RegulationProfileShape, "id"> & { 
     companyAuthorizationType: "Autorisation de commerce d’armes et d’équipements de sécurité", companyAuthorizationScope: "both", companyAuthorizationMonths: 12,
     acceptedDocuments: [
       { type: "Carte professionnelle (forces de l’ordre ou de défense)", holder: "person", fields: ["holderName", "registrationNumber", "corps", "rank", "unit"] },
-      { type: "Agrément de l’acheteur pour les équipements de sécurité", holder: "company", fields: ["holderName", "taxNumber", "tradeRegister"] },
+      { type: "Agrément ou autorisation de l’acheteur (équipements de sécurité)", holder: "company", fields: ["holderName", "taxNumber", "tradeRegister"] },
     ],
   },
   {
@@ -52,7 +63,7 @@ export const REGULATION_TEMPLATES: Array<Omit<RegulationProfileShape, "id"> & { 
   {
     key: "phyto", name: "Produits phytosanitaires", description: "Produits homologués : vente aux revendeurs et applicateurs agréés.",
     companyAuthorizationType: "Agrément de distributeur phytosanitaire", companyAuthorizationScope: "both", companyAuthorizationMonths: 12,
-    acceptedDocuments: [{ type: "Agrément phytosanitaire", holder: "company", fields: ["holderName", "taxNumber"] }, { type: "Carte d’applicateur agréé", holder: "person", fields: ["holderName"] }],
+    acceptedDocuments: [{ type: "Agrément ou autorisation phytosanitaire", holder: "company", fields: ["holderName", "taxNumber"] }, { type: "Carte d’applicateur agréé", holder: "person", fields: ["holderName"] }],
   },
 ];
 

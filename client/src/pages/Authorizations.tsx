@@ -12,7 +12,7 @@ import { formatQuantity } from "@shared/quantity";
 import { withPdfSafeText } from "@/lib/pdfText";
 import { trpc } from "@/lib/trpc";
 import {
-  COMPANY_AUTHORIZATION_SCOPE_LABELS, COMPANY_AUTHORIZATION_SCOPES, DOCUMENT_FIELDS, describeAuthorization, fieldLabel,
+  COMPANY_AUTHORIZATION_SCOPE_LABELS, COMPANY_AUTHORIZATION_SCOPES, DOCUMENT_FIELDS_BY_HOLDER, DOCUMENT_TYPE_SUGGESTIONS, describeAuthorization, fieldLabel,
   type AcceptedDocument, type CompanyAuthorizationScope, type DocumentField,
 } from "@shared/authorizations";
 import { can } from "@shared/permissions";
@@ -111,14 +111,15 @@ function ProfilesPanel({ canManage }: { canManage: boolean }) {
           <fieldset className="grid gap-3 rounded-xl border border-border p-3"><legend className="px-1 text-sm font-semibold text-foreground">Documents acceptés de l’acheteur · un seul suffit</legend>
             {form.acceptedDocuments.map((item, index) => <div key={index} className="grid gap-2 rounded-lg bg-muted/40 p-3">
               <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_auto]">
-                <Input aria-label="Nom du document" maxLength={80} value={item.type} onChange={event => setDocument(index, { type: event.target.value })} placeholder="Ex. Carte professionnelle, ordonnance, licence" />
-                <select aria-label="Titulaire" value={item.holder} onChange={event => setDocument(index, { holder: event.target.value as "person" | "company" })} className="h-9 rounded-md border border-border bg-card px-3 text-sm"><option value="person">Une personne</option><option value="company">Une entreprise</option></select>
+                <Input aria-label="Nom du document" maxLength={80} list={`document-types-${item.holder}`} value={item.type} onChange={event => setDocument(index, { type: event.target.value })} placeholder={item.holder === "company" ? "Ex. Agrément ou autorisation" : "Ex. Carte professionnelle, ordonnance"} />
+                <select aria-label="Titulaire" value={item.holder} onChange={event => { const holder = event.target.value as "person" | "company"; const kept = item.fields.filter(field => DOCUMENT_FIELDS_BY_HOLDER[holder].includes(field)); setDocument(index, { holder, fields: kept.length ? kept : ["holderName"] }); }} className="h-9 rounded-md border border-border bg-card px-3 text-sm"><option value="person">Une personne</option><option value="company">Une entreprise</option></select>
                 <Button variant="ghost" size="sm" disabled={form.acceptedDocuments.length === 1} aria-label="Retirer ce document" onClick={() => setForm({ ...form, acceptedDocuments: form.acceptedDocuments.filter((_, position) => position !== index) })}><Trash2 className="h-4 w-4" /></Button>
               </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1"><span className="text-xs text-muted-foreground">À relever :</span>{DOCUMENT_FIELDS.map(field => <label key={field} className="flex items-center gap-1.5 text-xs text-foreground"><input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={item.fields.includes(field)} onChange={event => setDocument(index, { fields: event.target.checked ? [...item.fields, field] : item.fields.filter(value => value !== field) })} />{fieldLabel(field as DocumentField, item.holder)}</label>)}</div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1"><span className="text-xs text-muted-foreground">À relever :</span>{DOCUMENT_FIELDS_BY_HOLDER[item.holder].map(field => <label key={field} className="flex items-center gap-1.5 text-xs text-foreground"><input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={item.fields.includes(field)} onChange={event => setDocument(index, { fields: event.target.checked ? [...item.fields, field] : item.fields.filter(value => value !== field) })} />{fieldLabel(field as DocumentField, item.holder)}</label>)}</div>
             </div>)}
-            <Button variant="outline" size="sm" className="w-fit" disabled={form.acceptedDocuments.length >= 8} onClick={() => setForm({ ...form, acceptedDocuments: [...form.acceptedDocuments, { type: "", holder: "company", fields: ["holderName"] }] })}><Plus className="mr-1 h-4 w-4" />Autre document accepté</Button>
-            <p className="text-xs text-faint">Le numéro et la date de validité sont toujours demandés ; les informations cochées sont obligatoires à la saisie.</p>
+            <Button variant="outline" size="sm" className="w-fit" disabled={form.acceptedDocuments.length >= 8} onClick={() => setForm({ ...form, acceptedDocuments: [...form.acceptedDocuments, { type: "", holder: "company", fields: ["holderName", "taxNumber"] }] })}><Plus className="mr-1 h-4 w-4" />Autre document accepté</Button>
+            <p className="text-xs text-faint">Le numéro du document (n° d’agrément, d’autorisation, de carte…) et sa date de validité sont toujours demandés ; les informations cochées sont obligatoires à la saisie.</p>
+            {(["person", "company"] as const).map(holder => <datalist key={holder} id={`document-types-${holder}`}>{DOCUMENT_TYPE_SUGGESTIONS[holder].map(type => <option key={type} value={type} />)}</datalist>)}
           </fieldset>
         </div>}
         <DialogFooter><Button variant="outline" onClick={() => setForm(null)}>Annuler</Button><Button disabled={save.isPending} onClick={submit}>Enregistrer</Button></DialogFooter>

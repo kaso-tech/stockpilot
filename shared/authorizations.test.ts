@@ -7,7 +7,7 @@ describe("produits réglementés", () => {
     const types = military.acceptedDocuments.map(item => item.type);
     const records = [
       { id: 1, type: "Carte professionnelle (forces de l’ordre ou de défense)", number: "C-12", validUntil: "2026-11-30" },
-      { id: 2, type: "agrément de l’acheteur pour les équipements  de sécurité", number: "AG-7", validUntil: "2027-05-01" },
+      { id: 2, type: "agrément ou autorisation de l’acheteur  (équipements de sécurité)", number: "AG-7", validUntil: "2027-05-01" },
     ];
     expect(bestAuthorization(types, records, "2026-12-25")?.number).toBe("AG-7");
     expect(bestAuthorization(types, [records[0]!], "2026-12-25")).toBeNull();
