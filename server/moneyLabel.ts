@@ -1,5 +1,7 @@
-// Montant lisible pour le journal d'activité. Les montants sont stockés en centimes (× 100).
+import { formatMoney } from "@shared/money";
+import { currentCurrency } from "./companyCurrency";
+
+// Montant lisible pour les messages et le journal d'activité, dans la monnaie de l'entreprise. Montants en centimes (× 100).
 export function moneyLabel(cents: number) {
-  const amount = Math.round(cents / 100);
-  return `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(amount).replace(/\u202f|\u00a0/g, " ")} FCFA`;
+  return formatMoney(cents, currentCurrency());
 }

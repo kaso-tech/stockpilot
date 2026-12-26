@@ -6,6 +6,7 @@ import type { TrpcContext } from "./context";
 import { and, eq } from "drizzle-orm";
 import { companies } from "../../drizzle/schema";
 import { getDb } from "../db";
+import { cachedCompanyCurrency, runWithCurrency } from "../companyCurrency";
 import { can, type Permission } from "@shared/permissions";
 
 /** Message lisible pour une erreur SQL : la requête brute (avec ses paramètres) reste dans les journaux du serveur. */
@@ -69,7 +70,8 @@ const requireActiveCompany = t.middleware(async opts => {
   const company = db && typeof (db as any).select === "function" ? (await db.select({ status: companies.platformStatus }).from(companies).where(and(eq(companies.id, companyId))).limit(1))[0] : null;
   if (company?.status === "suspended") throw new TRPCError({ code: "FORBIDDEN", message: "Cette entreprise est temporairement suspendue. Contactez le support StockPilot." });
 
-  return next({ ctx: { ...ctx, user: { ...user, companyId } } });
+  // Montants des messages du serveur dans la monnaie de l'entreprise (voir companyCurrency.ts).
+  return runWithCurrency(await cachedCompanyCurrency(db, companyId), () => next({ ctx: { ...ctx, user: { ...user, companyId } } }));
 });
 
 export const protectedProcedure = authenticatedProcedure.use(requireActiveCompany);

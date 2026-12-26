@@ -20,6 +20,8 @@ import { AlertTriangle, CalendarClock, ClipboardList, PackageCheck, Plus, Search
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
+import { CURRENCY_SYMBOLS, isCurrency } from "@shared/countries";
+const currencyCode = (value: unknown) => isCurrency(value) ? CURRENCY_SYMBOLS[value] : "FCFA";
 
 type Status = "draft" | "sent" | "received" | "cancelled";
 type OrderItem = { id: number; productId: number; productName: string; productReference: string; unit: string; quantity: number; receivedQuantity: number; lineTotalCents: number };
@@ -71,7 +73,7 @@ export default function PurchaseOrders() {
     return matchesQuery && (supplierFilter === "all" || order.supplierId === Number(supplierFilter)) && (statusFilter === "all" || order.status === statusFilter);
   }), [typedOrders, search, supplierFilter, statusFilter]);
   const statusCounts = useMemo(() => ({ active: typedOrders.filter(order => order.status === "draft" || order.status === "sent").length, received: typedOrders.filter(order => order.status === "received").length, late: typedOrders.filter(isOverdue).length }), [typedOrders]);
-  const currencyLabel = !settings?.currency || settings.currency === "XOF" ? "FCFA" : settings.currency;
+  const currencyLabel = currencyCode(settings?.currency);
   const orderProducts = useMemo(() => {
     const supplier = Number(supplierId);
     const rank = (product: Product) => lines[product.id] ? 0 : product.supplierId === supplier ? 1 : 2;
