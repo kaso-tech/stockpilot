@@ -52,6 +52,7 @@ import { jsPDF } from "jspdf";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
+import { legalTerms } from "@/lib/country";
 
 type Invoice = {
   id: number;
@@ -204,7 +205,7 @@ export default function Invoices() {
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6">
-      {identity && user?.role === "admin" && missingLegalMentions(identity as any).length > 0 && <div className="flex flex-col gap-2 rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"><p className="text-foreground"><span className="font-semibold">Mentions obligatoires manquantes :</span> {missingLegalMentions(identity as any).join(" et ")}. Vos factures doivent indiquer le n° RCCM et l’IFU de l’entreprise.</p><Button size="sm" variant="outline" onClick={() => setLocation("/parametres/identite")} className="shrink-0">Compléter l’identité</Button></div>}
+      {identity && user?.role === "admin" && missingLegalMentions(identity as any).length > 0 && <div className="flex flex-col gap-2 rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"><p className="text-foreground"><span className="font-semibold">Mentions obligatoires manquantes :</span> {missingLegalMentions(identity as any).join(" et ")}. Vos factures doivent indiquer le {legalTerms().registerName} et l’identifiant fiscal ({legalTerms().taxIdLabel}) de l’entreprise.</p><Button size="sm" variant="outline" onClick={() => setLocation("/parametres/identite")} className="shrink-0">Compléter l’identité</Button></div>}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-foreground">
@@ -638,7 +639,7 @@ export function InvoiceDocument({
           <p className="inv-strong">{customer?.name || "Client comptoir"}</p>
           {customer?.address && <p className="inv-small">{customer.address}</p>}
           {customer?.phone && <p className="inv-small">{customer.phone}</p>}
-          {customer?.taxNumber && <p className="inv-small">IFU : {customer.taxNumber}</p>}
+          {customer?.taxNumber && <p className="inv-small">{legalTerms().taxIdLabel} : {customer.taxNumber}</p>}
           {showDelivery && detail.sale.deliveryAddress && (
             <p className="inv-small">Livraison : {detail.sale.deliveryAddress}</p>
           )}
@@ -769,7 +770,7 @@ export function createInvoicePdf(
   doc.setFontSize(10);
   doc.text(`Client : ${detail.customer?.name || "Client comptoir"}`, 44, y);
   y += 16;
-  const customerDetails = [detail.customer?.address, detail.customer?.phone, detail.customer?.taxNumber ? `IFU : ${detail.customer.taxNumber}` : ""].filter(Boolean).join(" · ");
+  const customerDetails = [detail.customer?.address, detail.customer?.phone, detail.customer?.taxNumber ? `${legalTerms().taxIdLabel} : ${detail.customer.taxNumber}` : ""].filter(Boolean).join(" · ");
   if (customerDetails) { doc.setFontSize(9); doc.setTextColor(90, 101, 115); doc.text(customerDetails, 44, y, { maxWidth: 508 }); y += 16; doc.setTextColor(30, 41, 59); doc.setFontSize(10); }
   if (showDelivery && detail.sale.deliveryAddress) {
     doc.setFontSize(9);

@@ -2,10 +2,10 @@
   "cookies": [
     {
       "name": "app_session_id",
-      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJvcGVuSWQiOiJsb2NhbF9hZG1pbl9iMTc1OWI5OS0wYjA1LTQ0MDYtYjNlZC1lODE1MjRiZDNkZjciLCJhcHBJZCI6ImxvY2FsIiwibmFtZSI6IkthZHLDqSBTb3LDqSIsInNpZCI6Ijc1ZjIzMWVlLTlmNmYtNDIxNS04OTgyLWIxNzdkNzc5MWMwYiIsImV4cCI6MTgwMDg3OTk0NH0.xaVEg9qZn2oznhvK6cbWB_sTGet63M3dgcFRl66MdTI",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJvcGVuSWQiOiJsb2NhbF9hZG1pbl9iMTc1OWI5OS0wYjA1LTQ0MDYtYjNlZC1lODE1MjRiZDNkZjciLCJhcHBJZCI6ImxvY2FsIiwibmFtZSI6IkthZHLDqSBTb3LDqSIsInNpZCI6IjA2YWFjNWI0LWM1NDEtNDE2OS05YzRjLWIwZjEyNzU2NTUzMiIsImV4cCI6MTgwMDkwMDU1Nn0.v48GgELSmxN4ja7z6iNF3ug2AzKHMfqnyikqPoQ5VRo",
       "domain": "127.0.0.1",
       "path": "/",
-      "expires": 1800879944,
+      "expires": 1800900556,
       "httpOnly": true,
       "secure": false,
       "sameSite": "Lax"

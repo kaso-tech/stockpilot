@@ -16,3 +16,15 @@ describe("missingLegalMentions", () => {
     expect(missingLegalMentions({ companyRccm: "X", companyIfu: "Y" })).toEqual([]);
   });
 });
+describe("mentions selon le pays", () => {
+  it("utilise les noms d’identifiants du pays", () => {
+    expect(companyLegalLine({ companyCountry: "SN", companyRccm: "SN-DKR-2024-B-1", companyIfu: "0012345" })).toBe("RCCM SN-DKR-2024-B-1 · NINEA 0012345");
+    expect(companyLegalLine({ companyCountry: "FR", companyRccm: "123 456 789 00012", companyIfu: "FR12345678901" })).toBe("SIRET 123 456 789 00012 · TVA FR12345678901");
+    expect(companyLegalLine({ companyCountry: "ZZ", companyIfu: "A1" })).toBe("N° fiscal A1");
+  });
+  it("n’exige que les mentions obligatoires du pays", () => {
+    expect(missingLegalMentions({ companyCountry: "CI" })).toEqual(["RCCM", "NCC"]);
+    expect(missingLegalMentions({ companyCountry: "FR" })).toEqual(["SIRET"]);
+    expect(missingLegalMentions({ companyCountry: "ZZ" })).toEqual([]);
+  });
+});

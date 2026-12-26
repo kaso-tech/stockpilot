@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
-import { formatCurrency, formatDate } from "@/lib/format";
+import { formatCurrency, formatDate, currencyLabel } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
 import { Banknote, CheckCircle2, Clock, Lock, QrCode, Search, ShoppingCart, Undo2, Wallet, XCircle } from "lucide-react";
 import { BarcodeCameraDialog } from "@/components/BarcodeCameraDialog";
@@ -117,8 +117,8 @@ export default function CashierSpace() {
 
     <Dialog open={closing} onOpenChange={setClosing}><DialogContent className="border-border bg-popover text-foreground"><DialogHeader><DialogTitle>Clôturer la caisse</DialogTitle></DialogHeader>
       <div className="space-y-4">{allTickets.length > 0 && <div className="rounded-xl border border-warning/30 bg-warning-soft p-3 text-sm text-warning"><p className="font-semibold">{allTickets.length} ticket(s) encore en attente</p><p className="mt-0.5 text-xs">{allTickets.slice(0, 8).map(ticket => `n° ${formatQueueNumber(ticket.queueNumber)}`).join(", ")} — encaissez-les, renvoyez-les ou annulez-les avant de clôturer.</p></div>}<div className="rounded-xl bg-muted/50 p-3 text-sm"><p className="text-muted-foreground">Espèces encaissées aujourd’hui</p><p className="text-lg font-semibold">{formatCurrency(day?.totals.cash ?? 0)}</p></div>
-        <label className="grid gap-1.5 text-sm"><span className="font-medium">Fond de caisse du matin (FCFA)</span><Input inputMode="decimal" value={closeForm.openingFloat} onChange={event => setCloseForm(current => ({ ...current, openingFloat: event.target.value }))} placeholder="0" /></label>
-        <label className="grid gap-1.5 text-sm"><span className="font-medium">Espèces comptées dans la caisse (FCFA) *</span><Input inputMode="decimal" value={closeForm.countedCash} onChange={event => setCloseForm(current => ({ ...current, countedCash: event.target.value }))} placeholder="Montant compté" /></label>
+        <label className="grid gap-1.5 text-sm"><span className="font-medium">Fond de caisse du matin ({currencyLabel()})</span><Input inputMode="decimal" value={closeForm.openingFloat} onChange={event => setCloseForm(current => ({ ...current, openingFloat: event.target.value }))} placeholder="0" /></label>
+        <label className="grid gap-1.5 text-sm"><span className="font-medium">Espèces comptées dans la caisse ({currencyLabel()}) *</span><Input inputMode="decimal" value={closeForm.countedCash} onChange={event => setCloseForm(current => ({ ...current, countedCash: event.target.value }))} placeholder="Montant compté" /></label>
         {day?.containerDeposits?.cash ? <p className="text-xs text-muted-foreground">Dont consignes d’emballages en espèces : {formatCurrency(day.containerDeposits.cash)}</p> : null}<p className="text-sm text-muted-foreground">Attendu : <span className="font-semibold text-foreground">{formatCurrency(expectedCash)}</span>{closeForm.countedCash.trim() !== "" && <> · écart <span className={toCents(closeForm.countedCash) - expectedCash === 0 ? "text-success" : "text-warning"}>{formatCurrency(toCents(closeForm.countedCash) - expectedCash)}</span></>}</p>
         <label className="grid gap-1.5 text-sm"><span className="font-medium">Note</span><Textarea value={closeForm.note} onChange={event => setCloseForm(current => ({ ...current, note: event.target.value }))} placeholder="Explication d’un écart, remise au gérant…" className="min-h-16" /></label>
       </div>

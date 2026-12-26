@@ -1,18 +1,21 @@
 import { formatQuantity } from "@shared/quantity";
-let activeCurrency: "USD" | "EUR" | "XOF" = "XOF";
+import { CURRENCY_SYMBOLS, ZERO_DECIMAL_CURRENCIES, type CurrencyCode } from "@shared/countries";
+let activeCurrency: CurrencyCode = "XOF";
 export type PriceGrouping = "space" | "comma" | "none";
 export type PriceRounding = "none" | "unit" | "ten" | "hundred" | "thousand";
 let activePriceGrouping: PriceGrouping = "space";
 let activePriceRounding: PriceRounding = "none";
-export function setActiveCurrency(currency: "USD" | "EUR" | "XOF") { activeCurrency = currency; }
+export function setActiveCurrency(currency: CurrencyCode) { activeCurrency = currency; }
+/** Symbole de la monnaie de l'entreprise, pour les libellés de saisie : « Montant (FCFA) ». */
+export function currencyLabel() { return CURRENCY_SYMBOLS[activeCurrency] ?? activeCurrency; }
 export function setActivePriceFormat(grouping: PriceGrouping, rounding: PriceRounding) { activePriceGrouping = grouping; activePriceRounding = rounding; }
 export function formatCurrency(cents: number) {
   const steps: Record<PriceRounding, number> = { none: 0, unit: 1, ten: 10, hundred: 100, thousand: 1000 };
   const rawAmount = cents / 100; const step = steps[activePriceRounding]; const amount = step ? Math.round(rawAmount / step) * step : rawAmount;
   const locale = activePriceGrouping === "comma" ? "en-US" : "fr-FR";
   const useGrouping = activePriceGrouping !== "none";
-  const digits = activeCurrency === "XOF" || step ? 0 : 2;
-  if (activeCurrency === "XOF") return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits, minimumFractionDigits: digits, useGrouping }).format(amount)} FCFA`;
+  const digits = ZERO_DECIMAL_CURRENCIES.includes(activeCurrency) || step ? 0 : 2;
+  if (activeCurrency === "XOF" || activeCurrency === "XAF") return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits, minimumFractionDigits: digits, useGrouping }).format(amount)} FCFA`;
   return new Intl.NumberFormat(locale, { style: "currency", currency: activeCurrency, maximumFractionDigits: digits, minimumFractionDigits: digits, useGrouping }).format(amount);
 }
 
@@ -23,7 +26,7 @@ export function displayCurrencyLabel(value: string | null | undefined) {
     .replace(/(-?\d+)\s*centimes?\b/g, (_, cents: string) => formatCurrency(Number(cents)))
     // Anciens messages : code interne de la catégorie de dépense → libellé.
     .replace(/\bDépense (rent|energy|connection|salary|marketing|supplies|taxes|other|food) de\b/g, (_, code: string) => `Dépense « ${expenseCategoryNames[code] ?? code} » de`)
-    .replace(/\bXOF\b/g, "FCFA");
+    .replace(/\bX[OA]F\b/g, "FCFA");
 }
 
 export function formatDate(value: Date | string | number | null | undefined, withTime = false) {

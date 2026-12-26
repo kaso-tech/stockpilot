@@ -6,14 +6,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 const LAST_COUNTRY_KEY = "stockpilot-phone-country";
 
-/** Pays proposé par défaut : celui du téléphone de l'entreprise, sinon le dernier choisi, sinon le Burkina Faso. */
+/** Pays proposé par défaut : celui du téléphone de l'entreprise, sinon le dernier choisi, sinon le pays de l'entreprise. */
 function useDefaultPhoneCountry() {
   const { data: settings } = trpc.commerce.settings.get.useQuery(undefined, { staleTime: 5 * 60_000 });
   return useMemo(() => {
     const companyPhone = (settings as { companyPhone?: string | null } | undefined)?.companyPhone;
     if (companyPhone?.trim().startsWith("+")) { const parsed = parsePhone(companyPhone); if (parsed.country !== OTHER_PHONE_COUNTRY) return parsed.country; }
     try { const stored = localStorage.getItem(LAST_COUNTRY_KEY); if (stored && countryByCode(stored)) return stored; } catch { /* sans effet */ }
-    return DEFAULT_PHONE_COUNTRY;
+    const raw = (settings as { companyCountry?: string | null } | undefined)?.companyCountry;
+    const companyCountry = raw === "CA" ? "US" : raw; // indicatif +1 commun
+    return companyCountry && countryByCode(companyCountry) ? companyCountry : DEFAULT_PHONE_COUNTRY;
   }, [settings]);
 }
 

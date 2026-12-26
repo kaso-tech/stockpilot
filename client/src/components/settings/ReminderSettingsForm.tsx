@@ -10,6 +10,7 @@ import { Plus, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { AppRouter } from "../../../../server/routers";
+import { currencyLabel } from "@/lib/format";
 
 const toCents = (value: string) => { const parsed = Number(value.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".")); return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : NaN; };
 
@@ -44,7 +45,7 @@ export function ReminderSettingsForm({ settings }: { settings: SettingsData }) {
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">Variables :{TEMPLATE_VARIABLES.map(item => <button key={item} type="button" className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground" onClick={() => setTemplates({ ...templates, [tone]: `${templates[tone]}${item}` })}>{item}</button>)}<button type="button" className="ml-auto text-primary hover:underline" onClick={() => setTemplates({ ...templates, [tone]: settings.defaults.templates[tone] })}>Texte par défaut</button></div>
       </section>
       <section className="grid gap-3 sm:grid-cols-2">
-        <div><Label htmlFor="min-amount" className="text-xs text-muted-foreground">Ne pas relancer en dessous de (FCFA)</Label><Input id="min-amount" inputMode="decimal" value={minAmount} onChange={event => setMinAmount(event.target.value)} /></div>
+        <div><Label htmlFor="min-amount" className="text-xs text-muted-foreground">Ne pas relancer en dessous de ({currencyLabel()})</Label><Input id="min-amount" inputMode="decimal" value={minAmount} onChange={event => setMinAmount(event.target.value)} /></div>
         <div className="rounded-xl border border-border p-3"><label className="flex items-center justify-between gap-2 text-sm font-medium text-foreground">E-mails automatiques<Switch checked={emailAutomatic} onCheckedChange={setEmailAutomatic} /></label>
           {emailAutomatic && <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">Chaque jour à<select aria-label="Heure d’envoi" value={sendHour} onChange={event => setSendHour(Number(event.target.value))} className="h-8 rounded-md border border-border bg-card px-1 text-sm text-foreground">{Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{hour} h</option>)}</select>(heure GMT)</div>}
           <p className="mt-1 text-xs text-muted-foreground">{settings.mailer ? "Les clients qui ont une adresse e-mail reçoivent leur relance sans action de votre part." : "L’envoi d’e-mails n’est pas configuré sur ce serveur."}</p>

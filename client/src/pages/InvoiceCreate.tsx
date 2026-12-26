@@ -40,7 +40,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { salesAgentField } from "@/lib/assignmentRules";
 import { priceForQuantityTier } from "@/lib/priceTiers";
 import { invoiceCustomerPrefill } from "@/lib/invoicePrefill";
@@ -662,7 +662,7 @@ export default function InvoiceCreate({
               value={customerId}
               onValueChange={setCustomerId}
               placeholder="Sélectionner un client"
-              searchPlaceholder="Nom, téléphone ou IFU du client"
+              searchPlaceholder="Nom, téléphone ou n° fiscal du client"
               options={customers.map(item => ({ value: String(item.id), label: item.name, hint: [item.type === "wholesale" ? "Grossiste" : "Ordinaire", item.phone].filter(Boolean).join(" · "), keywords: [item.phone, item.taxNumber, item.email] }))}
             />
             {customer && (
@@ -814,7 +814,7 @@ export default function InvoiceCreate({
                             !settings?.sellerCanSellBelowPrice
                           }
                         />
-                        <span>FCFA{line.packaging ? ` le ${line.packaging.name.toLowerCase()}` : line.product.decimalQuantities ? ` le ${line.product.unit}` : ""}</span>
+                        <span>{currencyLabel()}{line.packaging ? ` le ${line.packaging.name.toLowerCase()}` : line.product.decimalQuantities ? ` le ${line.product.unit}` : ""}</span>
                       </div>
                       {line.product.packagings.some(item => item.sellable) && <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><label className="flex items-center gap-1.5">Vendre en<select aria-label={`Vendre ${line.product.name} en`} value={line.packagingId ?? ""} onChange={event => setLinePackaging(line.productId, event.target.value ? Number(event.target.value) : null)} className="rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"><option value="">{line.product.unit}</option>{line.product.packagings.filter(item => item.sellable).map(item => <option key={item.id} value={item.id}>{packagingLabel(item, line.product.unit)}</option>)}</select></label>{line.packaging && <span>= {line.quantity * line.unitsPerLine} {plural(line.product.unit, line.quantity * line.unitsPerLine)}</span>}</div>}
                     </div>

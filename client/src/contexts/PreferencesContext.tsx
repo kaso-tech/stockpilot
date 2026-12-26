@@ -1,11 +1,13 @@
+import { isCurrency, type CurrencyCode } from "@shared/countries";
 import { trpc } from "@/lib/trpc";
+import { setActiveCountry } from "@/lib/country";
 import { setActiveCurrency, setActivePriceFormat, type PriceGrouping, type PriceRounding } from "@/lib/format";
 import { applyPrimaryColor, DEFAULT_PRIMARY_COLOR, normalizePrimaryColor } from "@/lib/primaryColor";
 import { getOfflinePreferences, replaceOfflinePreferences, type OfflineUserScope } from "@/lib/offlineStore";
 import { useAuth } from "@/_core/hooks/useAuth";
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 
-export type Currency = "USD" | "EUR" | "XOF";
+export type Currency = CurrencyCode;
 type PreferencesContextType = { currency: Currency; setCurrency: (currency: Currency) => void; primaryColor: string; setPrimaryColor: (color: string) => void; priceGrouping: PriceGrouping; setPriceGrouping: (value: PriceGrouping) => void; priceRounding: PriceRounding; setPriceRounding: (value: PriceRounding) => void };
 type StoredPreferences = { currency: Currency; primaryColor: string; priceGrouping: PriceGrouping; priceRounding: PriceRounding };
 const DEFAULT_PREFERENCES: StoredPreferences = { currency: "XOF", primaryColor: DEFAULT_PRIMARY_COLOR, priceGrouping: "space", priceRounding: "none" };
@@ -18,7 +20,7 @@ function validScope(user: { id: number; companyId: number | null } | null | unde
 function normalizeStoredPreferences(value: unknown): StoredPreferences | null {
   if (!value || typeof value !== "object") return null;
   const record = value as Partial<StoredPreferences>;
-  if (!record.currency || !["USD", "EUR", "XOF"].includes(record.currency)) return null;
+  if (!record.currency || !isCurrency(record.currency)) return null;
   if (!record.priceGrouping || !["space", "comma", "none"].includes(record.priceGrouping)) return null;
   if (!record.priceRounding || !["none", "unit", "ten", "hundred", "thousand"].includes(record.priceRounding)) return null;
   return { currency: record.currency, primaryColor: normalizePrimaryColor(record.primaryColor), priceGrouping: record.priceGrouping, priceRounding: record.priceRounding };
@@ -29,6 +31,8 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   const scope = useMemo(() => validScope(user), [user]);
   const [preferences, setPreferences] = useState<StoredPreferences>(DEFAULT_PREFERENCES);
   const { data } = trpc.commerce.settings.get.useQuery(undefined, { retry: false, enabled: Boolean(scope) });
+  // Avant le rendu des pages : libellés IFU/RCCM… du pays de l'entreprise.
+  setActiveCountry((data as { companyCountry?: string | null } | undefined)?.companyCountry);
 
   useEffect(() => {
     applyPrimaryColor(preferences.primaryColor);

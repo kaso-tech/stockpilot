@@ -1,0 +1,2 @@
+ALTER TABLE `saleSettings` MODIFY COLUMN `currency` enum('XOF','XAF','GNF','CDF','KMF','MRU','MAD','TND','DZD','NGN','GHS','EUR','CHF','CAD','USD') NOT NULL DEFAULT 'XOF';--> statement-breakpoint
+ALTER TABLE `saleSettings` ADD `companyCountry` varchar(2) DEFAULT 'BF' NOT NULL;

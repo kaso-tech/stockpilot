@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { downloadCsv } from "@/lib/csv";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
 import { CONTAINER_KIND_LABELS, CONTAINER_PAYMENT_LABELS, type ContainerMovementKind, type ContainerPaymentMethod } from "@shared/containers";
 import { can } from "@shared/permissions";
@@ -131,7 +131,7 @@ function TypesPanel({ canManage }: { canManage: boolean }) {
         <DialogHeader><DialogTitle>{form?.id ? "Modifier l’emballage" : "Nouvel emballage consigné"}</DialogTitle><DialogDescription>La consigne est le montant payé par le client s’il ne rend pas l’emballage ; elle lui est remboursée au retour.</DialogDescription></DialogHeader>
         {form && <div className="grid gap-3">
           <div><Label htmlFor="container-name" className="text-xs text-muted-foreground">Nom *</Label><Input id="container-name" list="container-suggestions" maxLength={120} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} className="mt-1" /><datalist id="container-suggestions">{SUGGESTIONS.map(item => <option key={item} value={item} />)}</datalist></div>
-          <div><Label htmlFor="container-deposit" className="text-xs text-muted-foreground">Consigne par emballage (FCFA)</Label><Input id="container-deposit" inputMode="numeric" value={form.deposit} onChange={event => setForm({ ...form, deposit: event.target.value.replace(/\D/g, "") })} className="mt-1" placeholder="ex. 3000" /></div>
+          <div><Label htmlFor="container-deposit" className="text-xs text-muted-foreground">Consigne par emballage ({currencyLabel()})</Label><Input id="container-deposit" inputMode="numeric" value={form.deposit} onChange={event => setForm({ ...form, deposit: event.target.value.replace(/\D/g, "") })} className="mt-1" placeholder="ex. 3000" /></div>
           {form.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-primary" checked={form.active} onChange={event => setForm({ ...form, active: event.target.checked })} />Actif</label>}
         </div>}
         <DialogFooter><Button variant="outline" onClick={() => setForm(null)}>Annuler</Button><Button disabled={save.isPending} onClick={() => { if (!form || form.name.trim().length < 2) return toast.error("Indiquez le nom de l’emballage."); save.mutate({ ...(form.id ? { id: form.id } : {}), name: form.name.trim(), depositCents: Math.round(Number(form.deposit || 0) * 100), active: form.active }); }}>Enregistrer</Button></DialogFooter>

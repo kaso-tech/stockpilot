@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { trpc } from "@/lib/trpc";
@@ -139,8 +139,8 @@ function EditModelDialog({ model, template, categories, units, onClose, onSaved 
       <div className="space-y-1.5"><Label>Nom du modèle</Label><Input value={name} maxLength={160} onChange={event => setName(event.target.value)} /></div>
       <div className="space-y-1.5"><Label>Base de référence</Label><Input value={baseReference} maxLength={40} onChange={event => setBaseReference(event.target.value.toUpperCase())} /><p className="text-xs text-muted-foreground">Utilisée pour les prochaines variantes ; les références existantes ne changent pas.</p></div>
       <p className="pt-1 text-sm font-semibold">Appliquer à toutes les variantes</p>
-      <ApplyRow checked={applyPrice} onChecked={setApplyPrice} label="Prix de vente (FCFA)"><Input inputMode="decimal" value={price} disabled={!applyPrice} onChange={event => setPrice(event.target.value)} /></ApplyRow>
-      <ApplyRow checked={applyCost} onChecked={setApplyCost} label="Coût d’achat (FCFA)"><Input inputMode="decimal" value={cost} disabled={!applyCost} onChange={event => setCost(event.target.value)} /></ApplyRow>
+      <ApplyRow checked={applyPrice} onChecked={setApplyPrice} label={`Prix de vente (${currencyLabel()})`}><Input inputMode="decimal" value={price} disabled={!applyPrice} onChange={event => setPrice(event.target.value)} /></ApplyRow>
+      <ApplyRow checked={applyCost} onChecked={setApplyCost} label={`Coût d’achat (${currencyLabel()})`}><Input inputMode="decimal" value={cost} disabled={!applyCost} onChange={event => setCost(event.target.value)} /></ApplyRow>
       <ApplyRow checked={applyCategory} onChecked={setApplyCategory} label="Catégorie"><Input list="model-categories" value={category} disabled={!applyCategory} onChange={event => setCategory(event.target.value)} /><datalist id="model-categories">{categories.map(item => <option key={item.id} value={item.name} />)}</datalist></ApplyRow>
     </div>
     <DialogFooter><Button variant="outline" onClick={onClose}>Annuler</Button><Button onClick={save} disabled={update.isPending || name.trim().length < 2 || !baseReference.trim()}>{update.isPending ? "Enregistrement…" : "Enregistrer"}</Button></DialogFooter>

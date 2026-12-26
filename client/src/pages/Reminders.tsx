@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { whatsappLink } from "@/lib/quoteShare";
 import { trpc } from "@/lib/trpc";
 import { stepLabel, TEMPLATE_VARIABLES, TONE_LABELS, type ReminderStep, type ReminderTone } from "@shared/customerReminders";
@@ -145,7 +145,7 @@ function PromiseDialog({ entry, onClose }: { entry: Due; onClose: () => void }) 
       <DialogHeader><DialogTitle>Promesse de paiement</DialogTitle><DialogDescription>{entry.name} doit {formatCurrency(entry.owedCents)}. Les relances s’arrêtent jusqu’à la date promise ; si le paiement n’arrive pas, le client revient en tête de liste.</DialogDescription></DialogHeader>
       <div className="grid gap-3 sm:grid-cols-2">
         <div><Label htmlFor="promise-date" className="text-xs text-muted-foreground">Date promise</Label><Input id="promise-date" type="date" value={date} min={new Date().toISOString().slice(0, 10)} onChange={event => setDate(event.target.value)} /></div>
-        <div><Label htmlFor="promise-amount" className="text-xs text-muted-foreground">Montant (FCFA)</Label><Input id="promise-amount" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></div>
+        <div><Label htmlFor="promise-amount" className="text-xs text-muted-foreground">Montant ({currencyLabel()})</Label><Input id="promise-amount" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></div>
       </div>
       <div className="flex flex-wrap gap-2">{[3, 7, 15, 30].map(days => <Button key={days} type="button" size="sm" variant="outline" onClick={() => setDate(plusDays(days))}>Dans {days} j</Button>)}</div>
       <div><Label htmlFor="promise-note" className="text-xs text-muted-foreground">Remarque</Label><Input id="promise-note" value={note} maxLength={500} onChange={event => setNote(event.target.value)} placeholder="Ex. paiera après la vente du marché" /></div>

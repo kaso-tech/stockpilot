@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { downloadCsv } from "@/lib/csv";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { createOperationId } from "@/lib/operationId";
 import { trpc } from "@/lib/trpc";
 import { can } from "@shared/permissions";
@@ -134,7 +134,7 @@ function RecipeDialog({ recipe, warehouseId, onClose }: { recipe: RecipeRow | nu
           <Button type="button" size="sm" variant="outline" onClick={() => setItems([...items, { key: nextKey.current++, productId: "", quantity: "" }])}><Plus className="mr-1.5 h-4 w-4" />Ajouter un ingrédient</Button>
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div><Label htmlFor="recipe-extra" className="text-xs text-muted-foreground">{mode === "sale" ? "Autres frais (FCFA)" : "Autres frais par fournée (FCFA)"}</Label><Input id="recipe-extra" inputMode="decimal" value={extraCost} onChange={event => setExtraCost(event.target.value)} placeholder="Gaz, électricité, main-d’œuvre…" /></div>
+          <div><Label htmlFor="recipe-extra" className="text-xs text-muted-foreground">{mode === "sale" ? `Autres frais (${currencyLabel()})` : `Autres frais par fournée (${currencyLabel()})`}</Label><Input id="recipe-extra" inputMode="decimal" value={extraCost} onChange={event => setExtraCost(event.target.value)} placeholder="Gaz, électricité, main-d’œuvre…" /></div>
           <div><Label htmlFor="recipe-note" className="text-xs text-muted-foreground">Note</Label><Input id="recipe-note" value={note} maxLength={300} onChange={event => setNote(event.target.value)} placeholder="Temps de cuisson, consignes…" /></div>
         </div>
         {recipe && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-primary" checked={active} onChange={event => setActive(event.target.checked)} />{mode === "sale" ? "Recette active (ingrédients déduits à la vente)" : "Recette active (proposée pour produire)"}</label>}
@@ -192,7 +192,7 @@ function ProduceDialog({ recipe, warehouseId, warehouseName, hideCosts, onClose 
         {missing.length > 0 && <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />Stock insuffisant : {missing.map(item => `${item.name} (manque ${formatQuantity(item.consumed - item.stock)} ${item.unit})`).join(", ")}.</p>}
         {isLot && <div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor="produce-lot" className="text-xs text-muted-foreground">Numéro de lot</Label><Input id="produce-lot" value={lotNumber} maxLength={80} onChange={event => setLotNumber(event.target.value)} placeholder={`L${localDay(new Date()).replace(/-/g, "")}`} /></div><div><Label htmlFor="produce-expiry" className="text-xs text-muted-foreground">Date de péremption</Label><Input id="produce-expiry" type="date" value={expiryDate} onChange={event => setExpiryDate(event.target.value)} /></div></div>}
         <div className="grid gap-3 sm:grid-cols-2">
-          {!hideCosts && <div><Label htmlFor="produce-extra" className="text-xs text-muted-foreground">Autres frais (FCFA)</Label><Input id="produce-extra" inputMode="decimal" value={extraCost ?? fromCents(extraCents)} onChange={event => setExtraCost(event.target.value)} placeholder="0" /></div>}
+          {!hideCosts && <div><Label htmlFor="produce-extra" className="text-xs text-muted-foreground">Autres frais ({currencyLabel()})</Label><Input id="produce-extra" inputMode="decimal" value={extraCost ?? fromCents(extraCents)} onChange={event => setExtraCost(event.target.value)} placeholder="0" /></div>}
           <div className={hideCosts ? "sm:col-span-2" : ""}><Label htmlFor="produce-note" className="text-xs text-muted-foreground">Note</Label><Input id="produce-note" value={note} maxLength={300} onChange={event => setNote(event.target.value)} placeholder="Fournée du matin…" /></div>
         </div>
         {!hideCosts && <div className="rounded-xl bg-muted/50 p-3 text-sm">

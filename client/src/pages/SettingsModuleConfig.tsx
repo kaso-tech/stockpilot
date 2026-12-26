@@ -10,6 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { Restricted } from "./AuditLog";
+import { currencyLabel } from "@/lib/format";
 
 /**
  * Pages de réglage, une par module : uniquement la configuration du module.
@@ -88,8 +89,8 @@ export function SettingsLoyalty() {
   return <ModuleConfigPage title="Fidélité" description="Combien de points le client gagne quand ses ventes sont payées, et ce qu’ils valent en remise." enabled={data?.loyalty.enabled} workLink={{ href: "/fidelite", label: "Clients fidèles" }}>
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="space-y-1.5"><Label htmlFor="loyalty-earn">1 point tous les (FCFA)</Label><Input id="loyalty-earn" type="number" min={1} inputMode="numeric" value={earn} onChange={event => setEarn(event.target.value)} /></div>
-        <div className="space-y-1.5"><Label htmlFor="loyalty-value">Valeur d’un point (FCFA)</Label><Input id="loyalty-value" type="number" min={0.01} step="any" inputMode="decimal" value={value} onChange={event => setValue(event.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="loyalty-earn">1 point tous les ({currencyLabel()})</Label><Input id="loyalty-earn" type="number" min={1} inputMode="numeric" value={earn} onChange={event => setEarn(event.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="loyalty-value">Valeur d’un point ({currencyLabel()})</Label><Input id="loyalty-value" type="number" min={0.01} step="any" inputMode="decimal" value={value} onChange={event => setValue(event.target.value)} /></div>
         <div className="space-y-1.5"><Label htmlFor="loyalty-min">Utilisables dès (points)</Label><Input id="loyalty-min" type="number" min={0} inputMode="numeric" value={min} onChange={event => setMin(event.target.value)} /></div>
       </div>
       {valid && <p className="text-xs text-muted-foreground">Le client récupère {rate.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} % de ce qu’il paie. Exemple : 100 000 F payés = {points} points = {(points * rules.pointValueCents / 100).toLocaleString("fr-FR")} F de remise.</p>}

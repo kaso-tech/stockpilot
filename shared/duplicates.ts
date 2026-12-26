@@ -103,13 +103,13 @@ export function reusableDuplicate(matches: DuplicateMatch[], options: { allowSha
     ?? null;
 }
 
-const REASON_LABELS: Record<DuplicateReason, string> = { taxNumber: "même IFU", email: "même e-mail", phone: "même téléphone", sameName: "même nom", similarName: "nom très proche" };
+const REASON_LABELS: Record<DuplicateReason, string> = { taxNumber: "même n° fiscal", email: "même e-mail", phone: "même téléphone", sameName: "même nom", similarName: "nom très proche" };
 export function duplicateReasonLabel(match: DuplicateMatch): string { return match.reasons.map(reason => REASON_LABELS[reason]).join(" · "); }
 
 /** Message clair pour un refus du serveur. */
 export function duplicateMessage(kind: PartyKind, match: DuplicateMatch): string {
   const who = kind === "customer" ? "le client" : "le fournisseur";
-  if (match.level === "blocking") return `Doublon : ${who} « ${match.name} » a déjà ${match.reasons.includes("taxNumber") ? "ce numéro IFU" : match.reasons.includes("email") ? "cet e-mail" : "ce nom"}. Utilisez la fiche existante.`;
+  if (match.level === "blocking") return `Doublon : ${who} « ${match.name} » a déjà ${match.reasons.includes("taxNumber") ? "ce numéro fiscal" : match.reasons.includes("email") ? "cet e-mail" : "ce nom"}. Utilisez la fiche existante.`;
   return `Le numéro de téléphone est déjà utilisé par ${who} « ${match.name} ». Confirmez qu’il s’agit d’une autre ${kind === "customer" ? "personne" : "entreprise"}.`;
 }
 

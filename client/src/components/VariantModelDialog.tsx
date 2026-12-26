@@ -8,6 +8,7 @@ import { AXIS_SUGGESTIONS, MAX_VARIANT_AXES, MAX_VARIANTS_PER_MODEL, variantComb
 import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { currencyLabel } from "@/lib/format";
 
 type Named = { id: number; name: string };
 type AxisDraft = { id: string; name: string; values: string[]; input: string };
@@ -115,9 +116,9 @@ export function VariantModelDialog({ open, onClose, onDone, existing, categories
         <Field label="Base de référence *"><Input value={baseReference} maxLength={40} onChange={event => setBaseReference(event.target.value.toUpperCase())} placeholder="Ex. TSH-V" /></Field>
         <Field label="Catégorie *"><Input list="variant-categories" value={category} onChange={event => setCategory(event.target.value)} placeholder="Saisir ou choisir" /><datalist id="variant-categories">{categories.map(item => <option key={item.id} value={item.name} />)}</datalist></Field>
         <Field label="Unité *"><Input list="variant-units" value={unit} onChange={event => setUnit(event.target.value)} /><datalist id="variant-units">{units.map(item => <option key={item.id} value={item.name} />)}</datalist></Field>
-        <Field label="Prix de vente (FCFA) *"><Input inputMode="decimal" value={retail} onChange={event => setRetail(event.target.value)} placeholder="Ex. 5000" /></Field>
-        <Field label="Coût d’achat (FCFA)"><Input inputMode="decimal" value={purchase} onChange={event => setPurchase(event.target.value)} placeholder="Ex. 3000" /></Field>
-        <Field label="Prix de gros (FCFA)"><Input inputMode="decimal" value={wholesale} onChange={event => setWholesale(event.target.value)} placeholder="Facultatif" /></Field>
+        <Field label={`Prix de vente (${currencyLabel()}) *`}><Input inputMode="decimal" value={retail} onChange={event => setRetail(event.target.value)} placeholder="Ex. 5000" /></Field>
+        <Field label={`Coût d’achat (${currencyLabel()})`}><Input inputMode="decimal" value={purchase} onChange={event => setPurchase(event.target.value)} placeholder="Ex. 3000" /></Field>
+        <Field label={`Prix de gros (${currencyLabel()})`}><Input inputMode="decimal" value={wholesale} onChange={event => setWholesale(event.target.value)} placeholder="Facultatif" /></Field>
         <Field label="Seuil d’alerte par variante"><Input type="number" min={0} value={minimum} onChange={event => setMinimum(event.target.value)} /></Field>
         {lotEnabled && <Field label="Suivi"><div className="flex gap-2">{(["standard", "lot"] as const).map(type => <button key={type} type="button" onClick={() => setProductType(type)} className={`rounded-lg border px-3 py-2 text-sm ${productType === type ? "border-primary bg-primary-soft text-primary" : "border-border"}`}>{type === "standard" ? "Quantité simple" : "Par lot et péremption"}</button>)}</div></Field>}
       </section>}

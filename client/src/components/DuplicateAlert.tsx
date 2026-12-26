@@ -3,6 +3,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { duplicateReasonLabel, findDuplicates, type DuplicateMatch, type PartyFields, type PartyKind, type PartyRecord } from "@shared/duplicates";
 import { AlertTriangle, ArrowUpRight, Ban, Info } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { legalTerms } from "@/lib/country";
 
 /**
  * Fiches existantes qui ressemblent à la saisie. En modification, seuls les champs changés comptent
@@ -34,7 +35,7 @@ export function DuplicateAlert({ kind, check, onOpen }: { kind: PartyKind; check
   return <div role="alert" className={`space-y-3 rounded-xl border p-3 text-sm ${tone}`}>
     <p className="flex items-start gap-2 font-semibold text-foreground"><Icon className={`mt-0.5 h-4 w-4 shrink-0 ${blocking ? "text-destructive" : needsConfirm ? "text-warning" : "text-info"}`} />{blocking ? `Ce ${label} existe déjà : utilisez la fiche existante.` : needsConfirm ? `Ce numéro est déjà utilisé par un autre ${label}.` : `Un ${label} au nom très proche existe déjà.`}</p>
     <ul className="space-y-2">{matches.map(match => <li key={match.id} className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
-      <div className="min-w-0 flex-1"><p className="truncate font-medium text-foreground">{match.name}</p><p className="truncate text-xs text-muted-foreground">{[match.phone, match.email, match.taxNumber && `IFU ${match.taxNumber}`].filter(Boolean).join(" · ") || "Coordonnées à compléter"}</p><p className={`text-[11px] font-semibold ${match.level === "blocking" ? "text-destructive" : match.level === "confirm" ? "text-warning" : "text-info"}`}>{duplicateReasonLabel(match)}</p></div>
+      <div className="min-w-0 flex-1"><p className="truncate font-medium text-foreground">{match.name}</p><p className="truncate text-xs text-muted-foreground">{[match.phone, match.email, match.taxNumber && `${legalTerms().taxIdLabel} ${match.taxNumber}`].filter(Boolean).join(" · ") || "Coordonnées à compléter"}</p><p className={`text-[11px] font-semibold ${match.level === "blocking" ? "text-destructive" : match.level === "confirm" ? "text-warning" : "text-info"}`}>{duplicateReasonLabel(match)}</p></div>
       <Button type="button" size="sm" variant="outline" onClick={() => onOpen(match)} className="shrink-0">Ouvrir<ArrowUpRight className="ml-1 h-3.5 w-3.5" /></Button>
     </li>)}</ul>
     {needsConfirm && <label className="flex min-h-10 cursor-pointer items-start gap-2 text-foreground"><Checkbox checked={confirmed} onCheckedChange={value => setConfirmed(value === true)} className="mt-0.5" aria-label="Confirmer qu’il s’agit d’une autre fiche" /><span>C’est bien {kind === "customer" ? "une autre personne" : "une autre entreprise"} qui partage ce numéro.</span></label>}

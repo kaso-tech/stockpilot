@@ -26,7 +26,7 @@ async function requireDb() {
 function groupReasons(group: PartyRecord[]): string[] {
   const shared = (key: (record: PartyRecord) => string | null) => { const values = group.map(key).filter(Boolean); return values.length > 1 && new Set(values).size < values.length; };
   return [
-    shared(record => taxKey(record.taxNumber)) && "même IFU",
+    shared(record => taxKey(record.taxNumber)) && "même n° fiscal",
     shared(record => emailKey(record.email)) && "même e-mail",
     shared(record => phoneKey(record.phone)) && "même téléphone",
     shared(record => nameKey(record.name) || null) && "même nom",

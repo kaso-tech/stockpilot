@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { createOperationId } from "@/lib/operationId";
 import { trpc } from "@/lib/trpc";
 import { CONTAINER_PAYMENT_LABELS, CONTAINER_PAYMENT_METHODS, type ContainerPaymentMethod } from "@shared/containers";
@@ -138,13 +138,13 @@ export function ContainerOperationDialog({ open, onOpenChange, operation, party:
             {operation === "adjustment" ? <div className="max-w-[220px]"><Label htmlFor={`${id}-qty`} className="text-xs text-muted-foreground">Écart (+ ajout, − retrait)</Label><Input id={`${id}-qty`} inputMode="numeric" value={line.quantity} onChange={event => setLine(container.id, { quantity: event.target.value.replace(/[^\d-]/g, "") })} placeholder="ex. -3" className="mt-1" /></div>
               : operation === "opening" ? <div className="grid gap-3 sm:grid-cols-2">
                 <div><Label htmlFor={`${id}-qty`} className="text-xs text-muted-foreground">{party.partyType === "supplier" ? "Emballages dus au fournisseur" : "Emballages chez le client"}</Label><Input id={`${id}-qty`} inputMode="numeric" value={line.quantity} onChange={event => setLine(container.id, { quantity: event.target.value.replace(/\D/g, "") })} className="mt-1" /></div>
-                <div><Label htmlFor={`${id}-deposit`} className="text-xs text-muted-foreground">{party.partyType === "supplier" ? "Consigne déjà versée (FCFA)" : "Consigne déjà payée par le client (FCFA)"}</Label><Input id={`${id}-deposit`} inputMode="numeric" value={line.deposit} onChange={event => setLine(container.id, { deposit: event.target.value.replace(/\D/g, ""), depositTouched: true })} className="mt-1" /></div>
+                <div><Label htmlFor={`${id}-deposit`} className="text-xs text-muted-foreground">{party.partyType === "supplier" ? `Consigne déjà versée (${currencyLabel()})` : `Consigne déjà payée par le client (${currencyLabel()})`}</Label><Input id={`${id}-deposit`} inputMode="numeric" value={line.deposit} onChange={event => setLine(container.id, { deposit: event.target.value.replace(/\D/g, ""), depositTouched: true })} className="mt-1" /></div>
               </div>
               : <div className="grid gap-3 sm:grid-cols-2">
                 <div><Label htmlFor={`${id}-returned`} className="text-xs text-muted-foreground">{operation === "supplier" ? "Vides remis" : "Vides rendus"}</Label><Input id={`${id}-returned`} inputMode="numeric" value={line.returned} onChange={event => setLine(container.id, { returned: event.target.value.replace(/\D/g, "") })} placeholder="0" className="mt-1" /></div>
                 {operation === "customer" && <div><Label htmlFor={`${id}-lost`} className="text-xs text-muted-foreground">Perdus ou cassés</Label><Input id={`${id}-lost`} inputMode="numeric" value={line.lost} onChange={event => setLine(container.id, { lost: event.target.value.replace(/\D/g, "") })} placeholder="0" className="mt-1" /></div>}
                 <div className={operation === "customer" ? "sm:col-span-2" : ""}>
-                  <Label htmlFor={`${id}-deposit`} className="text-xs text-muted-foreground">Consigne (FCFA)</Label>
+                  <Label htmlFor={`${id}-deposit`} className="text-xs text-muted-foreground">Consigne ({currencyLabel()})</Label>
                   <div className="mt-1 flex gap-1">
                     <select aria-label={`Sens de la consigne ${container.name}`} value={modeOf(container.id)} onChange={event => setModes(current => ({ ...current, [container.id]: event.target.value as DepositMode }))} className="h-9 w-[130px] shrink-0 rounded-md border border-border bg-card px-2 text-sm">
                       {operation === "supplier" ? <><option value="out">Versée</option><option value="in">Remboursée</option></> : <><option value="in">Encaissée</option><option value="out">Remboursée</option></>}

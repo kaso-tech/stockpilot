@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { printRunSheet } from "@/lib/customerOrderPrint";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { createOperationId } from "@/lib/operationId";
 import { trpc } from "@/lib/trpc";
 import { formatQuantity } from "@shared/quantity";
@@ -237,7 +237,7 @@ function FinishDialog({ data, onClose, onDone }: { data: RunData; onClose: () =>
       <DialogHeader><DialogTitle><RotateCcw className="mr-2 inline h-5 w-5 text-primary" />Retour de tournée</DialogTitle><DialogDescription>Comptez les espèces remises par le livreur. Les factures non livrées redeviennent disponibles pour une autre tournée ; leur stock n’est jamais sorti.</DialogDescription></DialogHeader>
       {pending > 0 && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{pending} arrêt(s) sans résultat : marquez-les « livré » ou « non livré » avant de clôturer.</p>}
       <div className="space-y-1 rounded-xl border border-border p-3 text-sm">{Object.entries(data.collected).length ? Object.entries(data.collected).map(([method, amount]) => <p key={method} className="flex justify-between"><span className="text-muted-foreground">{METHOD_LABELS[method] ?? method}</span><span className="font-medium">{formatCurrency(amount)}</span></p>) : <p className="text-muted-foreground">Aucun encaissement pendant la tournée.</p>}<p className="flex justify-between border-t border-border pt-1 font-semibold"><span>Espèces attendues</span><span>{formatCurrency(data.expectedCashCents)}</span></p></div>
-      <div><Label htmlFor="handed" className="text-xs text-muted-foreground">Espèces remises (FCFA)</Label><Input id="handed" inputMode="decimal" value={handed} onChange={event => setHanded(event.target.value)} /></div>
+      <div><Label htmlFor="handed" className="text-xs text-muted-foreground">Espèces remises ({currencyLabel()})</Label><Input id="handed" inputMode="decimal" value={handed} onChange={event => setHanded(event.target.value)} /></div>
       {difference !== 0 && <p className="text-sm font-medium text-destructive">Écart : {difference > 0 ? "+" : ""}{formatCurrency(difference)} ({difference < 0 ? "manquant" : "en trop"})</p>}
       <div><Label htmlFor="finish-note" className="text-xs text-muted-foreground">Remarque{difference !== 0 ? " (obligatoire en cas d’écart)" : ""}</Label><Input id="finish-note" value={note} maxLength={500} onChange={event => setNote(event.target.value)} /></div>
       <DialogFooter><Button variant="outline" onClick={onClose}>Annuler</Button><Button disabled={pending > 0 || Number.isNaN(cents) || (difference !== 0 && !note.trim()) || finish.isPending} onClick={() => finish.mutate({ id: data.run.id, handedCashCents: cents, note: note.trim() || null })}>Clôturer la tournée</Button></DialogFooter>

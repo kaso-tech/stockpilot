@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
 import { promotionDiscount, promotionLabel, type PromotionRule } from "@shared/promotions";
 import type { inferRouterOutputs } from "@trpc/server";
@@ -134,7 +134,7 @@ function PromotionDialog({ promo, onClose }: { promo: Promo | null; onClose: () 
           {kind === "bundle" ? <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1.5"><Label htmlFor="promo-buy">Achetés</Label><Input id="promo-buy" type="number" min={1} step={1} inputMode="numeric" value={buy} onChange={event => setBuy(event.target.value)} /></div>
             <div className="space-y-1.5"><Label htmlFor="promo-free">Offerts</Label><Input id="promo-free" type="number" min={1} step={1} inputMode="numeric" value={free} onChange={event => setFree(event.target.value)} /></div>
-          </div> : <div className="space-y-1.5"><Label htmlFor="promo-value">{kind === "percent" ? "Remise (%)" : "Remise par unité (FCFA)"}</Label><Input id="promo-value" inputMode="decimal" value={value} onChange={event => setValue(event.target.value)} placeholder={kind === "percent" ? "10" : "500"} /></div>}
+          </div> : <div className="space-y-1.5"><Label htmlFor="promo-value">{kind === "percent" ? "Remise (%)" : `Remise par unité (${currencyLabel()})`}</Label><Input id="promo-value" inputMode="decimal" value={value} onChange={event => setValue(event.target.value)} placeholder={kind === "percent" ? "10" : "500"} /></div>}
         </div>
         {kind === "bundle" ? <p className="text-xs text-muted-foreground">Pour {Number(buy) + Number(free) || "…"} unités sur la ligne, le client en paie {buy || "…"}. Les unités offertes sont comptées au prix de la ligne.</p>
           : <div className="space-y-1.5"><Label htmlFor="promo-min">À partir de (quantité, facultatif)</Label><Input id="promo-min" inputMode="decimal" value={minQuantity} onChange={event => setMinQuantity(event.target.value)} placeholder="Dès la première unité" className="sm:w-48" /></div>}

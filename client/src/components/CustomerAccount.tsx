@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { createOperationId } from "@/lib/operationId";
 import { whatsappLink } from "@/lib/quoteShare";
 import { trpc } from "@/lib/trpc";
@@ -58,7 +58,7 @@ export function CollectPaymentDialog({ customerId, customerName, open, onOpenCha
         </label>)}</div>
         <p className="text-xs text-muted-foreground">Total dû : <span className="font-semibold text-foreground">{formatCurrency(data.outstandingCents)}</span>{chosen.length ? ` · factures cochées : ${formatCurrency(chosenTotal)}` : ""}</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div><Label htmlFor="collect-amount" className="text-xs text-muted-foreground">Montant reçu (FCFA)</Label><Input id="collect-amount" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></div>
+          <div><Label htmlFor="collect-amount" className="text-xs text-muted-foreground">Montant reçu ({currencyLabel()})</Label><Input id="collect-amount" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></div>
           <div><Label htmlFor="collect-method" className="text-xs text-muted-foreground">Moyen de paiement</Label><select id="collect-method" value={method} onChange={event => setMethod(event.target.value as Method)} className="h-9 w-full rounded-md border border-border bg-card px-2 text-sm">{(Object.keys(PAYMENT_LABELS) as Method[]).map(key => <option key={key} value={key}>{PAYMENT_LABELS[key]}</option>)}</select></div>
         </div>
         <div><Label htmlFor="collect-note" className="text-xs text-muted-foreground">Note</Label><Input id="collect-note" value={note} maxLength={300} onChange={event => setNote(event.target.value)} placeholder="Référence du virement, reçu n°…" /></div>
@@ -79,7 +79,7 @@ function CreditTermsDialog({ customerId, open, onOpenChange, initial, defaultTer
     <DialogContent className="sm:max-w-md">
       <DialogHeader><DialogTitle>Conditions de crédit</DialogTitle><DialogDescription>Contrôlées à chaque vente laissée à crédit (solde non payé ou moyen « Crédit »).</DialogDescription></DialogHeader>
       <div className="space-y-3">
-        <div><Label htmlFor="terms-limit" className="text-xs text-muted-foreground">Plafond de crédit (FCFA)</Label><Input id="terms-limit" inputMode="decimal" value={limit} onChange={event => setLimit(event.target.value)} placeholder="Vide = pas de plafond" /></div>
+        <div><Label htmlFor="terms-limit" className="text-xs text-muted-foreground">Plafond de crédit ({currencyLabel()})</Label><Input id="terms-limit" inputMode="decimal" value={limit} onChange={event => setLimit(event.target.value)} placeholder="Vide = pas de plafond" /></div>
         <div><Label htmlFor="terms-days" className="text-xs text-muted-foreground">Délai de paiement (jours)</Label><Input id="terms-days" inputMode="numeric" value={term} onChange={event => setTerm(event.target.value.replace(/\D/g, ""))} placeholder={`Vide = délai par défaut (${defaultTerm} j)`} /></div>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={blocked} onChange={event => setBlocked(event.target.checked)} /><span><span className="font-medium">Suspendre le crédit</span><span className="block text-xs text-muted-foreground">Le client ne pourra plus acheter qu’au comptant.</span></span></label>
       </div>

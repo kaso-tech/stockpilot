@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
 import { printCustomerOrder, printDeliveryNote } from "@/lib/customerOrderPrint";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { createOperationId } from "@/lib/operationId";
 import { priceForQuantityTier } from "@/lib/priceTiers";
 import { trpc } from "@/lib/trpc";
@@ -291,7 +291,7 @@ function DeliveryDialog({ data, onClose, onCreated }: { data: OrderData; onClose
         <div className="min-w-0"><p className="truncate font-medium text-foreground">{line.productName}</p><p className={`text-xs ${line.stock !== null && line.remaining > line.stock ? "text-destructive" : "text-muted-foreground"}`}>Reste {formatQuantity(line.remaining)} {line.unit}{line.stock !== null ? ` · stock ${formatQuantity(line.stock)}` : ""}</p></div>
         <Input aria-label={`Quantité livrée ${line.productName}`} inputMode="decimal" value={quantities[line.id] ?? ""} onChange={event => setQuantities(current => ({ ...current, [line.id]: event.target.value }))} />
       </div>)}</div>
-      <div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor="delivery-fee" className="text-xs text-muted-foreground">Frais de livraison (FCFA)</Label><Input id="delivery-fee" inputMode="decimal" value={deliveryFee} onChange={event => setDeliveryFee(event.target.value)} placeholder="0" /></div><div className="self-end text-right"><p className="text-xs text-muted-foreground">Montant de la livraison (hors TVA)</p><p className="text-lg font-bold text-foreground">{formatCurrency(total)}</p></div></div>
+      <div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor="delivery-fee" className="text-xs text-muted-foreground">Frais de livraison ({currencyLabel()})</Label><Input id="delivery-fee" inputMode="decimal" value={deliveryFee} onChange={event => setDeliveryFee(event.target.value)} placeholder="0" /></div><div className="self-end text-right"><p className="text-xs text-muted-foreground">Montant de la livraison (hors TVA)</p><p className="text-lg font-bold text-foreground">{formatCurrency(total)}</p></div></div>
       {tooMuch && <p className="text-sm text-destructive">{tooMuch.line.productName} : il reste {formatQuantity(tooMuch.line.remaining)} à livrer.</p>}
       {!tooMuch && short && <p className="text-sm text-destructive">{short.line.productName} : stock insuffisant ({formatQuantity(short.line.stock ?? 0)}).</p>}
       <DialogFooter><Button variant="outline" onClick={onClose}>Annuler</Button>{runSettings?.enabled && <Button variant="outline" disabled={!items.length || Boolean(tooMuch) || Boolean(short) || create.isPending} onClick={() => void submit(false)}>Préparer pour une tournée</Button>}<Button disabled={!items.length || Boolean(tooMuch) || Boolean(short) || create.isPending} onClick={() => void submit()}>{create.isPending ? "Création…" : "Créer la livraison et encaisser"}</Button></DialogFooter>

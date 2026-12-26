@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { downloadCsv } from "@/lib/csv";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
 import { marginRate } from "@shared/profitability";
 import { formatQuantity } from "@shared/quantity";
@@ -71,7 +71,7 @@ export default function Profitability() {
 
   const exportCsv = () => {
     if (!data) return;
-    const headers = [view === "customers" ? "Client" : view === "products" ? "Produit" : "Catégorie", "Détail", ...(view === "products" ? ["Quantité nette"] : []), "Chiffre d'affaires HT (FCFA)", "Coût d'achat (FCFA)", "Remises accordées (FCFA)", "Pertes sur retours (FCFA)", "Commissions (FCFA)", "Marge nette (FCFA)", "Taux de marge (%)", ...(view === "customers" ? ["Reste dû aujourd'hui (FCFA)"] : [])];
+    const headers = [view === "customers" ? "Client" : view === "products" ? "Produit" : "Catégorie", "Détail", ...(view === "products" ? ["Quantité nette"] : []), `Chiffre d'affaires HT (${currencyLabel()})`, `Coût d'achat (${currencyLabel()})`, `Remises accordées (${currencyLabel()})`, `Pertes sur retours (${currencyLabel()})`, `Commissions (${currencyLabel()})`, `Marge nette (${currencyLabel()})`, "Taux de marge (%)", ...(view === "customers" ? [`Reste dû aujourd'hui (${currencyLabel()})`] : [])];
     downloadCsv(`rentabilite-${view === "customers" ? "clients" : view === "products" ? "produits" : "categories"}-${range.from}-${range.to}.csv`, headers, rows.map(row => [row.name, row.sub, ...(view === "products" ? [row.quantity ?? 0] : []), fcfa(row.revenueCents), fcfa(row.costCents), fcfa(row.discountCents), fcfa(row.lossCents), fcfa(row.commissionCents), fcfa(row.netMarginCents), marginRate(row) ?? "", ...(view === "customers" ? [fcfa(row.owedCents ?? 0)] : [])]));
   };
 

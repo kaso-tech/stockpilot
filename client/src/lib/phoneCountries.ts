@@ -25,6 +25,11 @@ export const phoneCountries: PhoneCountry[] = [
   { code: "MA", name: "Maroc", dial: "212", example: "6 12 34 56 78", trunkZero: true },
   { code: "FR", name: "France", dial: "33", example: "6 12 34 56 78", trunkZero: true },
   { code: "BE", name: "Belgique", dial: "32", example: "470 12 34 56", trunkZero: true },
+  { code: "KM", name: "Comores", dial: "269", example: "321 23 45" },
+  { code: "CD", name: "RD Congo", dial: "243", example: "81 234 5678", trunkZero: true },
+  { code: "TN", name: "Tunisie", dial: "216", example: "20 123 456" },
+  { code: "DZ", name: "Algérie", dial: "213", example: "551 23 45 67", trunkZero: true },
+  { code: "CH", name: "Suisse", dial: "41", example: "78 123 45 67", trunkZero: true },
   { code: "US", name: "États-Unis / Canada", dial: "1", example: "514 555 0123" },
   { code: "CN", name: "Chine", dial: "86", example: "131 2345 6789" },
 ];

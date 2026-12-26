@@ -1134,7 +1134,7 @@ export const saleSettings = mysqlTable("saleSettings", {
   defaultCashierId: int("defaultCashierId"),
   requireSalesAgent: boolean("requireSalesAgent").notNull().default(false),
   requireCashier: boolean("requireCashier").notNull().default(false),
-  currency: mysqlEnum("currency", ["USD", "EUR", "XOF"]).notNull().default("XOF"),
+  currency: mysqlEnum("currency", ["XOF", "XAF", "GNF", "CDF", "KMF", "MRU", "MAD", "TND", "DZD", "NGN", "GHS", "EUR", "CHF", "CAD", "USD"]).notNull().default("XOF"),
   timezone: varchar("timezone", { length: 64 }).notNull().default("Africa/Abidjan"),
   primaryColor: varchar("primaryColor", { length: 7 }).notNull().default("#0B6E76"),
   companyName: varchar("companyName", { length: 200 }).notNull().default("StockPilot"),
@@ -1147,7 +1147,9 @@ export const saleSettings = mysqlTable("saleSettings", {
   companyPhone: varchar("companyPhone", { length: 50 }),
   companyEmail: varchar("companyEmail", { length: 320 }),
   companyFooter: text("companyFooter"),
-  /** Mentions légales (OHADA / DGI) imprimées sur factures, devis, tickets et bons de commande. */
+  /** Pays de l'entreprise (ISO 3166, « ZZ » = autre) : noms des identifiants et mentions obligatoires. */
+  companyCountry: varchar("companyCountry", { length: 2 }).notNull().default("BF"),
+  /** Mentions légales imprimées sur factures, devis, tickets et bons de commande (registre du commerce, identifiant fiscal…). */
   companyRccm: varchar("companyRccm", { length: 80 }),
   companyIfu: varchar("companyIfu", { length: 40 }),
   companyTaxRegime: varchar("companyTaxRegime", { length: 80 }),

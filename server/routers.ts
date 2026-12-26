@@ -173,6 +173,7 @@ import { can, ROLES, ROLE_LABELS, type Role } from "@shared/permissions";
 import { roleChangeRefusal } from "./userRoleRules";
 import { findPasswordHash, storePasswordHash } from "./userPasswordStorage";
 import { assertSubscriptionQuota } from "./subscriptionQuotas";
+import { COUNTRY_CODES, DEFAULT_COUNTRY, countryProfile } from "@shared/countries";
 import { assertModuleAllowed } from "./subscriptionPlan";
 import { TRIAL_DAYS, TRIAL_PLAN_CODE, type PlanModuleId } from "@shared/plans";
 import { productImagesRouter } from "./routers/productImages";
@@ -499,7 +500,7 @@ export const appRouter = router({
       // Une nouvelle entreprise peut réutiliser un e-mail déjà présent ailleurs : simple information.
       return { available: true, usedElsewhere: Boolean(account) } as const;
     }),
-    registerCompany: publicProcedure.input(z.object({ companyName: z.string().trim().min(2).max(200), administratorName: z.string().trim().min(2).max(160), email: z.string().trim().email().max(320), password: z.string().min(10).max(256), rememberMe: z.boolean().optional().default(true) })).mutation(async ({ ctx, input }) => {
+    registerCompany: publicProcedure.input(z.object({ companyName: z.string().trim().min(2).max(200), companyCountry: z.enum(COUNTRY_CODES).optional().default(DEFAULT_COUNTRY), administratorName: z.string().trim().min(2).max(160), email: z.string().trim().email().max(320), password: z.string().min(10).max(256), rememberMe: z.boolean().optional().default(true) })).mutation(async ({ ctx, input }) => {
       assertLoginRateLimit(ctx.req, input.email);
       const db = await requireDb();
       const email = normalizeAuthEmail(input.email);
@@ -516,7 +517,8 @@ export const appRouter = router({
         const administratorId = Number(userResult[0]?.id);
         await tx.update(companies).set({ ownerUserId: administratorId }).where(eq(companies.id, companyId));
         await tx.insert(adminFallbackPasswords).values({ ownerOpenId: openId, passwordHash, updatedByUserId: administratorId });
-        await tx.insert(saleSettings).values({ companyId, companyName: input.companyName, companyEmail: email, updatedByUserId: administratorId });
+        const country = countryProfile(input.companyCountry);
+        await tx.insert(saleSettings).values({ companyId, companyName: input.companyName, companyEmail: email, companyCountry: input.companyCountry, currency: country.currency, timezone: country.timezone, updatedByUserId: administratorId });
         await tx.insert(warehouses).values({ companyId, name: "Entrepôt principal", code: "PRINCIPAL", active: true, isDefault: true, createdByUserId: administratorId });
         // Essai de l'offre Pro, puis retour automatique en Gratuit sans perte de données.
         const trialPlan = (await tx.select({ id: subscriptionPlans.id, trialDays: subscriptionPlans.trialDays }).from(subscriptionPlans).where(and(eq(subscriptionPlans.code, TRIAL_PLAN_CODE), eq(subscriptionPlans.active, true))).limit(1))[0];

@@ -16,6 +16,7 @@ import {
 import { createSingleFlight } from "@/lib/singleFlight";
 import { SERVER_REACHABILITY_EVENT, isServerReachable, probeServer, trackedFetch } from "@/lib/serverReachability";
 import { sessionAuthHeaders } from "@/lib/sessionAuth";
+import { formatCurrency } from "@/lib/format";
 
 type Discount = { type: "none" | "percent" | "fixed"; value: number };
 export type OfflinePayment = { method: "cash" | "card" | "mobile_money" | "bank_transfer" | "credit"; amountCents: number };
@@ -41,7 +42,7 @@ const maxLogEntries = 150;
 function operationSummary(item: OfflineSale): string | null {
   const operation = item.operation;
   if (!operation) return null;
-  const money = (cents: number) => `${(cents / 100).toLocaleString("fr-FR")} FCFA`;
+  const money = (cents: number) => formatCurrency(cents);
   if (operation.type === "customer_create") return `Nouveau client · ${operation.input.name}`;
   if (operation.type === "expense_create") return `Dépense · ${operation.input.description} · ${money(operation.input.amountCents)}`;
   if (operation.type === "due_settlement") return `Règlement d’échéance · ${operation.input.label} · ${money(operation.input.amountCents)}`;

@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { usePermissions } from "@/hooks/usePermissions";
-import { formatCurrency, formatDate } from "@/lib/format";
+import { formatCurrency, formatDate, currencyLabel } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
 import { AlertTriangle, CheckCircle2, Landmark, Pencil, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -72,7 +72,7 @@ function OpeningDialog({ open, onOpenChange, current }: { open: boolean; onOpenC
     <p className="text-sm text-muted-foreground">Comptez ce qu’il y a réellement {current ? "aujourd’hui" : "à cette date"}. Les ventes, dépenses, salaires et paiements fournisseurs enregistrés après cette date s’ajouteront automatiquement.</p>
     <label className="grid gap-1.5 text-sm"><span className="font-medium">Date du comptage</span><Input type="date" value={form.date} onChange={event => setForm({ ...form, date: event.target.value })} /></label>
     <div className="grid gap-3 sm:grid-cols-3">{([["cash", "Caisse (espèces)"], ["mobile", "Mobile money"], ["bank", "Banque"]] as const).map(([key, label]) => <label key={key} className="grid gap-1.5 text-sm"><span className="flex items-center gap-1.5 font-medium">{key === "bank" ? <Landmark className="h-3.5 w-3.5" /> : <Wallet className="h-3.5 w-3.5" />}{label}</span><Input inputMode="decimal" value={form[key]} onChange={event => setForm({ ...form, [key]: event.target.value })} placeholder="0" /></label>)}</div>
-    <label className="grid gap-1.5 text-sm"><span className="font-medium">M’alerter si le solde prévu descend sous (FCFA)</span><Input inputMode="decimal" value={form.alert} onChange={event => setForm({ ...form, alert: event.target.value })} placeholder="0 = alerte quand le solde devient négatif" /></label>
+    <label className="grid gap-1.5 text-sm"><span className="font-medium">M’alerter si le solde prévu descend sous ({currencyLabel()})</span><Input inputMode="decimal" value={form.alert} onChange={event => setForm({ ...form, alert: event.target.value })} placeholder="0 = alerte quand le solde devient négatif" /></label>
     <DialogFooter><Button variant="ghost" onClick={() => onOpenChange(false)}>Annuler</Button><Button disabled={save.isPending || !form.date} onClick={() => save.mutate({ openingDate: new Date(`${form.date}T00:00:00`), cashCents: toCents(form.cash), mobileCents: toCents(form.mobile), bankCents: toCents(form.bank), lowBalanceAlertCents: Math.max(0, toCents(form.alert)) })} className="bg-primary text-primary-foreground hover:bg-primary/90">Enregistrer</Button></DialogFooter>
   </DialogContent></Dialog>;
 }

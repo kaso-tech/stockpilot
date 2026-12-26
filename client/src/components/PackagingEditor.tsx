@@ -3,7 +3,7 @@ import { formatQuantity } from "@shared/quantity";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, currencyLabel } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
 import { MAX_PACKAGINGS_PER_PRODUCT, packagingLabel, packagingPrices, plural, stockBreakdownLabel, validatePackagings } from "@shared/packaging";
 import { Boxes, Plus, Printer, Trash2, Wand2 } from "lucide-react";
@@ -65,9 +65,9 @@ function PackagingDialog({ product, packagings, showCosts, wholesale, onClose }:
         <Button type="button" variant="outline" className="self-end" disabled={generate.isPending} onClick={() => generate.mutate(undefined, { onSuccess: result => update(index, { barcode: result.code }) })}><Wand2 className="h-4 w-4" />Générer</Button>
       </div>
       <div className={`mt-2 grid gap-2 ${showCosts ? (wholesale ? "sm:grid-cols-3" : "sm:grid-cols-2") : (wholesale ? "sm:grid-cols-2" : "")}`}>
-        <div><Label className="text-xs">Prix de vente (FCFA)</Label><Input type="number" min="0" inputMode="decimal" value={row.retail} onChange={event => update(index, { retail: event.target.value })} placeholder={auto ? String(auto.retailPriceCents / 100) : "Automatique"} /></div>
-        {wholesale && <div><Label className="text-xs">Prix de gros (FCFA)</Label><Input type="number" min="0" inputMode="decimal" value={row.wholesale} onChange={event => update(index, { wholesale: event.target.value })} placeholder={auto && auto.wholesalePriceCents > 0 ? String(auto.wholesalePriceCents / 100) : "Automatique"} /></div>}
-        {showCosts && <div><Label className="text-xs">Prix d’achat (FCFA)</Label><Input type="number" min="0" inputMode="decimal" value={row.purchase} onChange={event => update(index, { purchase: event.target.value })} placeholder={auto ? String(auto.purchasePriceCents / 100) : "Automatique"} /></div>}
+        <div><Label className="text-xs">Prix de vente ({currencyLabel()})</Label><Input type="number" min="0" inputMode="decimal" value={row.retail} onChange={event => update(index, { retail: event.target.value })} placeholder={auto ? String(auto.retailPriceCents / 100) : "Automatique"} /></div>
+        {wholesale && <div><Label className="text-xs">Prix de gros ({currencyLabel()})</Label><Input type="number" min="0" inputMode="decimal" value={row.wholesale} onChange={event => update(index, { wholesale: event.target.value })} placeholder={auto && auto.wholesalePriceCents > 0 ? String(auto.wholesalePriceCents / 100) : "Automatique"} /></div>}
+        {showCosts && <div><Label className="text-xs">Prix d’achat ({currencyLabel()})</Label><Input type="number" min="0" inputMode="decimal" value={row.purchase} onChange={event => update(index, { purchase: event.target.value })} placeholder={auto ? String(auto.purchasePriceCents / 100) : "Automatique"} /></div>}
       </div>
       <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={row.sellable} onChange={event => update(index, { sellable: event.target.checked })} className="h-4 w-4 accent-[var(--primary)]" />Vendable en caisse et sur facture (décochez pour un conditionnement d’achat seulement, ex. palette)</label>
     </div>; })}</div>
