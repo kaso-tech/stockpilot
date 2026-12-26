@@ -1391,8 +1391,9 @@ export const appRouter = router({
     /** Réactive un compte désactivé (ex. ancien vendeur) ; il réapparaît dans Équipe et paie selon son rôle. */
     reactivate: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
-      const target = (await db.select({ id: users.id, name: users.name, role: users.role }).from(users).where(and(eq(users.id, input.id), companyScope(users.companyId, ctx.user.companyId))).limit(1))[0];
+      const target = (await db.select({ id: users.id, name: users.name, role: users.role, active: users.active }).from(users).where(and(eq(users.id, input.id), companyScope(users.companyId, ctx.user.companyId))).limit(1))[0];
       if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "Utilisateur introuvable dans cette entreprise." });
+      if (!target.active) await assertSubscriptionQuota(db, ctx.user.companyId, "users");
       await db.update(users).set({ active: true }).where(eq(users.id, target.id));
       await db.update(agents).set({ active: true }).where(and(companyScope(agents.companyId, ctx.user.companyId), eq(agents.userId, target.id)));
       await db.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Compte réactivé", entityType: "Utilisateur", entityId: String(target.id), detail: `${target.name ?? "Compte"} réactivé (${ROLE_LABELS[target.role as Role] ?? target.role})` });

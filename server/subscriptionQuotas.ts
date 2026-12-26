@@ -72,10 +72,10 @@ export async function assertSubscriptionQuota(db: any, companyId: number | null,
   if (limit === undefined) return;
   const usage = await countResource(db, companyId, resource);
   if (quotaIsExceeded(usage, adding, limit)) {
-    const labels: Record<QuotaResource, string> = { users: "utilisateurs actifs", products: "produits", warehouses: "entrepôts actifs" };
+    const labels: Record<QuotaResource, [string, string]> = { users: ["utilisateur actif", "utilisateurs actifs"], products: ["produit", "produits"], warehouses: ["entrepôt actif", "entrepôts actifs"] };
     throw new TRPCError({
       code: "FORBIDDEN",
-      message: `La limite configurée de votre offre est atteinte : ${limit} ${labels[resource]}. Désactivez une ressource ou passez à l’offre supérieure dans Paramètres › Abonnement.`,
+      message: `La limite configurée de votre offre est atteinte : ${limit} ${labels[resource][limit > 1 ? 1 : 0]}. Désactivez une ressource ou passez à l’offre supérieure dans Paramètres › Abonnement.`,
     });
   }
 }

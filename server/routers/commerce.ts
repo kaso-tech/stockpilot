@@ -363,6 +363,7 @@ export const commerceRouter = router({
       if (existing) {
         // Accès retiré puis redonné : même compte réactivé, nouveaux identifiants.
         userId = existing.id;
+        if (!existing.active) await assertSubscriptionQuota(db, ctx.user.companyId, "users");
         await db.update(users).set({ active: true, name: agent.name, email: input.email ?? null, emailNormalized: normalizeAuthEmail(input.email), role: accountRole, customRoleId }).where(eq(users.id, userId));
         const credential = (await db.select().from(sellerCredentials).where(eq(sellerCredentials.userId, userId)).limit(1))[0];
         if (credential) await db.update(sellerCredentials).set({ username: input.username, passwordHash, companyId: ctx.user.companyId }).where(eq(sellerCredentials.id, credential.id));

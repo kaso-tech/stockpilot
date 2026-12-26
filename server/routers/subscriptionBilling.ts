@@ -9,7 +9,7 @@ import { getYengaPaySandboxConfig, isYengaPaySandboxPayInEnabled } from "../yeng
 import { protectedProcedure, router } from "../_core/trpc";
 import { FOUNDER_SLOTS } from "@shared/plans";
 import { getCompanyQuotaState } from "../subscriptionQuotas";
-import { syncPlanModules } from "../subscriptionPlan";
+import { PLAN_USERS_DEACTIVATED, syncPlanModules } from "../subscriptionPlan";
 import { openSales } from "./customerCredit";
 
 const MIN_YENGAPAY_AMOUNT_CENTS = 100;
@@ -34,7 +34,7 @@ async function founderState(db: any, companyId: number) {
   ]);
   const slotsLeft = Math.max(0, FOUNDER_SLOTS - Number(taken[0]?.total ?? 0));
   const isFounder = Boolean(own[0]?.founder);
-  return { slotsLeft, isFounder, eligible: isFounder || slotsLeft > 0 };
+  return { isFounder, eligible: isFounder || slotsLeft > 0 };
 }
 
 const yengaPayCreateResponse = z.object({
@@ -46,7 +46,7 @@ const yengaPayCreateResponse = z.object({
 function assertYengaPayCheckoutUrl(value: string) {
   const url = new URL(value);
   if (url.protocol !== "https:" || !url.hostname.endsWith(".yengapay.com")) {
-    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "La réponse de paiement ne contient pas une URL de checkout autorisée." });
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Le paiement est temporairement indisponible. Réessayez plus tard." });
   }
   return url.toString();
 }
@@ -60,7 +60,7 @@ async function dbOrThrow() {
 async function requireCompanyOwner(db: any, companyId: number, userId: number) {
   const company = (await db.select({ ownerUserId: companies.ownerUserId }).from(companies).where(eq(companies.id, companyId)).limit(1))[0];
   if (!company || company.ownerUserId !== userId) {
-    throw new TRPCError({ code: "FORBIDDEN", message: "Seul le propriétaire de l’entreprise peut ouvrir un checkout d’abonnement." });
+    throw new TRPCError({ code: "FORBIDDEN", message: "Seul le propriétaire de l’entreprise peut gérer l’abonnement." });
   }
 }
 
@@ -90,7 +90,9 @@ export const subscriptionBillingRouter = router({
       const debtors = new Set((await openSales(db, ctx.user.companyId)).map(item => item.customerId));
       usage = { ...quota.usage, creditCustomers: debtors.size };
     }
-    return { state: plan.state, code: plan.code, name: plan.name, limits: plan.limits, modules: plan.modules, branding: plan.branding, trialEndsAt: plan.trialEndsAt, periodEndsAt: plan.periodEndsAt, graceEndsAt: plan.graceEndsAt, founder: plan.founder, billingInterval: plan.billingInterval, usage };
+    const deactivation = ctx.user.role === "admin" && plan.state !== "trial" ? (await db.select({ detail: auditLogs.detail, createdAt: auditLogs.createdAt }).from(auditLogs).where(and(eq(auditLogs.companyId, ctx.user.companyId!), eq(auditLogs.action, PLAN_USERS_DEACTIVATED))).orderBy(desc(auditLogs.createdAt)).limit(1))[0] ?? null : null;
+    const recentDeactivation = deactivation && Date.now() - new Date(deactivation.createdAt).getTime() < 60 * 86_400_000 ? deactivation : null;
+    return { state: plan.state, code: plan.code, name: plan.name, limits: plan.limits, modules: plan.modules, branding: plan.branding, trialEndsAt: plan.trialEndsAt, periodEndsAt: plan.periodEndsAt, graceEndsAt: plan.graceEndsAt, founder: plan.founder, billingInterval: plan.billingInterval, usage, recentDeactivation };
   }),
 
   current: protectedProcedure.query(async ({ ctx }) => {
@@ -104,7 +106,7 @@ export const subscriptionBillingRouter = router({
     const founder = await founderState(db, ctx.user.companyId);
     return {
       subscription: subscription[0] ?? null,
-      founder,
+      founder: { isFounder: founder.isFounder, eligible: founder.eligible },
       plans,
       intents: intents.map(publicIntent),
       checkoutEnabled: isYengaPaySandboxPayInEnabled(),
@@ -127,7 +129,7 @@ export const subscriptionBillingRouter = router({
     const db = await dbOrThrow();
     await requireCompanyOwner(db, ctx.user.companyId, ctx.user.id);
     if (!isYengaPaySandboxPayInEnabled()) {
-      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Le checkout YengaPay est en cours de validation technique. Aucun paiement ne peut encore être créé." });
+      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Le paiement en ligne n’est pas encore disponible." });
     }
 
     const existing = (await db.select().from(saasPaymentIntents).where(and(eq(saasPaymentIntents.companyId, ctx.user.companyId), eq(saasPaymentIntents.requestKey, input.requestKey))).limit(1))[0];
@@ -135,7 +137,7 @@ export const subscriptionBillingRouter = router({
 
     const plan = (await db.select().from(subscriptionPlans).where(and(eq(subscriptionPlans.id, input.planId), eq(subscriptionPlans.active, true))).limit(1))[0];
     if (!plan || plan.billingInterval !== "monthly" || plan.currency !== "XOF") {
-      throw new TRPCError({ code: "BAD_REQUEST", message: "Cette offre ne peut pas être réglée par le checkout YengaPay configuré." });
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Cette offre ne peut pas être payée en ligne." });
     }
     const founder = await founderState(db, ctx.user.companyId);
     const price = checkoutPrice(plan, input.interval, founder.eligible);
@@ -185,7 +187,7 @@ export const subscriptionBillingRouter = router({
     } catch (error) {
       await db.update(saasPaymentIntents).set({ status: "failed" }).where(eq(saasPaymentIntents.id, intentId));
       console.warn("[YengaPay] création PayIn SANDBOX indisponible", { companyId: ctx.user.companyId, intentId, reason: error instanceof Error ? error.message : "unknown" });
-      throw new TRPCError({ code: "BAD_GATEWAY", message: "Le checkout de test est temporairement indisponible. Réessayez plus tard." });
+      throw new TRPCError({ code: "BAD_GATEWAY", message: "Le paiement est temporairement indisponible. Réessayez plus tard." });
     }
 
     const checkoutUrl = assertYengaPayCheckoutUrl(providerResponse.checkoutPageUrlWithPaymentToken);

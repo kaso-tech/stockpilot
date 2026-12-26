@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server";
-import { and, eq, sql } from "drizzle-orm";
-import { companySubscriptions, customerReminderSettings, saleSettings, subscriptionPlans } from "../drizzle/schema";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { agents, auditLogs, companies, companySubscriptions, customerReminderSettings, saleSettings, subscriptionPlans, userSessions, users } from "../drizzle/schema";
 import { cheapestPlanFor, FREE_PLAN_CODE, PLAN_MODULE_IDS, PLAN_MODULE_LABELS, planDefinition, resolvePlanState, type PlanModuleId, type PlanState } from "@shared/plans";
 import { parseEnabledProductTypes, serializeEnabledProductTypes } from "@shared/productTypes";
 import { companyScope } from "./companyScope";
@@ -85,9 +85,37 @@ export async function syncPlanModules(db: any, companyId: number | null) {
     for (const [module, column] of flags) if (off(module)) patch[column] = false;
     if (Object.keys(patch).length) await db.update(saleSettings).set(patch).where(companyScope(saleSettings.companyId, companyId));
   }
+  if (plan.limits.users !== undefined) await enforceUserLimit(db, companyId, plan.limits.users, plan.name);
   if (off("reminders")) await db.update(customerReminderSettings).set({ enabled: false }).where(eq(customerReminderSettings.companyId, companyId));
   await db.update(companySubscriptions).set({ appliedPlanCode: plan.code }).where(and(eq(companySubscriptions.companyId, companyId), sql`coalesce(${companySubscriptions.appliedPlanCode}, '') <> ${plan.code}`));
   return { ...plan, appliedPlanCode: plan.code };
 }
+
+type ActiveUser = { id: number; role: string | null; lastSignedIn: Date | null };
+
+/** Comptes gardés : le propriétaire, puis les administrateurs, puis les plus récemment connectés. */
+export function usersToKeep(rows: ActiveUser[], ownerUserId: number | null, limit: number) {
+  const rank = (row: ActiveUser) => row.id === ownerUserId ? 0 : row.role === "admin" ? 1 : 2;
+  const sorted = [...rows].sort((a, b) => rank(a) - rank(b) || (b.lastSignedIn?.getTime() ?? 0) - (a.lastSignedIn?.getTime() ?? 0) || a.id - b.id);
+  return new Set(sorted.slice(0, Math.max(1, limit)).map(row => row.id));
+}
+
+/** Au passage à une offre plus petite : les comptes en trop ne peuvent plus se connecter ; leur historique reste. */
+async function enforceUserLimit(db: any, companyId: number, limit: number, planName: string) {
+  const rows: ActiveUser[] = await db.select({ id: users.id, role: users.role, lastSignedIn: users.lastSignedIn }).from(users).where(and(companyScope(users.companyId, companyId), eq(users.active, true))).orderBy(desc(users.lastSignedIn));
+  if (rows.length <= limit) return 0;
+  const owner = (await db.select({ ownerUserId: companies.ownerUserId }).from(companies).where(eq(companies.id, companyId)).limit(1))[0];
+  const keep = usersToKeep(rows, owner?.ownerUserId ?? null, limit);
+  const removed = rows.filter(row => !keep.has(row.id)).map(row => row.id);
+  if (!removed.length) return 0;
+  await db.update(users).set({ active: false }).where(inArray(users.id, removed));
+  await db.update(userSessions).set({ revokedAt: new Date() }).where(and(inArray(userSessions.userId, removed), isNull(userSessions.revokedAt)));
+  await db.update(agents).set({ active: false }).where(and(companyScope(agents.companyId, companyId), inArray(agents.userId, removed)));
+  const actor = owner?.ownerUserId ?? [...keep][0];
+  if (actor) await db.insert(auditLogs).values({ companyId, actorUserId: actor, action: PLAN_USERS_DEACTIVATED, entityType: "Abonnement SaaS", entityId: String(companyId), detail: `${removed.length} compte${removed.length > 1 ? "s" : ""} désactivé${removed.length > 1 ? "s" : ""} : l’offre ${planName} permet ${limit} utilisateur${limit > 1 ? "s" : ""}. Historique conservé ; réactivables depuis Équipe après passage à une offre supérieure.` });
+  return removed.length;
+}
+
+export const PLAN_USERS_DEACTIVATED = "Comptes désactivés (offre)";
 
 export const planDisplay = (code: string | null) => planDefinition(code);

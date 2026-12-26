@@ -70,9 +70,8 @@ export default function SubscriptionBilling() {
   return <div className="mx-auto max-w-5xl space-y-6">
     <section><h1 className="text-[22px] font-bold tracking-tight text-foreground">Abonnement</h1><p className="mt-1 text-sm text-muted-foreground">Votre offre, son utilisation, et le passage à l’offre supérieure quand votre activité grandit.</p></section>
     <CurrentPlan status={status.data ?? null} />
-    {activeIntent && <Alert className="border-warning/25 bg-warning-soft text-foreground"><ReceiptText className="h-4 w-4 text-warning" /><AlertTitle>Paiement en attente</AlertTitle><AlertDescription>Un paiement de {formatXof(activeIntent.amountCents)} est en cours. Terminez-le chez YengaPay ; l’offre s’active dès la confirmation.</AlertDescription></Alert>}
+    {activeIntent && <Alert className="border-warning/25 bg-warning-soft text-foreground"><ReceiptText className="h-4 w-4 text-warning" /><AlertTitle>Paiement en attente</AlertTitle><AlertDescription>Un paiement de {formatXof(activeIntent.amountCents)} est en cours. Terminez-le ; l’offre s’active dès sa confirmation.</AlertDescription></Alert>}
     <PlanPicker plans={billing.data?.plans ?? []} status={status.data ?? null} founder={billing.data?.founder} checkoutEnabled={checkoutEnabled} blocked={Boolean(activeIntent)} pendingPlanId={checkout.isPending ? (checkout.variables?.planId ?? null) : null} onChoose={startCheckout} />
-    <section className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground"><div className="flex gap-3"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" /><p>L’offre n’est activée qu’après la confirmation signée du paiement par YengaPay, jamais sur la seule redirection de retour.</p></div></section>
 
     <section className="grid gap-5 md:grid-cols-2" aria-label="Données de l’entreprise">
       <Card className="border-border bg-card text-card-foreground">

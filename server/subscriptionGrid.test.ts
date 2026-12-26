@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cheapestPlanFor, PLAN_CATALOG, resolvePlanState } from "@shared/plans";
 import { checkoutPrice } from "./routers/subscriptionBilling";
-import { moduleAllowed, parseLimits, parseModules } from "./subscriptionPlan";
+import { moduleAllowed, parseLimits, parseModules, usersToKeep } from "./subscriptionPlan";
 
 const now = new Date("2027-01-15T10:00:00Z");
 const later = new Date("2027-02-01T00:00:00Z");
@@ -45,5 +45,16 @@ describe("grille d’offres", () => {
       expect(plan.annualXof).toBe(plan.monthlyXof * 10);
       expect(plan.founderMonthlyXof).toBeLessThan(plan.monthlyXof);
     }
+  });
+  it("garde le propriétaire, puis les administrateurs, puis les plus récemment connectés", () => {
+    const rows = [
+      { id: 1, role: "seller", lastSignedIn: new Date("2027-01-14") },
+      { id: 2, role: "admin", lastSignedIn: new Date("2026-12-01") },
+      { id: 3, role: "seller", lastSignedIn: new Date("2027-01-10") },
+      { id: 4, role: "admin", lastSignedIn: new Date("2026-11-01") },
+    ];
+    expect([...usersToKeep(rows, 4, 1)]).toEqual([4]);
+    expect([...usersToKeep(rows, 4, 3)]).toEqual([4, 2, 1]);
+    expect(usersToKeep(rows, null, 0).size).toBe(1);
   });
 });

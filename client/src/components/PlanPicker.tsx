@@ -9,7 +9,7 @@ import { useState } from "react";
 const xof = (amount: number) => `${amount.toLocaleString("fr-FR").replace(/\u202f|\u00a0/g, " ")} FCFA`;
 const day = (value: string | Date) => new Date(value).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 type DbPlan = { id: number; code: string; name: string; description: string | null; priceCents: number; annualPriceXof: number; founderPriceXof: number; founderAnnualPriceXof: number };
-type Status = { state: string; code: string | null; name: string; limits: Record<string, number | undefined>; trialEndsAt: string | Date | null; periodEndsAt: string | Date | null; graceEndsAt: string | Date | null; founder: boolean; billingInterval: string; usage: Record<string, number> | null } | null;
+type Status = { state: string; code: string | null; name: string; limits: Record<string, number | undefined>; trialEndsAt: string | Date | null; periodEndsAt: string | Date | null; graceEndsAt: string | Date | null; founder: boolean; billingInterval: string; usage: Record<string, number> | null; recentDeactivation?: { detail: string | null; createdAt: string | Date } | null } | null;
 type Interval = "monthly" | "annual";
 
 const USAGE_LABELS: Array<[string, string]> = [["users", "Utilisateurs"], ["products", "Produits"], ["warehouses", "Boutiques et dépôts"], ["creditCustomers", "Clients à crédit"]];
@@ -30,6 +30,7 @@ export function CurrentPlan({ status }: { status: Status }) {
       {status.state === "grace" && <Badge className="border-0 bg-warning-soft text-warning">À renouveler</Badge>}
       {status.founder && <Badge className="border-0 bg-amber-100 text-amber-800"><Crown className="mr-1 h-3 w-3" />Fondateur</Badge>}</div>
     <p className="text-sm text-muted-foreground">{line}</p>
+    {status.recentDeactivation?.detail && <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-foreground">Le {day(status.recentDeactivation.createdAt)} : {status.recentDeactivation.detail}</p>}
     {usage && <div className="grid gap-3 sm:grid-cols-2">{USAGE_LABELS.map(([key, label]) => {
       const limit = status.limits[key]; const used = usage[key] ?? 0;
       const ratio = limit ? Math.min(1, used / limit) : 0;
@@ -39,7 +40,7 @@ export function CurrentPlan({ status }: { status: Status }) {
   </CardContent></Card>;
 }
 
-export function PlanPicker({ plans, status, founder, checkoutEnabled, blocked, pendingPlanId, onChoose }: { plans: DbPlan[]; status: Status; founder: { slotsLeft: number; isFounder: boolean; eligible: boolean } | undefined; checkoutEnabled: boolean; blocked: boolean; pendingPlanId: number | null; onChoose: (planId: number, interval: Interval) => void }) {
+export function PlanPicker({ plans, status, founder, checkoutEnabled, blocked, pendingPlanId, onChoose }: { plans: DbPlan[]; status: Status; founder: { isFounder: boolean; eligible: boolean } | undefined; checkoutEnabled: boolean; blocked: boolean; pendingPlanId: number | null; onChoose: (planId: number, interval: Interval) => void }) {
   const [interval, setInterval] = useState<Interval>("monthly");
   const founderOn = Boolean(founder?.eligible);
   const paid = plans.filter(plan => plan.priceCents > 0);
@@ -48,7 +49,7 @@ export function PlanPicker({ plans, status, founder, checkoutEnabled, blocked, p
       <h2 className="text-lg font-semibold text-foreground">Choisir une offre</h2>
       <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 text-sm">{([["monthly", "Mensuel"], ["annual", "Annuel · 2 mois offerts"]] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setInterval(value)} className={`rounded-lg px-3 py-1.5 ${interval === value ? "bg-card font-semibold text-foreground shadow-sm" : "text-muted-foreground"}`}>{label}</button>)}</div>
     </div>
-    {founderOn && <div className="flex items-start gap-3 rounded-xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"><Crown className="mt-0.5 h-4 w-4 shrink-0" /><p>{founder?.isFounder ? "Vous êtes client Fondateur : vos prix réduits restent acquis à chaque renouvellement." : `Offre Fondateur : les ${FOUNDER_SLOTS} premiers clients gardent ce prix réduit à vie, tant que l’abonnement est renouvelé. Encore ${founder?.slotsLeft} place${founder?.slotsLeft === 1 ? "" : "s"}.`}</p></div>}
+    {founderOn && <div className="flex items-start gap-3 rounded-xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"><Crown className="mt-0.5 h-4 w-4 shrink-0" /><p>{founder?.isFounder ? "Vous êtes client Fondateur : vos prix réduits restent acquis à chaque renouvellement." : `Offre Fondateur : les ${FOUNDER_SLOTS} premiers clients gardent ce prix réduit à vie, tant que l’abonnement est renouvelé. Places limitées.`}</p></div>}
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{paid.map(plan => {
       const info = planDefinition(plan.code);
       const regular = interval === "annual" ? plan.annualPriceXof : plan.priceCents;
@@ -66,6 +67,6 @@ export function PlanPicker({ plans, status, founder, checkoutEnabled, blocked, p
         </Button>
       </CardContent></Card>;
     })}</div>
-    <p className="text-xs text-muted-foreground">Paiement par Mobile Money sur la page sécurisée de YengaPay. Payer pendant l’essai ne fait perdre aucun jour : l’abonnement commence à la fin de l’essai. Après l’échéance, vous gardez 7 jours pour renouveler.</p>
+    <p className="text-xs text-muted-foreground">Paiement sécurisé par Mobile Money. Payer pendant l’essai ne fait perdre aucun jour : l’abonnement commence à la fin de l’essai. Après l’échéance, vous gardez 7 jours pour renouveler.</p>
   </section>;
 }
