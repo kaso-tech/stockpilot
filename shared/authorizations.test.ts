@@ -3,15 +3,15 @@ import { MISSING_AUTHORIZATION_PREFIX, REGULATION_TEMPLATES, bestAuthorization, 
 
 describe("produits réglementés", () => {
   it("un seul des documents acceptés suffit, s'il est encore valable", () => {
-    const military = REGULATION_TEMPLATES.find(template => template.key === "military")!;
+    const military = REGULATION_TEMPLATES.find(template => template.key === "security")!;
     const types = military.acceptedDocuments.map(item => item.type);
     const records = [
-      { id: 1, type: "Carte professionnelle FDS", number: "C-12", validUntil: "2026-11-30" },
-      { id: 2, type: "agrément matériel militaire et de sécurité", number: "AG-7", validUntil: "2027-05-01" },
+      { id: 1, type: "Carte professionnelle (forces de l’ordre ou de défense)", number: "C-12", validUntil: "2026-11-30" },
+      { id: 2, type: "agrément de l’acheteur pour les équipements  de sécurité", number: "AG-7", validUntil: "2027-05-01" },
     ];
     expect(bestAuthorization(types, records, "2026-12-25")?.number).toBe("AG-7");
     expect(bestAuthorization(types, [records[0]!], "2026-12-25")).toBeNull();
-    expect(bestAuthorization(types, [{ type: "Carte professionnelle FDS", number: "C-13", validUntil: null }], "2026-12-25")?.number).toBe("C-13");
+    expect(bestAuthorization(types, [{ type: "Carte professionnelle (forces de l’ordre ou de défense)", number: "C-13", validUntil: null }], "2026-12-25")?.number).toBe("C-13");
   });
 
   it("l'autorisation de l'entreprise peut viser la vente, l'achat ou les deux", () => {
@@ -33,6 +33,6 @@ describe("produits réglementés", () => {
 
   it("décrit le document présenté pour le registre", () => {
     expect(describeAuthorization({ type: "Carte professionnelle FDS", number: "C-12", holderName: "SAWADOGO Ali", details: { registrationNumber: "55 120", corps: "Gendarmerie nationale" }, validUntil: "2028-01-31" }))
-      .toBe("Carte professionnelle FDS n° C-12 · SAWADOGO Ali · Matricule 55 120 · Corps / service Gendarmerie nationale · valable jusqu’au 31/01/2028");
+      .toBe("Carte professionnelle FDS n° C-12 · SAWADOGO Ali · Matricule 55 120 · Service / administration Gendarmerie nationale · valable jusqu’au 31/01/2028");
   });
 });

@@ -17,7 +17,7 @@ export const requiresCompanyAuthorizationFor = (scope: string | null | undefined
 export const DOCUMENT_FIELDS = ["holderName", "registrationNumber", "corps", "rank", "unit", "taxNumber", "tradeRegister"] as const;
 export type DocumentField = (typeof DOCUMENT_FIELDS)[number];
 export const DOCUMENT_FIELD_LABELS: Record<DocumentField, string> = {
-  holderName: "Titulaire", registrationNumber: "Matricule", corps: "Corps / service", rank: "Grade", unit: "Unité / affectation", taxNumber: "IFU", tradeRegister: "RCCM",
+  holderName: "Titulaire", registrationNumber: "Matricule", corps: "Service / administration", rank: "Grade", unit: "Unité / affectation", taxNumber: "N° d’identification fiscale", tradeRegister: "N° de registre du commerce",
 };
 export const CORPS_SUGGESTIONS = ["Armée de terre", "Armée de l’air", "Gendarmerie nationale", "Police nationale", "Douanes", "Eaux et Forêts", "Garde de sécurité pénitentiaire", "Sapeurs-pompiers", "Police municipale"] as const;
 
@@ -32,11 +32,11 @@ export function fieldLabel(field: DocumentField, holder: "person" | "company") {
 /** Modèles proposés à la création d'un profil : tout reste modifiable. */
 export const REGULATION_TEMPLATES: Array<Omit<RegulationProfileShape, "id"> & { key: string; description: string }> = [
   {
-    key: "military", name: "Matériel militaire et de sécurité", description: "Vente réservée aux FDS (carte professionnelle) et aux entreprises agréées ; autorisation annuelle du Ministère de la Sécurité.",
-    companyAuthorizationType: "Autorisation du Ministère de la Sécurité", companyAuthorizationScope: "both", companyAuthorizationMonths: 12,
+    key: "security", name: "Armes et équipements de sécurité", description: "Vente réservée aux professionnels habilités (forces de l’ordre, sociétés agréées) ; autorisation de l’autorité compétente, renouvelée chaque année.",
+    companyAuthorizationType: "Autorisation de commerce d’armes et d’équipements de sécurité", companyAuthorizationScope: "both", companyAuthorizationMonths: 12,
     acceptedDocuments: [
-      { type: "Carte professionnelle FDS", holder: "person", fields: ["holderName", "registrationNumber", "corps", "rank", "unit"] },
-      { type: "Agrément matériel militaire et de sécurité", holder: "company", fields: ["holderName", "taxNumber", "tradeRegister"] },
+      { type: "Carte professionnelle (forces de l’ordre ou de défense)", holder: "person", fields: ["holderName", "registrationNumber", "corps", "rank", "unit"] },
+      { type: "Agrément de l’acheteur pour les équipements de sécurité", holder: "company", fields: ["holderName", "taxNumber", "tradeRegister"] },
     ],
   },
   {
@@ -60,7 +60,7 @@ export type AuthorizationRecord = { id?: number; type: string; number: string; i
 /** Copie conservée sur la vente : ce qui a été présenté, même si la fiche du client change ensuite. */
 export type SaleAuthorization = { authorizationId?: number; profile?: string; type: string; number: string; issuer: string | null; validUntil: string | null; holderName: string | null; details?: Record<string, string> | null; scanUrl?: string | null };
 
-/** Clé de comparaison : « Carte  professionnelle fds » = « Carte professionnelle FDS ». */
+/** Clé de comparaison : « Carte  professionnelle » = « carte professionnelle ». */
 export function authorizationKey(type: string | null | undefined): string {
   return (type ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
@@ -106,7 +106,7 @@ export function parseSaleAuthorizations(json: string | null | undefined): SaleAu
   }
 }
 
-/** Résumé lisible du document : « Carte professionnelle FDS n° 1234 · SAWADOGO Ali · Matricule 55 · Gendarmerie nationale ». */
+/** Résumé lisible du document : « Carte professionnelle n° 1234 · Jean Dupont · Matricule 55 · Police nationale ». */
 export function describeAuthorization(item: { type: string; number: string; holderName?: string | null; issuer?: string | null; validUntil?: string | null; details?: Record<string, string> | null }): string {
   const details = Object.entries(item.details ?? {}).filter(([, value]) => value).map(([key, value]) => `${key in DOCUMENT_FIELD_LABELS ? DOCUMENT_FIELD_LABELS[key as DocumentField] : key} ${value}`);
   return [`${item.type} n° ${item.number}`, item.holderName, ...details, item.issuer ? `délivré par ${item.issuer}` : null, item.validUntil ? `valable jusqu’au ${item.validUntil.split("-").reverse().join("/")}` : null].filter(Boolean).join(" · ");
