@@ -94,7 +94,9 @@ export async function collectNotifications(db: any, ctx: Ctx): Promise<AppNotifi
     const summary = await authorizationsRouter.createCaller(ctx as any).summary();
     if (!summary.enabled) return [];
     const list: AppNotification[] = [];
-    if (summary.missingCompanyTypes.length) list.push({ key: `authorization:missing:${today}:${summary.missingCompanyTypes.join(".")}`, kind: "authorization", title: "Autorisation de l’entreprise manquante ou expirée", detail: `Opérations bloquées : ${summary.missingCompanyTypes.join(", ")}.`, tone: "rose", path: "/reglementations", at: `${today}T00:00:00.000Z` });
+    // Seulement si des produits sont réellement bloqués : un profil sans produit n'empêche aucune opération.
+    const blocking = summary.missing.filter(item => item.productCount > 0);
+    if (blocking.length) list.push({ key: `authorization:missing:${today}:${blocking.map(item => item.type).join(".")}`, kind: "authorization", title: "Autorisation de l’entreprise à enregistrer", detail: blocking.map(item => `${item.type} : ${item.operations} de ${item.productCount} produit${item.productCount > 1 ? "s" : ""} bloqué${item.productCount > 1 ? "s" : ""}`).join(" · ") + ".", tone: "rose", path: "/reglementations", at: `${today}T00:00:00.000Z` });
     for (const item of summary.expiringSoon) list.push({ key: `authorization:expiring:${item.id}:${item.validUntil}:${item.urgent ? "urgent" : "soon"}`, kind: "authorization", title: "Autorisation à renouveler", detail: `${item.type} n° ${item.number} expire le ${item.validUntil ? frDay(item.validUntil) : "—"}.`, tone: item.urgent ? "rose" : "amber", path: "/reglementations", at: `${today}T00:00:00.000Z` });
     return list;
   }));

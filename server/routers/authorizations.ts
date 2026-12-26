@@ -229,10 +229,11 @@ export const authorizationsRouter = router({
   summary: protectedProcedure.query(async ({ ctx }) => {
     const db = await requireDb();
     const enabled = await regulatedEnabled(db, ctx.user.companyId);
-    if (!enabled) return { enabled, requiredTypes: [] as string[], missingCompanyTypes: [] as string[], expiringSoon: [] as Array<{ id: number; type: string; number: string; validUntil: string | null; urgent: boolean }>, alertDays: AUTHORIZATION_ALERT_DAYS };
-    const [profileRows, companyRows] = await Promise.all([
+    if (!enabled) return { enabled, requiredTypes: [] as string[], missingCompanyTypes: [] as string[], missing: [] as Array<{ type: string; profiles: string[]; productCount: number; operations: string }>, expiringSoon: [] as Array<{ id: number; type: string; number: string; validUntil: string | null; urgent: boolean }>, alertDays: AUTHORIZATION_ALERT_DAYS };
+    const [profileRows, companyRows, counts] = await Promise.all([
       db.select().from(regulationProfiles).where(companyScope(regulationProfiles.companyId, ctx.user.companyId)),
       db.select().from(authorizations).where(and(companyScope(authorizations.companyId, ctx.user.companyId), eq(authorizations.holder, "company"))),
+      db.select({ profileId: products.regulationProfileId, count: sql<number>`count(*)` }).from(products).where(and(companyScope(products.companyId, ctx.user.companyId), isNotNull(products.regulationProfileId))).groupBy(products.regulationProfileId),
     ]);
     const today = todayIso();
     const requiredTypes = Array.from(new Map(profileRows.filter(row => row.companyAuthorizationScope !== "none" && row.companyAuthorizationType).map(row => [authorizationKey(row.companyAuthorizationType), row.companyAuthorizationType!])).values());
@@ -243,6 +244,14 @@ export const authorizationsRouter = router({
       enabled,
       requiredTypes,
       missingCompanyTypes: current.filter(item => !item.record).map(item => item.type),
+      // Détail par autorisation manquante : profils concernés, produits bloqués et opérations (vente, achat).
+      missing: current.filter(item => !item.record).map(item => {
+        const profiles = profileRows.filter(row => row.companyAuthorizationScope !== "none" && row.companyAuthorizationType && authorizationKey(row.companyAuthorizationType) === authorizationKey(item.type));
+        const productCount = profiles.reduce((sum, row) => sum + Number(counts.find(count => count.profileId === row.id)?.count ?? 0), 0);
+        const sale = profiles.some(row => row.companyAuthorizationScope === "sale" || row.companyAuthorizationScope === "both");
+        const purchase = profiles.some(row => row.companyAuthorizationScope === "purchase" || row.companyAuthorizationScope === "both");
+        return { type: item.type, profiles: profiles.map(row => row.name), productCount, operations: sale && purchase ? "la vente et l’achat" : sale ? "la vente" : "l’achat" };
+      }),
       // Seule l'autorisation en vigueur compte : un renouvellement déjà enregistré fait disparaître l'alerte.
       expiringSoon: current.filter(item => item.record?.validUntil && item.record.validUntil <= limit).map(item => ({ id: item.record!.id, type: item.type, number: item.record!.number, validUntil: item.record!.validUntil, urgent: item.record!.validUntil! <= urgentLimit })),
       alertDays: AUTHORIZATION_ALERT_DAYS,

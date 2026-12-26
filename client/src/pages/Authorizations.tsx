@@ -30,13 +30,25 @@ export default function Authorizations() {
   const canBuy = can(user?.role, "purchasing.manage", user?.permissions);
   const canCatalog = can(user?.role, "catalog.manage", user?.permissions);
   const canRegister = can(user?.role, "sales.view", user?.permissions) && can(user?.role, "stock.view", user?.permissions);
+  const [tab, setTab] = useState("profiles");
   return <div className="mx-auto max-w-5xl space-y-6">
     <header className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-primary/10 text-primary"><ShieldCheck className="h-5 w-5" /></span><div><h1 className="text-[22px] font-bold tracking-tight text-foreground">Réglementations</h1><p className="text-sm text-muted-foreground">Produits soumis à autorisation : qui peut acheter, avec quel document, et le registre de chaque opération.</p></div></header>
-    {summary && (summary.missingCompanyTypes.length > 0 || summary.expiringSoon.length > 0) && <div className="space-y-2">
-      {summary.missingCompanyTypes.length > 0 && <p className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive-soft px-4 py-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />Opérations bloquées faute d’autorisation valide de l’entreprise : {summary.missingCompanyTypes.join(", ")}.</p>}
+    {summary && (summary.missing.length > 0 || summary.expiringSoon.length > 0) && <div className="space-y-2">
+      {summary.missing.map(item => {
+        const blocked = item.productCount > 0;
+        const profiles = item.profiles.map(name => `« ${name} »`).join(", ");
+        const both = item.operations === "la vente et l’achat";
+        return <div key={item.type} className={`flex flex-col gap-2 rounded-xl border px-4 py-3 text-sm sm:flex-row sm:items-center ${blocked ? "border-destructive/25 bg-destructive-soft text-destructive" : "border-warning/30 bg-warning-soft text-foreground"}`}>
+          <AlertTriangle className={`h-4 w-4 shrink-0 ${blocked ? "" : "text-warning"}`} />
+          <p className="flex-1">{blocked
+            ? <>Votre entreprise doit détenir une <strong>{item.type}</strong> en cours de validité : sans elle, {item.operations} de {item.productCount} produit{item.productCount > 1 ? "s" : ""} du profil {profiles} {both ? "sont bloqués" : "est bloquée"}.</>
+            : <>Le profil {profiles} exige que votre entreprise détienne une <strong>{item.type}</strong>. Enregistrez-la avant d’y rattacher des produits, sinon {item.operations} de ces produits {both ? "seront bloqués" : "sera bloquée"}.</>}</p>
+          {canBuy && <Button size="sm" variant={blocked ? "default" : "outline"} className="shrink-0" onClick={() => setTab("company")}>Enregistrer l’autorisation</Button>}
+        </div>;
+      })}
       {summary.expiringSoon.map(item => <p key={item.id} className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${item.urgent ? "border-destructive/25 bg-destructive-soft text-destructive" : "border-warning/30 bg-warning-soft text-warning"}`}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{item.type} n° {item.number} expire le {item.validUntil?.split("-").reverse().join("/")} : pensez au renouvellement.</p>)}
     </div>}
-    <Tabs defaultValue="profiles">
+    <Tabs value={tab} onValueChange={setTab}>
       <TabsList className="flex w-full flex-wrap justify-start"><TabsTrigger value="profiles">Profils</TabsTrigger><TabsTrigger value="company">Entreprise</TabsTrigger><TabsTrigger value="buyers">Acheteurs</TabsTrigger>{canRegister && <TabsTrigger value="register">Registre</TabsTrigger>}</TabsList>
       <TabsContent value="profiles" className="mt-4"><ProfilesPanel canManage={canCatalog} /></TabsContent>
       <TabsContent value="company" className="mt-4"><Card className="gap-0 border-border bg-card py-0 shadow-none"><CardContent className="space-y-3 p-5">
