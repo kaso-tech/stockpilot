@@ -1,3 +1,4 @@
+import { documentNumberLabel } from "@shared/authorizations";
 import { DocumentFields, DocumentScanField, ScanLink, documentComplete, toDocumentDraft, type DocumentScan } from "@/components/AuthorizationPrompt";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -49,7 +50,7 @@ export function AuthorizationList({ holder, customerId, canManage, emptyText }: 
     if (!form) return;
     if (form.type.trim().length < 2) return toast.error("Indiquez le type d’autorisation.");
     if (!form.number.trim()) return toast.error("Indiquez le numéro du document.");
-    if (accepted && !documentComplete(accepted, form)) return toast.error("Complétez les informations du titulaire.");
+    if (accepted && !documentComplete(accepted, form)) return toast.error("Complétez les informations demandées (marquées *).");
     const draft = accepted ? toDocumentDraft(accepted, form) : { type: form.type.trim(), number: form.number.trim(), issuer: form.issuer.trim() || null, validUntil: form.validUntil || null, holderName: null, details: null };
     save.mutate({ ...(form.id ? { id: form.id } : {}), holder, customerId: customerId ?? null, ...draft, scanUrl: form.scan?.url ?? null, scanName: form.scan?.name ?? null, issuer: form.issuer.trim() || null, issuedAt: form.issuedAt || null, notes: form.notes.trim() || null });
   };
@@ -78,12 +79,12 @@ export function AuthorizationList({ holder, customerId, canManage, emptyText }: 
               : <Input id="authorization-type" maxLength={80} value={form.type} onChange={event => setForm({ ...form, type: event.target.value })} className="mt-1" />}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div><Label htmlFor="authorization-number" className="text-xs text-muted-foreground">Numéro *</Label><Input id="authorization-number" maxLength={120} value={form.number} onChange={event => setForm({ ...form, number: event.target.value })} className="mt-1" /></div>
+            <div><Label htmlFor="authorization-number" className="text-xs text-muted-foreground">{accepted ? documentNumberLabel(accepted.type) : "Numéro"} *</Label><Input id="authorization-number" maxLength={120} value={form.number} onChange={event => setForm({ ...form, number: event.target.value })} className="mt-1" /></div>
             {holder === "company" && <div><Label htmlFor="authorization-issued" className="text-xs text-muted-foreground">Délivrée le</Label><Input id="authorization-issued" type="date" value={form.issuedAt} onChange={event => setForm({ ...form, issuedAt: event.target.value, validUntil: form.validUntil || suggestedValidUntil(event.target.value, months) || "" })} className="mt-1" /></div>}
-            <div><Label htmlFor="authorization-until" className="text-xs text-muted-foreground">Valable jusqu’au</Label><Input id="authorization-until" type="date" value={form.validUntil || (holder === "company" ? suggestedValidUntil(form.issuedAt, months) ?? "" : "")} onChange={event => setForm({ ...form, validUntil: event.target.value })} className="mt-1" />{months ? <p className="mt-1 text-xs text-faint">Durée habituelle : {months} mois.</p> : null}</div>
+            <div><Label htmlFor="authorization-until" className="text-xs text-muted-foreground">Valable jusqu’au{accepted?.fields.includes("validUntil") ? " *" : ""}</Label><Input id="authorization-until" type="date" value={form.validUntil || (holder === "company" ? suggestedValidUntil(form.issuedAt, months) ?? "" : "")} onChange={event => setForm({ ...form, validUntil: event.target.value })} className="mt-1" />{months ? <p className="mt-1 text-xs text-faint">Durée habituelle : {months} mois.</p> : null}</div>
           </div>
           {accepted && <DocumentFields accepted={accepted} idPrefix="authorization" values={form.fields} onChange={(field, value) => setForm({ ...form, fields: { ...form.fields, [field]: value } })} />}
-          <div><Label htmlFor="authorization-issuer" className="text-xs text-muted-foreground">Délivrée par</Label><Input id="authorization-issuer" maxLength={160} value={form.issuer} onChange={event => setForm({ ...form, issuer: event.target.value })} placeholder="Ministère, préfecture, autorité de contrôle…" className="mt-1" /></div>
+          <div><Label htmlFor="authorization-issuer" className="text-xs text-muted-foreground">Autorité de délivrance{accepted?.fields.includes("issuer") ? " *" : ""}</Label><Input id="authorization-issuer" maxLength={160} value={form.issuer} onChange={event => setForm({ ...form, issuer: event.target.value })} placeholder="Ministère, préfecture, autorité de contrôle…" className="mt-1" /></div>
           <DocumentScanField id="authorization-scan" value={form.scan} onChange={scan => setForm({ ...form, scan })} onBusy={busy => setUploading(count => count + (busy ? 1 : -1))} />
           <div><Label htmlFor="authorization-notes" className="text-xs text-muted-foreground">Note</Label><Input id="authorization-notes" maxLength={500} value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} className="mt-1" /></div>
         </div>}

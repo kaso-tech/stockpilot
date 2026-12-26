@@ -14,18 +14,31 @@ export const COMPANY_AUTHORIZATION_SCOPE_LABELS: Record<CompanyAuthorizationScop
 export const requiresCompanyAuthorizationFor = (scope: string | null | undefined, operation: "sale" | "purchase") => scope === "both" || scope === operation;
 
 /** Informations demandées sur le document de l'acheteur, en plus du numéro, de l'émetteur et de la date de fin. */
-export const DOCUMENT_FIELDS = ["holderName", "registrationNumber", "corps", "rank", "unit", "taxNumber", "tradeRegister"] as const;
+export const DOCUMENT_FIELDS = ["holderName", "registrationNumber", "corps", "rank", "unit", "taxNumber", "tradeRegister", "issuer", "validUntil"] as const;
 export type DocumentField = (typeof DOCUMENT_FIELDS)[number];
 export const DOCUMENT_FIELD_LABELS: Record<DocumentField, string> = {
-  holderName: "Titulaire", registrationNumber: "Matricule", corps: "Service / administration", rank: "Grade", unit: "Unité / affectation", taxNumber: "N° d’identification fiscale", tradeRegister: "N° de registre du commerce",
+  holderName: "Titulaire", registrationNumber: "Matricule", corps: "Service / administration", rank: "Grade", unit: "Unité / affectation", taxNumber: "N° d’identification fiscale", tradeRegister: "N° de registre du commerce", issuer: "Autorité de délivrance", validUntil: "Date de validité",
 };
 export const CORPS_SUGGESTIONS = ["Armée de terre", "Armée de l’air", "Gendarmerie nationale", "Police nationale", "Douanes", "Eaux et Forêts", "Garde de sécurité pénitentiaire", "Sapeurs-pompiers", "Police municipale"] as const;
 
 /** Informations proposées selon le titulaire : une personne (carte, matricule…) ou une entreprise (raison sociale, identifiants). */
 export const DOCUMENT_FIELDS_BY_HOLDER: Record<"person" | "company", readonly DocumentField[]> = {
-  person: ["holderName", "registrationNumber", "corps", "rank", "unit"],
-  company: ["holderName", "taxNumber", "tradeRegister"],
+  person: ["holderName", "registrationNumber", "corps", "rank", "unit", "issuer", "validUntil"],
+  company: ["holderName", "taxNumber", "tradeRegister", "issuer", "validUntil"],
 };
+/** Champs enregistrés à part (colonnes du document), et non dans les détails. */
+export const DOCUMENT_COLUMN_FIELDS: readonly DocumentField[] = ["issuer", "validUntil"];
+
+/** Libellé du numéro selon le document : « N° d’agrément ou d’autorisation », « N° de carte »… */
+export function documentNumberLabel(type: string) {
+  const key = authorizationKey(type);
+  if (key.startsWith("carte")) return "N° de carte";
+  if (key.includes("agrement") || key.includes("autorisation")) return "N° d’agrément ou d’autorisation";
+  if (key.includes("licence")) return "N° de licence";
+  if (key.includes("ordonnance")) return "N° d’ordonnance";
+  if (key.includes("permis")) return "N° de permis";
+  return "N° du document";
+}
 /** Noms de documents suggérés à la création d'un profil. */
 export const DOCUMENT_TYPE_SUGGESTIONS: Record<"person" | "company", readonly string[]> = {
   person: ["Carte professionnelle", "Ordonnance médicale", "Permis", "Carte d’applicateur agréé", "Pièce d’identité"],
@@ -46,8 +59,8 @@ export const REGULATION_TEMPLATES: Array<Omit<RegulationProfileShape, "id"> & { 
     key: "security", name: "Armes et équipements de sécurité", description: "Vente réservée aux professionnels habilités (forces de l’ordre, sociétés agréées) ; autorisation de l’autorité compétente, renouvelée chaque année.",
     companyAuthorizationType: "Autorisation de commerce d’armes et d’équipements de sécurité", companyAuthorizationScope: "both", companyAuthorizationMonths: 12,
     acceptedDocuments: [
-      { type: "Carte professionnelle (forces de l’ordre ou de défense)", holder: "person", fields: ["holderName", "registrationNumber", "corps", "rank", "unit"] },
-      { type: "Agrément ou autorisation de l’acheteur (équipements de sécurité)", holder: "company", fields: ["holderName", "taxNumber", "tradeRegister"] },
+      { type: "Carte professionnelle (forces de l’ordre ou de défense)", holder: "person", fields: ["holderName", "registrationNumber", "corps", "rank", "unit", "validUntil"] },
+      { type: "Agrément ou autorisation de l’acheteur (équipements de sécurité)", holder: "company", fields: ["holderName", "taxNumber", "tradeRegister", "issuer", "validUntil"] },
     ],
   },
   {
@@ -58,12 +71,12 @@ export const REGULATION_TEMPLATES: Array<Omit<RegulationProfileShape, "id"> & { 
   {
     key: "alcohol", name: "Boissons alcoolisées (gros)", description: "Vente en gros aux débits de boissons détenteurs d’une licence.",
     companyAuthorizationType: "Licence de commerce de boissons", companyAuthorizationScope: "sale", companyAuthorizationMonths: 12,
-    acceptedDocuments: [{ type: "Licence de débit de boissons", holder: "company", fields: ["holderName", "taxNumber"] }],
+    acceptedDocuments: [{ type: "Licence de débit de boissons", holder: "company", fields: ["holderName", "taxNumber", "validUntil"] }],
   },
   {
     key: "phyto", name: "Produits phytosanitaires", description: "Produits homologués : vente aux revendeurs et applicateurs agréés.",
     companyAuthorizationType: "Agrément de distributeur phytosanitaire", companyAuthorizationScope: "both", companyAuthorizationMonths: 12,
-    acceptedDocuments: [{ type: "Agrément ou autorisation phytosanitaire", holder: "company", fields: ["holderName", "taxNumber"] }, { type: "Carte d’applicateur agréé", holder: "person", fields: ["holderName"] }],
+    acceptedDocuments: [{ type: "Agrément ou autorisation phytosanitaire", holder: "company", fields: ["holderName", "taxNumber", "issuer", "validUntil"] }, { type: "Carte d’applicateur agréé", holder: "person", fields: ["holderName"] }],
   },
 ];
 

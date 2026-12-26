@@ -3,7 +3,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trpc } from "@/lib/trpc";
-import { CORPS_SUGGESTIONS, fieldLabel, missingCustomerProfiles, type AcceptedDocument, type DocumentField } from "@shared/authorizations";
+import { CORPS_SUGGESTIONS, DOCUMENT_COLUMN_FIELDS, documentNumberLabel, fieldLabel, missingCustomerProfiles, type AcceptedDocument, type DocumentField } from "@shared/authorizations";
 import { compressDocumentScan } from "@/lib/productImage";
 import { storedFileUrl } from "@/lib/storedFileUrl";
 import { Camera, FileText, Loader2, ShieldCheck, X } from "lucide-react";
@@ -33,9 +33,10 @@ export function useAuthorizationPrompt() {
 
 /** Champs d'un document accepté (titulaire, matricule, corps…), réutilisés par la fiche client. */
 export function DocumentFields({ accepted, values, onChange, idPrefix }: { accepted: AcceptedDocument; values: Partial<Record<DocumentField, string>>; onChange: (field: DocumentField, value: string) => void; idPrefix: string }) {
-  if (!accepted.fields.length) return null;
+  const shown = accepted.fields.filter(field => !DOCUMENT_COLUMN_FIELDS.includes(field));
+  if (!shown.length) return null;
   return <div className="grid gap-3 sm:grid-cols-2">
-    {accepted.fields.map(field => <div key={field} className={field === "holderName" ? "sm:col-span-2" : ""}>
+    {shown.map(field => <div key={field} className={field === "holderName" ? "sm:col-span-2" : ""}>
       <Label htmlFor={`${idPrefix}-${field}`} className="text-xs text-muted-foreground">{fieldLabel(field, accepted.holder)} *</Label>
       <Input id={`${idPrefix}-${field}`} list={field === "corps" ? `${idPrefix}-corps-list` : undefined} maxLength={160} value={values[field] ?? ""} onChange={event => onChange(field, event.target.value)} className="mt-1" />
       {field === "corps" && <datalist id={`${idPrefix}-corps-list`}>{CORPS_SUGGESTIONS.map(item => <option key={item} value={item} />)}</datalist>}
@@ -43,8 +44,9 @@ export function DocumentFields({ accepted, values, onChange, idPrefix }: { accep
   </div>;
 }
 
-export function documentComplete(accepted: AcceptedDocument | undefined, values: { number: string; fields: Partial<Record<DocumentField, string>> } | undefined) {
-  return Boolean(accepted && values?.number.trim() && accepted.fields.every(field => values.fields[field]?.trim()));
+export function documentComplete(accepted: AcceptedDocument | undefined, values: { number: string; issuer?: string; validUntil?: string; fields: Partial<Record<DocumentField, string>> } | undefined) {
+  const valueOf = (field: DocumentField) => field === "issuer" ? values?.issuer : field === "validUntil" ? values?.validUntil : values?.fields[field];
+  return Boolean(accepted && values?.number.trim() && accepted.fields.every(field => valueOf(field)?.trim()));
 }
 
 export function toDocumentDraft(accepted: AcceptedDocument, values: DraftValues): AuthorizationDocumentDraft {
@@ -85,11 +87,11 @@ export function AuthorizationDocumentsDialog({ profileNames, open, onOpenChange,
             {profile.acceptedDocuments.length > 1 && <div role="radiogroup" aria-label="Document présenté" className="flex flex-wrap gap-2">{profile.acceptedDocuments.map(item => <button key={item.type} type="button" role="radio" aria-checked={current.type === item.type} onClick={() => set(profile.name, firstType, { type: item.type, fields: {} })} className={`rounded-lg border px-3 py-1.5 text-left text-xs font-medium ${current.type === item.type ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:border-primary/40"}`}>{item.type}<span className="block font-normal text-faint">{item.holder === "company" ? "Entreprise" : "Personne"}</span></button>)}</div>}
             {accepted && <>
               <div className="grid gap-3 sm:grid-cols-2">
-                <div><Label htmlFor={`${id}-number`} className="text-xs text-muted-foreground">N° {accepted.type.toLowerCase().startsWith("carte") ? "de carte" : "du document"} *</Label><Input id={`${id}-number`} value={current.number} onChange={event => set(profile.name, firstType, { number: event.target.value })} maxLength={120} className="mt-1" /></div>
-                <div><Label htmlFor={`${id}-until`} className="text-xs text-muted-foreground">Valable jusqu’au</Label><Input id={`${id}-until`} type="date" value={current.validUntil} onChange={event => set(profile.name, firstType, { validUntil: event.target.value })} className="mt-1" /></div>
+                <div><Label htmlFor={`${id}-number`} className="text-xs text-muted-foreground">{documentNumberLabel(accepted.type)} *</Label><Input id={`${id}-number`} value={current.number} onChange={event => set(profile.name, firstType, { number: event.target.value })} maxLength={120} className="mt-1" /></div>
+                <div><Label htmlFor={`${id}-until`} className="text-xs text-muted-foreground">Valable jusqu’au{accepted.fields.includes("validUntil") ? " *" : ""}</Label><Input id={`${id}-until`} type="date" value={current.validUntil} onChange={event => set(profile.name, firstType, { validUntil: event.target.value })} className="mt-1" /></div>
               </div>
               <DocumentFields accepted={accepted} idPrefix={id} values={current.fields} onChange={(field, value) => set(profile.name, firstType, { fields: { ...current.fields, [field]: value } })} />
-              <div><Label htmlFor={`${id}-issuer`} className="text-xs text-muted-foreground">Délivré par</Label><Input id={`${id}-issuer`} value={current.issuer} onChange={event => set(profile.name, firstType, { issuer: event.target.value })} maxLength={160} placeholder="Ministère, état-major, médecin…" className="mt-1" /></div>
+              <div><Label htmlFor={`${id}-issuer`} className="text-xs text-muted-foreground">Autorité de délivrance{accepted.fields.includes("issuer") ? " *" : ""}</Label><Input id={`${id}-issuer`} value={current.issuer} onChange={event => set(profile.name, firstType, { issuer: event.target.value })} maxLength={160} placeholder="Ministère, état-major, médecin…" className="mt-1" /></div>
               <DocumentScanField id={`${id}-scan`} value={current.scan ?? null} onChange={scan => set(profile.name, firstType, { scan })} onBusy={busy => setUploading(count => count + (busy ? 1 : -1))} />
             </>}
           </fieldset>;

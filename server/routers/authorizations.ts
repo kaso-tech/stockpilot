@@ -91,7 +91,7 @@ function assertCompanyCovered(profiles: RegulationProfileShape[], companyRecords
 /** Champs exigés par le profil pour ce type de document (le numéro est toujours exigé). */
 function assertDocumentComplete(document: ReturnType<typeof documentValues>, accepted: AcceptedDocument) {
   for (const field of accepted.fields) {
-    const value = field === "holderName" ? document.holderName : document.details?.[field];
+    const value = field === "holderName" ? document.holderName : field === "issuer" ? document.issuer : field === "validUntil" ? document.validUntil : document.details?.[field];
     if (!value) throw new TRPCError({ code: "BAD_REQUEST", message: `${accepted.type} : indiquez « ${fieldLabel(field as DocumentField, accepted.holder)} ».` });
   }
 }

@@ -12,7 +12,7 @@ import { formatQuantity } from "@shared/quantity";
 import { withPdfSafeText } from "@/lib/pdfText";
 import { trpc } from "@/lib/trpc";
 import {
-  COMPANY_AUTHORIZATION_SCOPE_LABELS, COMPANY_AUTHORIZATION_SCOPES, DOCUMENT_FIELDS_BY_HOLDER, DOCUMENT_TYPE_SUGGESTIONS, describeAuthorization, fieldLabel,
+  COMPANY_AUTHORIZATION_SCOPE_LABELS, COMPANY_AUTHORIZATION_SCOPES, DOCUMENT_FIELDS_BY_HOLDER, DOCUMENT_TYPE_SUGGESTIONS, describeAuthorization, documentNumberLabel, fieldLabel,
   type AcceptedDocument, type CompanyAuthorizationScope, type DocumentField,
 } from "@shared/authorizations";
 import { can } from "@shared/permissions";
@@ -115,10 +115,10 @@ function ProfilesPanel({ canManage }: { canManage: boolean }) {
                 <select aria-label="Titulaire" value={item.holder} onChange={event => { const holder = event.target.value as "person" | "company"; const kept = item.fields.filter(field => DOCUMENT_FIELDS_BY_HOLDER[holder].includes(field)); setDocument(index, { holder, fields: kept.length ? kept : ["holderName"] }); }} className="h-9 rounded-md border border-border bg-card px-3 text-sm"><option value="person">Une personne</option><option value="company">Une entreprise</option></select>
                 <Button variant="ghost" size="sm" disabled={form.acceptedDocuments.length === 1} aria-label="Retirer ce document" onClick={() => setForm({ ...form, acceptedDocuments: form.acceptedDocuments.filter((_, position) => position !== index) })}><Trash2 className="h-4 w-4" /></Button>
               </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1"><span className="text-xs text-muted-foreground">À relever :</span>{DOCUMENT_FIELDS_BY_HOLDER[item.holder].map(field => <label key={field} className="flex items-center gap-1.5 text-xs text-foreground"><input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={item.fields.includes(field)} onChange={event => setDocument(index, { fields: event.target.checked ? [...item.fields, field] : item.fields.filter(value => value !== field) })} />{fieldLabel(field as DocumentField, item.holder)}</label>)}</div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1"><span className="text-xs text-muted-foreground">À relever :</span><label className="flex items-center gap-1.5 text-xs text-foreground" title="Toujours demandé"><input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked disabled />{documentNumberLabel(item.type)}</label>{DOCUMENT_FIELDS_BY_HOLDER[item.holder].map(field => <label key={field} className="flex items-center gap-1.5 text-xs text-foreground"><input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={item.fields.includes(field)} onChange={event => setDocument(index, { fields: event.target.checked ? [...item.fields, field] : item.fields.filter(value => value !== field) })} />{fieldLabel(field as DocumentField, item.holder)}</label>)}</div>
             </div>)}
-            <Button variant="outline" size="sm" className="w-fit" disabled={form.acceptedDocuments.length >= 8} onClick={() => setForm({ ...form, acceptedDocuments: [...form.acceptedDocuments, { type: "", holder: "company", fields: ["holderName", "taxNumber"] }] })}><Plus className="mr-1 h-4 w-4" />Autre document accepté</Button>
-            <p className="text-xs text-faint">Le numéro du document (n° d’agrément, d’autorisation, de carte…) et sa date de validité sont toujours demandés ; les informations cochées sont obligatoires à la saisie.</p>
+            <Button variant="outline" size="sm" className="w-fit" disabled={form.acceptedDocuments.length >= 8} onClick={() => setForm({ ...form, acceptedDocuments: [...form.acceptedDocuments, { type: "", holder: "company", fields: ["holderName", "issuer", "validUntil"] }] })}><Plus className="mr-1 h-4 w-4" />Autre document accepté</Button>
+            <p className="text-xs text-faint">Les informations cochées sont obligatoires à la saisie ; le numéro est toujours demandé.</p>
             {(["person", "company"] as const).map(holder => <datalist key={holder} id={`document-types-${holder}`}>{DOCUMENT_TYPE_SUGGESTIONS[holder].map(type => <option key={type} value={type} />)}</datalist>)}
           </fieldset>
         </div>}
