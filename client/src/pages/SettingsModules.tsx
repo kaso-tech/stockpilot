@@ -4,8 +4,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { SettingsPageHeader } from "@/components/settings/SettingsPageHeader";
 import { useModuleStates, type ModuleId } from "@/hooks/useModuleStates";
+import { usePlan } from "@/hooks/usePlan";
+import { cheapestPlanFor } from "@shared/plans";
 import { trpc } from "@/lib/trpc";
-import { BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, Globe, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Truck, Wrench, type LucideIcon } from "lucide-react";
+import { Lock, BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, Globe, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Truck, Wrench, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { Restricted } from "./AuditLog";
@@ -43,6 +45,7 @@ export default function SettingsModules() {
   const isAdmin = user?.role === "admin";
   const utils = trpc.useUtils();
   const { ready, states, data } = useModuleStates(isAdmin);
+  const { plan, allows } = usePlan(isAdmin);
   const done = (label: string, on: boolean) => toast.success(`${label} ${on ? "activé" : "désactivé"}.`);
   const fail = (error: { message: string }) => toast.error(error.message);
   const productTypes = trpc.productTypes.save.useMutation({ onSuccess: () => { void utils.productTypes.invalidate(); void utils.expiry.invalidate(); }, onError: fail });
@@ -82,20 +85,23 @@ export default function SettingsModules() {
 
   return <div className="mx-auto max-w-4xl space-y-6">
     <SettingsPageHeader title="Modules" description="Activez seulement ce dont votre activité a besoin. Un module désactivé n’apparaît ni dans le menu, ni dans les réglages, ni dans les écrans de vente ; ses données sont conservées." />
+    {plan?.modules && <p className="rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">Offre {plan.name} : les modules marqués d’un cadenas sont inclus dans une offre supérieure. <Link href="/abonnement" className="font-medium text-primary hover:underline">Voir les offres</Link></p>}
     {ready && <p className="text-sm text-muted-foreground">{activeCount ? `${activeCount} module${activeCount > 1 ? "s" : ""} activé${activeCount > 1 ? "s" : ""}.` : "Aucun module activé : StockPilot fonctionne en mode simple."}</p>}
     {MODULE_FAMILIES.map(family => <section key={family.label} aria-labelledby={`family-${family.label}`}>
       <h2 id={`family-${family.label}`} className="mb-1 px-1 text-sm font-semibold text-muted-foreground">{family.label}</h2>
       <Card className="gap-0 py-0"><CardContent className="divide-y divide-border p-0">{family.modules.map(module => {
         const on = states[module.id];
         const id = `module-${module.id}`;
+        const locked = !on && !allows(module.id);
+        const upgrade = locked ? cheapestPlanFor(module.id) : null;
         return <div key={module.id} className="flex items-start gap-3 px-4 py-3.5">
           <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${on ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}><module.icon className="h-4 w-4" /></span>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2"><label htmlFor={id} className="font-semibold text-foreground">{module.label}</label>{ready && <Badge variant="outline" className={on ? "border-0 bg-success-soft text-success" : "border-0 bg-muted text-muted-foreground"}>{on ? "Activé" : "Désactivé"}</Badge>}</div>
+            <div className="flex flex-wrap items-center gap-2"><label htmlFor={id} className="font-semibold text-foreground">{module.label}</label>{ready && (locked ? <Link href="/abonnement"><Badge variant="outline" className="cursor-pointer border-0 bg-primary/10 text-primary"><Lock className="mr-1 h-3 w-3" />Offre {upgrade?.name ?? "supérieure"}</Badge></Link> : <Badge variant="outline" className={on ? "border-0 bg-success-soft text-success" : "border-0 bg-muted text-muted-foreground"}>{on ? "Activé" : "Désactivé"}</Badge>)}</div>
             <p className="mt-0.5 text-xs text-muted-foreground">{module.description}</p>
             {on && (module.configure || module.open) && <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">{module.configure && <Link href={module.configure} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><Settings2 className="h-3.5 w-3.5" />Configurer</Link>}{module.open && <Link href={module.open.href} className="inline-flex items-center gap-0.5 text-xs font-medium text-muted-foreground hover:text-primary hover:underline">{module.open.label}<ChevronRight className="h-3.5 w-3.5" /></Link>}</div>}
           </div>
-          <Switch id={id} checked={on} disabled={!ready || pending} onCheckedChange={value => toggle(module, value)} />
+          <Switch id={id} checked={on} disabled={!ready || pending || locked} onCheckedChange={value => toggle(module, value)} />
         </div>;
       })}</CardContent></Card>
     </section>)}

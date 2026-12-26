@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { auditLogs, companies, companySubscriptions, saasPaymentIntents, subscriptionPlans } from "../../drizzle/schema";
@@ -7,12 +7,35 @@ import { getDb } from "../db";
 import { exportCompanyData, previewCompanyDeletion } from "../backups";
 import { getYengaPaySandboxConfig, isYengaPaySandboxPayInEnabled } from "../yengaPayConfig";
 import { protectedProcedure, router } from "../_core/trpc";
+import { FOUNDER_SLOTS } from "@shared/plans";
+import { getCompanyQuotaState } from "../subscriptionQuotas";
+import { syncPlanModules } from "../subscriptionPlan";
+import { openSales } from "./customerCredit";
 
 const MIN_YENGAPAY_AMOUNT_CENTS = 100;
 const checkoutInput = z.object({
   planId: z.number().int().positive(),
   requestKey: z.string().uuid(),
+  interval: z.enum(["monthly", "annual"]).default("monthly"),
 });
+
+/** Prix à payer pour une offre et une périodicité ; le prix Fondateur reste acquis à vie une fois obtenu. */
+export function checkoutPrice(plan: { priceCents: number; annualPriceXof: number; founderPriceXof: number; founderAnnualPriceXof: number }, interval: "monthly" | "annual", founderEligible: boolean) {
+  const regular = interval === "annual" ? plan.annualPriceXof : plan.priceCents;
+  const founder = interval === "annual" ? plan.founderAnnualPriceXof : plan.founderPriceXof;
+  if (founderEligible && founder > 0) return { amount: founder, founder: true };
+  return { amount: regular, founder: false };
+}
+
+async function founderState(db: any, companyId: number) {
+  const [taken, own] = await Promise.all([
+    db.select({ total: sql<number>`count(*)` }).from(companySubscriptions).where(eq(companySubscriptions.founder, true)),
+    db.select({ founder: companySubscriptions.founder }).from(companySubscriptions).where(eq(companySubscriptions.companyId, companyId)).limit(1),
+  ]);
+  const slotsLeft = Math.max(0, FOUNDER_SLOTS - Number(taken[0]?.total ?? 0));
+  const isFounder = Boolean(own[0]?.founder);
+  return { slotsLeft, isFounder, eligible: isFounder || slotsLeft > 0 };
+}
 
 const yengaPayCreateResponse = z.object({
   id: z.string().trim().min(1).max(180),
@@ -56,16 +79,32 @@ function publicIntent(intent: any) {
 }
 
 export const subscriptionBillingRouter = router({
+  /** Offre appliquée, pour tous les utilisateurs (bandeau, modules verrouillés, mention sur les tickets). */
+  status: protectedProcedure.query(async ({ ctx }) => {
+    const db = await dbOrThrow();
+    const plan = await syncPlanModules(db, ctx.user.companyId);
+    if (!plan) return null;
+    let usage: { users: number; products: number; warehouses: number; creditCustomers: number } | null = null;
+    if (ctx.user.role === "admin" && ctx.user.companyId !== null) {
+      const quota = await getCompanyQuotaState(db, ctx.user.companyId);
+      const debtors = new Set((await openSales(db, ctx.user.companyId)).map(item => item.customerId));
+      usage = { ...quota.usage, creditCustomers: debtors.size };
+    }
+    return { state: plan.state, code: plan.code, name: plan.name, limits: plan.limits, modules: plan.modules, branding: plan.branding, trialEndsAt: plan.trialEndsAt, periodEndsAt: plan.periodEndsAt, graceEndsAt: plan.graceEndsAt, founder: plan.founder, billingInterval: plan.billingInterval, usage };
+  }),
+
   current: protectedProcedure.query(async ({ ctx }) => {
     const db = await dbOrThrow();
     await requireCompanyOwner(db, ctx.user.companyId, ctx.user.id);
     const [subscription, plans, intents] = await Promise.all([
       db.select().from(companySubscriptions).where(eq(companySubscriptions.companyId, ctx.user.companyId)).limit(1),
-      db.select({ id: subscriptionPlans.id, code: subscriptionPlans.code, name: subscriptionPlans.name, description: subscriptionPlans.description, priceCents: subscriptionPlans.priceCents, currency: subscriptionPlans.currency, billingInterval: subscriptionPlans.billingInterval, trialDays: subscriptionPlans.trialDays }).from(subscriptionPlans).where(eq(subscriptionPlans.active, true)).orderBy(subscriptionPlans.sortOrder, subscriptionPlans.name),
+      db.select({ id: subscriptionPlans.id, code: subscriptionPlans.code, name: subscriptionPlans.name, description: subscriptionPlans.description, priceCents: subscriptionPlans.priceCents, currency: subscriptionPlans.currency, billingInterval: subscriptionPlans.billingInterval, trialDays: subscriptionPlans.trialDays, annualPriceXof: subscriptionPlans.annualPriceXof, founderPriceXof: subscriptionPlans.founderPriceXof, founderAnnualPriceXof: subscriptionPlans.founderAnnualPriceXof, limitsJson: subscriptionPlans.limitsJson, modulesJson: subscriptionPlans.modulesJson }).from(subscriptionPlans).where(eq(subscriptionPlans.active, true)).orderBy(subscriptionPlans.sortOrder, subscriptionPlans.name),
       db.select().from(saasPaymentIntents).where(eq(saasPaymentIntents.companyId, ctx.user.companyId)).orderBy(desc(saasPaymentIntents.createdAt)).limit(8),
     ]);
+    const founder = await founderState(db, ctx.user.companyId);
     return {
       subscription: subscription[0] ?? null,
+      founder,
       plans,
       intents: intents.map(publicIntent),
       checkoutEnabled: isYengaPaySandboxPayInEnabled(),
@@ -95,9 +134,15 @@ export const subscriptionBillingRouter = router({
     if (existing) return { ...publicIntent(existing), reused: true };
 
     const plan = (await db.select().from(subscriptionPlans).where(and(eq(subscriptionPlans.id, input.planId), eq(subscriptionPlans.active, true))).limit(1))[0];
-    if (!plan || plan.billingInterval !== "monthly" || plan.currency !== "XOF" || plan.priceCents < MIN_YENGAPAY_AMOUNT_CENTS) {
+    if (!plan || plan.billingInterval !== "monthly" || plan.currency !== "XOF") {
       throw new TRPCError({ code: "BAD_REQUEST", message: "Cette offre ne peut pas être réglée par le checkout YengaPay configuré." });
     }
+    const founder = await founderState(db, ctx.user.companyId);
+    const price = checkoutPrice(plan, input.interval, founder.eligible);
+    if (price.amount < MIN_YENGAPAY_AMOUNT_CENTS) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: input.interval === "annual" ? "Cette offre n’est pas proposée à l’année." : "Cette offre est gratuite : aucun paiement n’est nécessaire." });
+    }
+    const periodLabel = input.interval === "annual" ? "1 an" : "1 mois";
 
     const reference = `SP-${ctx.user.companyId}-${randomUUID()}`;
     let intentId: number;
@@ -108,9 +153,9 @@ export const subscriptionBillingRouter = router({
         createdByUserId: ctx.user.id,
         requestKey: input.requestKey,
         reference,
-        amountCents: plan.priceCents,
+        amountCents: price.amount,
         currency: plan.currency,
-        billingInterval: "monthly",
+        billingInterval: input.interval,
         provider: "yengapay",
         status: "created",
       });
@@ -128,10 +173,10 @@ export const subscriptionBillingRouter = router({
         method: "POST",
         headers: { "Content-Type": "application/json", "x-api-key": config.apiKey },
         body: JSON.stringify({
-          paymentAmount: plan.priceCents,
+          paymentAmount: price.amount,
           reference,
           apiEnv: "test",
-          articles: [{ title: plan.name, description: plan.description ?? `Abonnement ${plan.name}`, price: plan.priceCents }],
+          articles: [{ title: `${plan.name} · ${periodLabel}${price.founder ? " (prix Fondateur)" : ""}`, description: plan.description ?? `Abonnement ${plan.name}`, price: price.amount }],
         }),
       });
       const payload = await response.json().catch(() => null);
@@ -148,6 +193,6 @@ export const subscriptionBillingRouter = router({
       await tx.update(saasPaymentIntents).set({ status: "pending", providerIntentId: providerResponse.id, providerStatus: providerResponse.status, checkoutUrl }).where(and(eq(saasPaymentIntents.id, intentId), eq(saasPaymentIntents.status, "created")));
       await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Checkout abonnement préparé", entityType: "Abonnement SaaS", entityId: String(intentId), detail: `Intent YengaPay SANDBOX créé pour ${plan.name}, ${plan.priceCents} ${plan.currency}.` });
     });
-    return { id: intentId, planId: plan.id, amountCents: plan.priceCents, currency: plan.currency, billingInterval: "monthly" as const, status: "pending" as const, checkoutUrl, createdAt: new Date(), confirmedAt: null, reused: false };
+    return { id: intentId, planId: plan.id, amountCents: price.amount, currency: plan.currency, billingInterval: input.interval, status: "pending" as const, checkoutUrl, createdAt: new Date(), confirmedAt: null, reused: false };
   }),
 });

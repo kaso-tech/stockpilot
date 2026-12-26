@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { assertModuleAllowed } from "../subscriptionPlan";
 import { TRPCError } from "@trpc/server";
 import { and, desc, eq, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -61,6 +62,7 @@ export const customerPortalRouter = router({
   settings: protectedProcedure.query(async ({ ctx }) => ({ enabled: await portalEnabled(await requireDb(), ctx.user.companyId) })),
   saveSettings: adminProcedure.input(z.object({ enabled: z.boolean() })).mutation(async ({ ctx, input }) => {
     const db = await requireDb();
+    if (input.enabled) await assertModuleAllowed(db, ctx.user.companyId, "portal");
     const row = (await db.select({ id: saleSettings.id }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
     if (row) await db.update(saleSettings).set({ customerPortalEnabled: input.enabled }).where(eq(saleSettings.id, row.id));
     else await db.insert(saleSettings).values({ companyId: ctx.user.companyId!, customerPortalEnabled: input.enabled });

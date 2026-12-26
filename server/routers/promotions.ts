@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { assertModuleAllowed } from "../subscriptionPlan";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { auditLogs, customers, loyaltyLedger, promotions, saleItems, saleSettings, sales } from "../../drizzle/schema";
@@ -114,6 +115,8 @@ export const promotionsRouter = router({
   settings: protectedProcedure.query(async ({ ctx }) => promoSettings(await requireDb(), ctx.user.companyId)),
   saveSettings: adminProcedure.input(z.object({ promotionsEnabled: z.boolean(), loyaltyEnabled: z.boolean(), earnPerCents: z.number().int().min(100).max(1_000_000_000), pointValueCents: z.number().int().min(1).max(100_000_000), minRedeemPoints: z.number().int().min(0).max(10_000_000) })).mutation(async ({ ctx, input }) => {
     const db = await requireDb();
+    if (input.promotionsEnabled) await assertModuleAllowed(db, ctx.user.companyId, "promotions");
+    if (input.loyaltyEnabled) await assertModuleAllowed(db, ctx.user.companyId, "loyalty");
     const values = { promotionsEnabled: input.promotionsEnabled, loyaltyEnabled: input.loyaltyEnabled, loyaltyEarnPerCents: input.earnPerCents, loyaltyPointValueCents: input.pointValueCents, loyaltyMinRedeemPoints: input.minRedeemPoints, updatedByUserId: ctx.user.id };
     const row = (await db.select({ id: saleSettings.id }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
     if (row) await db.update(saleSettings).set(values).where(eq(saleSettings.id, row.id));

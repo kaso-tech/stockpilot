@@ -6,6 +6,7 @@ import { trpc } from "@/lib/trpc";
 import { CheckCircle2, CircleAlert, CreditCard, Download, ExternalLink, Loader2, ReceiptText, ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { CurrentPlan, PlanPicker } from "@/components/PlanPicker";
 
 function formatXof(amountCents: number) {
   return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "XOF", maximumFractionDigits: 0 }).format(amountCents);
@@ -13,6 +14,7 @@ function formatXof(amountCents: number) {
 
 export default function SubscriptionBilling() {
   const billing = trpc.subscriptionBilling.current.useQuery();
+  const status = trpc.subscriptionBilling.status.useQuery();
   const [requestKey, setRequestKey] = useState<string | null>(null);
   const checkout = trpc.subscriptionBilling.createCheckout.useMutation({
     onSuccess: payment => {
@@ -49,10 +51,10 @@ export default function SubscriptionBilling() {
     onError: error => toast.error(error.message),
   });
 
-  const startCheckout = (planId: number) => {
+  const startCheckout = (planId: number, interval: "monthly" | "annual") => {
     const key = window.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     setRequestKey(key);
-    checkout.mutate({ planId, requestKey: key });
+    checkout.mutate({ planId, requestKey: key, interval });
   };
 
   if (billing.isLoading) {
@@ -66,16 +68,11 @@ export default function SubscriptionBilling() {
   const activeIntent = billing.data?.intents.find(intent => intent.status === "pending");
   const checkoutEnabled = billing.data?.checkoutEnabled === true;
   return <div className="mx-auto max-w-5xl space-y-6">
-    <section className="overflow-hidden rounded-xl border border-primary/20 bg-gradient-to-br from-primary/15 via-card to-card p-6 shadow-sm sm:p-8">
-      <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-start"><div><div className="mb-3 flex items-center gap-2"><Badge className="border-primary/20 bg-primary/10 text-primary hover:bg-primary/10"><ShieldCheck className="mr-1.5 h-3.5 w-3.5" />Paiement SANDBOX</Badge>{billing.data?.subscription?.status && <Badge variant="outline">Statut : {billing.data.subscription.status}</Badge>}</div><h1 className="text-[22px] font-bold tracking-tight text-foreground">Abonnement de votre entreprise</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Choisissez votre offre. Le checkout est ouvert chez YengaPay et l’abonnement n’est activé qu’après confirmation serveur du paiement.</p></div><div className="flex items-center gap-2 rounded-xl border border-border bg-background/75 px-4 py-3 text-sm"><CreditCard className="h-4 w-4 text-primary" /><span>FCFA · mensuel</span></div></div>
-    </section>
-
-    {activeIntent && <Alert className="border-warning/25 bg-warning-soft text-foreground"><ReceiptText className="h-4 w-4 text-warning" /><AlertTitle>Paiement en attente</AlertTitle><AlertDescription>Un checkout est déjà en cours pour {formatXof(activeIntent.amountCents)}. Terminez-le chez YengaPay ; l’état se mettra à jour après confirmation sécurisée.</AlertDescription></Alert>}
-    {!checkoutEnabled && <Alert className="border-warning/25 bg-warning-soft text-foreground"><CircleAlert className="h-4 w-4 text-warning" /><AlertTitle>Intégration YengaPay en pause</AlertTitle><AlertDescription>Aucun checkout, paiement ni abonnement SANDBOX ne peut être créé pendant la validation technique. Les offres restent consultables.</AlertDescription></Alert>}
-
-    <section className="grid gap-5 md:grid-cols-2">{billing.data?.plans.map(plan => <Card key={plan.id} className="border-border bg-card text-card-foreground shadow-sm"><CardHeader><CardTitle className="flex items-center justify-between gap-3"><span>{plan.name}</span><Badge className="bg-primary text-primary-foreground hover:bg-primary">{formatXof(plan.priceCents)} · {plan.billingInterval === "monthly" ? "mois" : plan.billingInterval === "annual" ? "an" : "à vie"}</Badge></CardTitle><CardDescription>{plan.description || "Offre d’abonnement StockPilot."}</CardDescription></CardHeader><CardContent className="space-y-5"><div className="rounded-xl bg-muted/60 px-4 py-3 text-sm"><p className="font-medium">Essai de {plan.trialDays} jour{plan.trialDays > 1 ? "s" : ""}</p><p className="mt-1 text-muted-foreground">Le paiement est traité sur la page sécurisée du prestataire.</p></div><Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90" disabled={!checkoutEnabled || checkout.isPending || Boolean(activeIntent) || plan.billingInterval !== "monthly"} onClick={() => startCheckout(plan.id)}>{checkout.isPending && requestKey ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ExternalLink className="mr-2 h-4 w-4" />}{!checkoutEnabled ? "Intégration en pause" : checkout.isPending ? "Ouverture sécurisée…" : activeIntent ? "Paiement en attente" : plan.billingInterval !== "monthly" ? "Paiement à configurer" : "Payer avec YengaPay"}</Button></CardContent></Card>)}</section>
-
-    <section className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground"><div className="flex gap-3"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" /><p>La redirection de retour ne suffit pas à valider le paiement. StockPilot attend une notification signée et rapproche l’intention avant toute mise à jour de l’abonnement.</p></div></section>
+    <section><h1 className="text-[22px] font-bold tracking-tight text-foreground">Abonnement</h1><p className="mt-1 text-sm text-muted-foreground">Votre offre, son utilisation, et le passage à l’offre supérieure quand votre activité grandit.</p></section>
+    <CurrentPlan status={status.data ?? null} />
+    {activeIntent && <Alert className="border-warning/25 bg-warning-soft text-foreground"><ReceiptText className="h-4 w-4 text-warning" /><AlertTitle>Paiement en attente</AlertTitle><AlertDescription>Un paiement de {formatXof(activeIntent.amountCents)} est en cours. Terminez-le chez YengaPay ; l’offre s’active dès la confirmation.</AlertDescription></Alert>}
+    <PlanPicker plans={billing.data?.plans ?? []} status={status.data ?? null} founder={billing.data?.founder} checkoutEnabled={checkoutEnabled} blocked={Boolean(activeIntent)} pendingPlanId={checkout.isPending ? (checkout.variables?.planId ?? null) : null} onChoose={startCheckout} />
+    <section className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground"><div className="flex gap-3"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" /><p>L’offre n’est activée qu’après la confirmation signée du paiement par YengaPay, jamais sur la seule redirection de retour.</p></div></section>
 
     <section className="grid gap-5 md:grid-cols-2" aria-label="Données de l’entreprise">
       <Card className="border-border bg-card text-card-foreground">

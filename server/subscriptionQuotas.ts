@@ -1,7 +1,8 @@
 import { TRPCError } from "@trpc/server";
 import { and, eq, sql } from "drizzle-orm";
-import { companies, companySubscriptions, products, subscriptionPlans, users, warehouses } from "../drizzle/schema";
+import { companies, products, users, warehouses } from "../drizzle/schema";
 import { companyScope } from "./companyScope";
+import { getEffectivePlan } from "./subscriptionPlan";
 
 export const quotaResources = ["users", "products", "warehouses"] as const;
 export type QuotaResource = (typeof quotaResources)[number];
@@ -35,16 +36,7 @@ export function quotaIsExceeded(usage: number, adding: number, limit: number | u
 }
 
 async function companyPlanLimits(db: any, companyId: number) {
-  const subscription = (await db.select({ planId: companySubscriptions.planId })
-    .from(companySubscriptions)
-    .where(eq(companySubscriptions.companyId, companyId))
-    .limit(1))[0];
-  if (!subscription?.planId) return {} as SubscriptionLimits;
-  const plan = (await db.select({ limitsJson: subscriptionPlans.limitsJson })
-    .from(subscriptionPlans)
-    .where(eq(subscriptionPlans.id, subscription.planId))
-    .limit(1))[0];
-  return parseSubscriptionLimits(plan?.limitsJson);
+  return (await getEffectivePlan(db, companyId)).limits as SubscriptionLimits;
 }
 
 async function countResource(db: any, companyId: number, resource: QuotaResource) {
@@ -83,7 +75,7 @@ export async function assertSubscriptionQuota(db: any, companyId: number | null,
     const labels: Record<QuotaResource, string> = { users: "utilisateurs actifs", products: "produits", warehouses: "entrepôts actifs" };
     throw new TRPCError({
       code: "FORBIDDEN",
-      message: `La limite configurée de votre offre est atteinte : ${limit} ${labels[resource]}. Désactivez une ressource ou contactez StockPilot pour adapter l’offre.`,
+      message: `La limite configurée de votre offre est atteinte : ${limit} ${labels[resource]}. Désactivez une ressource ou passez à l’offre supérieure dans Paramètres › Abonnement.`,
     });
   }
 }

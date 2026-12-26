@@ -139,6 +139,14 @@ export const subscriptionPlans = mysqlTable("subscriptionPlans", {
   currency: varchar("currency", { length: 3 }).notNull().default("XOF"),
   billingInterval: mysqlEnum("billingInterval", ["monthly", "annual", "lifetime"]).notNull().default("monthly"),
   limitsJson: varchar("limitsJson", { length: 4000 }).notNull().default("{}"),
+  /** Grille commerciale (FCFA) : prix annuel et prix bloqués de l'offre Fondateur ; 0 = non proposé. */
+  annualPriceXof: int("annualPriceXof").notNull().default(0),
+  founderPriceXof: int("founderPriceXof").notNull().default(0),
+  founderAnnualPriceXof: int("founderAnnualPriceXof").notNull().default(0),
+  /** Modules autorisés (JSON) ; vide = tous. */
+  modulesJson: varchar("modulesJson", { length: 600 }),
+  /** Mention « Géré avec … » obligatoire sur les tickets et factures. */
+  branding: boolean("branding").notNull().default(false),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [index("subscription_plans_active_sort_idx").on(table.active, table.sortOrder)]);
@@ -153,6 +161,11 @@ export const companySubscriptions = mysqlTable("companySubscriptions", {
   currentPeriodEndsAt: timestamp("currentPeriodEndsAt"),
   graceEndsAt: timestamp("graceEndsAt"),
   cancelledAt: timestamp("cancelledAt"),
+  /** Prix Fondateur acquis au premier paiement, conservé à chaque renouvellement. */
+  founder: boolean("founder").notNull().default(false),
+  billingInterval: mysqlEnum("billingInterval", ["monthly", "annual"]).notNull().default("monthly"),
+  /** Dernière offre dont les modules ont été appliqués (désactivation au passage en Gratuit). */
+  appliedPlanCode: varchar("appliedPlanCode", { length: 48 }),
   updatedByPlatformUserId: int("updatedByPlatformUserId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),

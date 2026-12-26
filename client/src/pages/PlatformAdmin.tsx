@@ -230,7 +230,7 @@ function SubscriptionPlanCatalog({ allowed }: { allowed: boolean }) {
     const candidate: unknown = JSON.parse(limitsJson);
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) throw new Error("invalid");
     for (const [key, value] of Object.entries(candidate)) {
-      if (!["users", "products", "warehouses"].includes(key) || typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > 1_000_000) throw new Error("invalid");
+      if (!["users", "products", "warehouses", "creditCustomers"].includes(key) || typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > 1_000_000) throw new Error("invalid");
     }
     parsedLimits = candidate as Record<string, number>;
     if (new TextEncoder().encode(JSON.stringify(parsedLimits)).length > 3500) throw new Error("oversize");

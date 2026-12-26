@@ -44,6 +44,8 @@ import {
   users,
   customRoles,
   productSerials,
+  companySubscriptions,
+  subscriptionPlans,
 } from "../drizzle/schema";
 import {
   getDb,
@@ -171,6 +173,8 @@ import { can, ROLES, ROLE_LABELS, type Role } from "@shared/permissions";
 import { roleChangeRefusal } from "./userRoleRules";
 import { findPasswordHash, storePasswordHash } from "./userPasswordStorage";
 import { assertSubscriptionQuota } from "./subscriptionQuotas";
+import { assertModuleAllowed } from "./subscriptionPlan";
+import { TRIAL_DAYS, TRIAL_PLAN_CODE, type PlanModuleId } from "@shared/plans";
 import { productImagesRouter } from "./routers/productImages";
 import { isReceivableInvoice } from "@shared/saleReceivables";
 
@@ -514,6 +518,9 @@ export const appRouter = router({
         await tx.insert(adminFallbackPasswords).values({ ownerOpenId: openId, passwordHash, updatedByUserId: administratorId });
         await tx.insert(saleSettings).values({ companyId, companyName: input.companyName, companyEmail: email, updatedByUserId: administratorId });
         await tx.insert(warehouses).values({ companyId, name: "Entrepôt principal", code: "PRINCIPAL", active: true, isDefault: true, createdByUserId: administratorId });
+        // Essai de l'offre Pro, puis retour automatique en Gratuit sans perte de données.
+        const trialPlan = (await tx.select({ id: subscriptionPlans.id, trialDays: subscriptionPlans.trialDays }).from(subscriptionPlans).where(and(eq(subscriptionPlans.code, TRIAL_PLAN_CODE), eq(subscriptionPlans.active, true))).limit(1))[0];
+        if (trialPlan) await tx.insert(companySubscriptions).values({ companyId, planId: trialPlan.id, status: "trial", trialEndsAt: new Date(Date.now() + (trialPlan.trialDays || TRIAL_DAYS) * 86_400_000), appliedPlanCode: TRIAL_PLAN_CODE });
         return { companyId, administratorId };
       });
       const sessionId = randomUUID();
@@ -957,6 +964,10 @@ export const appRouter = router({
     }),
     save: adminProcedure.input(z.object({ enabled: z.array(z.enum(OPTIONAL_PRODUCT_TYPES)).max(OPTIONAL_PRODUCT_TYPES.length), expiryAlertDays: z.number().int().min(0).max(MAX_EXPIRY_ALERT_DAYS).optional(), variantsEnabled: z.boolean().optional() })).mutation(async ({ ctx, input }) => {
       const db = await requireDb();
+      const current = (await db.select({ enabledProductTypes: saleSettings.enabledProductTypes, variantsEnabled: saleSettings.variantsEnabled }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
+      const previous = parseEnabledProductTypes(current?.enabledProductTypes);
+      for (const type of input.enabled) if (!previous.includes(type)) await assertModuleAllowed(db, ctx.user.companyId, type as PlanModuleId);
+      if (input.variantsEnabled && !current?.variantsEnabled) await assertModuleAllowed(db, ctx.user.companyId, "variants");
       const value = serializeEnabledProductTypes(input.enabled);
       const changes = { enabledProductTypes: value, ...(input.expiryAlertDays !== undefined ? { expiryAlertDays: input.expiryAlertDays } : {}), ...(input.variantsEnabled !== undefined ? { variantsEnabled: input.variantsEnabled } : {}), updatedByUserId: ctx.user.id };
       const row = (await db.select({ id: saleSettings.id }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];

@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { assertModuleAllowed } from "../subscriptionPlan";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { auditLogs, customerPayments, customerPrices, customers, products, salePayments, saleSettings, sales, users } from "../../drizzle/schema";
@@ -10,6 +11,7 @@ import { moneyLabel } from "../moneyLabel";
 import { assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
 import { adminProcedure, permissionProcedure, protectedProcedure, router } from "../_core/trpc";
 import { syncLoyalty } from "./promotions";
+import { getEffectivePlan } from "../subscriptionPlan";
 
 type Tx = any;
 type Actor = { id: number; companyId: number | null; role?: string | null; permissions?: readonly string[] | null };
@@ -65,6 +67,7 @@ function summarize(items: OpenSale[]) {
  */
 export async function applyCreditPolicy(tx: Tx, actor: Actor, input: { sale: { id: number; customerId: number | null; dueDate?: string | null }; newCreditCents: number }) {
   if (input.newCreditCents <= 0) return;
+  await assertCreditCustomerQuota(tx, actor.companyId, input.sale.customerId, input.sale.id);
   const settings = await creditSettings(tx, actor.companyId);
   if (!settings.enabled) return;
   if (!input.sale.customerId) throw new TRPCError({ code: "BAD_REQUEST", message: "Une vente à crédit doit être au nom d’un client : choisissez le client avant d’encaisser." });
@@ -76,6 +79,16 @@ export async function applyCreditPolicy(tx: Tx, actor: Actor, input: { sale: { i
   const refusal = creditRefusal({ customerName: customer.name, blocked: customer.creditBlocked, limitCents: customer.creditLimitCents ?? null, outstandingCents: summary.outstandingCents, newCreditCents: input.newCreditCents, overdueCents: summary.overdueCents, blockWhenOverdue: settings.blockCreditWhenOverdue, formatMoney: moneyLabel });
   if (refusal) throw new TRPCError({ code: "PRECONDITION_FAILED", message: refusal });
   if (!input.sale.dueDate) await tx.update(sales).set({ dueDate: dueDateFrom(today(), customer.paymentTermDays ?? settings.defaultPaymentTermDays) }).where(eq(sales.id, input.sale.id));
+}
+
+/** Offre Gratuit : nombre de clients qui peuvent avoir une dette en même temps. */
+export async function assertCreditCustomerQuota(tx: Tx, companyId: number | null, customerId: number | null, saleId?: number) {
+  if (companyId === null || !customerId) return;
+  const limit = (await getEffectivePlan(tx, companyId)).limits.creditCustomers;
+  if (limit === undefined) return;
+  const debtors = new Set((await openSales(tx, companyId)).filter(item => item.saleId !== saleId).map(item => item.customerId));
+  if (debtors.has(customerId) || debtors.size < limit) return;
+  throw new TRPCError({ code: "FORBIDDEN", message: `Votre offre permet ${limit} clients à crédit en même temps, et ils ont tous un reste dû. Encaissez la totalité, faites régler un ancien crédit, ou passez à l’offre Essentiel (crédit illimité) dans Paramètres › Abonnement.` });
 }
 
 /** Prix négociés d'un client, par produit. */
@@ -91,6 +104,7 @@ export const customerCreditRouter = router({
   settings: protectedProcedure.query(async ({ ctx }) => creditSettings(await requireDb(), ctx.user.companyId)),
   saveSettings: adminProcedure.input(z.object({ enabled: z.boolean(), defaultPaymentTermDays: z.number().int().min(0).max(365), blockCreditWhenOverdue: z.boolean() })).mutation(async ({ ctx, input }) => {
     const db = await requireDb();
+    if (input.enabled) await assertModuleAllowed(db, ctx.user.companyId, "credit");
     const row = (await db.select({ id: saleSettings.id }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
     const values = { customerCreditEnabled: input.enabled, defaultPaymentTermDays: input.defaultPaymentTermDays, blockCreditWhenOverdue: input.blockCreditWhenOverdue, updatedByUserId: ctx.user.id };
     if (row) await db.update(saleSettings).set(values).where(eq(saleSettings.id, row.id));

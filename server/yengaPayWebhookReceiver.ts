@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Request, Response } from "express";
 import { auditLogs, companySubscriptions, saasPaymentEvents, saasPaymentIntents, subscriptionPlans } from "../drizzle/schema";
+
+/** Jours d’accès conservés après l’échéance, le temps de renouveler. */
+const GRACE_DAYS = 7;
 import { and, eq, gt } from "drizzle-orm";
 import { getDb } from "./db";
 import { verifyYengaPayWebhookSignature } from "./yengaPayWebhook";
@@ -90,18 +93,27 @@ export async function receiveYengaPayWebhook(req: Request, res: Response) {
     if (!Number(confirmation[0]?.affectedRows ?? 0)) return;
 
     const plan = (await tx.select().from(subscriptionPlans).where(eq(subscriptionPlans.id, intent.planId)).limit(1))[0];
-    if (!plan || plan.billingInterval !== "monthly" || plan.currency !== "XOF" || plan.priceCents !== intent.amountCents) {
+    const interval = intent.billingInterval === "annual" ? "annual" : "monthly";
+    const regular = interval === "annual" ? plan?.annualPriceXof : plan?.priceCents;
+    const founderPrice = interval === "annual" ? plan?.founderAnnualPriceXof : plan?.founderPriceXof;
+    const paidFounder = Boolean(founderPrice && founderPrice > 0 && founderPrice === intent.amountCents);
+    if (!plan || plan.billingInterval !== "monthly" || plan.currency !== "XOF" || intent.billingInterval === "lifetime" || (regular !== intent.amountCents && !paidFounder)) {
       await tx.update(saasPaymentIntents).set({ status: "reconciliation_required" }).where(eq(saasPaymentIntents.id, intent.id));
       return;
     }
     const previous = (await tx.select().from(companySubscriptions).where(eq(companySubscriptions.companyId, intent.companyId)).limit(1))[0];
     const now = new Date();
-    const startsAt = previous?.currentPeriodEndsAt && previous.currentPeriodEndsAt > now ? previous.currentPeriodEndsAt : now;
+    // Un paiement pendant l'essai ou avant l'échéance prolonge la période sans perdre de jours.
+    const candidates = [now, previous?.currentPeriodEndsAt, previous?.status === "trial" ? previous.trialEndsAt : null].filter((value): value is Date => value instanceof Date);
+    const startsAt = new Date(Math.max(...candidates.map(value => value.getTime())));
     const nextPeriodEndsAt = new Date(startsAt);
-    nextPeriodEndsAt.setMonth(nextPeriodEndsAt.getMonth() + 1);
-    await tx.insert(companySubscriptions).values({ companyId: intent.companyId, planId: plan.id, status: "active", trialEndsAt: null, currentPeriodEndsAt: nextPeriodEndsAt, graceEndsAt: null, cancelledAt: null, updatedByPlatformUserId: null }).onDuplicateKeyUpdate({ set: { planId: plan.id, status: "active", trialEndsAt: null, currentPeriodEndsAt: nextPeriodEndsAt, graceEndsAt: null, cancelledAt: null, updatedByPlatformUserId: null } });
+    nextPeriodEndsAt.setMonth(nextPeriodEndsAt.getMonth() + (interval === "annual" ? 12 : 1));
+    const graceEndsAt = new Date(nextPeriodEndsAt.getTime() + GRACE_DAYS * 86_400_000);
+    const founder = Boolean(previous?.founder) || paidFounder;
+    const values = { planId: plan.id, status: "active" as const, trialEndsAt: null, currentPeriodEndsAt: nextPeriodEndsAt, graceEndsAt, cancelledAt: null, founder, billingInterval: interval, updatedByPlatformUserId: null };
+    await tx.insert(companySubscriptions).values({ companyId: intent.companyId, ...values }).onDuplicateKeyUpdate({ set: values });
     await tx.update(saasPaymentEvents).set({ status: "processed", companyId: intent.companyId, processedAt: now }).where(eq(saasPaymentEvents.id, eventId));
-    await tx.insert(auditLogs).values({ companyId: intent.companyId, actorUserId: intent.createdByUserId, action: "Abonnement confirmé", entityType: "Abonnement SaaS", entityId: String(intent.id), detail: `Paiement YengaPay SANDBOX confirmé pour l’offre ${plan.name}.` });
+    await tx.insert(auditLogs).values({ companyId: intent.companyId, actorUserId: intent.createdByUserId, action: "Abonnement confirmé", entityType: "Abonnement SaaS", entityId: String(intent.id), detail: `Paiement YengaPay SANDBOX confirmé pour l’offre ${plan.name} (${interval === "annual" ? "1 an" : "1 mois"}${paidFounder ? ", prix Fondateur" : ""}).` });
   });
 
   return res.status(200).json({ accepted: true });

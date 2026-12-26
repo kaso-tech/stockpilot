@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { adminFallbackPasswords, companies, saleSettings, userSessions, users } from "../drizzle/schema";
+import { adminFallbackPasswords, companies, companySubscriptions, saleSettings, userSessions, users } from "../drizzle/schema";
 
 vi.mock("./db", () => ({ getDb: vi.fn() }));
 import { getDb } from "./db";
@@ -15,6 +15,8 @@ describe("auth.registerCompany", () => {
     const tx: any = {
       insert: (table: unknown) => ({ values: (values: Record<string, unknown>) => { inserts.push({ table, values }); return Object.assign(Promise.resolve([]), { $returningId: async () => [{ id: table === companies ? 41 : 73 }] }); } }),
       update: () => ({ set: () => ({ where: async () => undefined }) }),
+      // Offre d'essai (Pro) présente au catalogue.
+      select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 3, trialDays: 30 }] }) }) }),
     };
     const db: any = {
       select: () => ({ from: (table: unknown) => table === users ? { where: () => ({ limit: async () => [] }) } : [] }),
@@ -33,6 +35,9 @@ describe("auth.registerCompany", () => {
     expect(inserts.find(entry => entry.table === saleSettings)?.values).toMatchObject({ companyId: 41, companyName: "Nova Commerce" });
     expect(inserts.find(entry => entry.table === adminFallbackPasswords)?.values?.passwordHash).toEqual(expect.any(String));
     expect(inserts.find(entry => entry.table === userSessions)?.values).toMatchObject({ userId: 73 });
+    const trial = inserts.find(entry => entry.table === companySubscriptions)?.values;
+    expect(trial).toMatchObject({ companyId: 41, planId: 3, status: "trial", appliedPlanCode: "pro" });
+    expect((trial?.trialEndsAt as Date).getTime() - Date.now()).toBeGreaterThan(29 * 86_400_000);
     expect(cookies[0]?.options).toMatchObject({ httpOnly: true, secure: true, sameSite: "none", maxAge: 86_400_000 });
   });
 

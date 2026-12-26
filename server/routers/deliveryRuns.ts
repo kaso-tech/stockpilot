@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { assertModuleAllowed } from "../subscriptionPlan";
 import { and, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agents, auditLogs, customers, deliveryRunStops, deliveryRuns, salePayments, saleItems, saleSettings, sales, warehouses } from "../../drizzle/schema";
@@ -122,6 +123,7 @@ export const deliveryRunsRouter = router({
   settings: protectedProcedure.query(async ({ ctx }) => ({ enabled: await runsEnabled(await requireDb(), ctx.user.companyId) })),
   saveSettings: adminProcedure.input(z.object({ enabled: z.boolean() })).mutation(async ({ ctx, input }) => {
     const db = await requireDb();
+    if (input.enabled) await assertModuleAllowed(db, ctx.user.companyId, "runs");
     const row = (await db.select({ id: saleSettings.id }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
     if (row) await db.update(saleSettings).set({ deliveryRunsEnabled: input.enabled, updatedByUserId: ctx.user.id }).where(eq(saleSettings.id, row.id));
     else await db.insert(saleSettings).values({ companyId: ctx.user.companyId!, deliveryRunsEnabled: input.enabled, updatedByUserId: ctx.user.id });

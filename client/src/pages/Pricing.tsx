@@ -1,57 +1,47 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Check, ChevronLeft, ShieldCheck, Sparkles } from "lucide-react";
+import { FOUNDER_SLOTS, PLAN_CATALOG, TRIAL_DAYS } from "@shared/plans";
+import { Check, ChevronLeft, Crown, Sparkles } from "lucide-react";
+import { useState } from "react";
 import { Link } from "wouter";
 
-const plans = [
-  {
-    name: "Pilote accompagné",
-    description: "Pour lancer StockPilot dans une première entreprise avec accompagnement au paramétrage.",
-    price: "Sur devis",
-    detail: "Déploiement contrôlé",
-    features: ["Une entreprise", "Produits, ventes et factures", "Un entrepôt principal", "Accompagnement de démarrage", "Support prioritaire pendant le pilote"],
-  },
-  {
-    name: "Pro opérationnel",
-    description: "Pour les équipes qui pilotent les ventes, stocks et utilisateurs au quotidien.",
-    price: "Sur devis",
-    detail: "Forfait mensuel adapté",
-    featured: true,
-    features: ["Multi-entrepôts et transferts", "Vendeurs, caissiers et responsables", "Inventaires, alertes et réapprovisionnement", "Factures, devis, tickets et exports CSV", "Support applicatif"],
-  },
-  {
-    name: "Entreprise",
-    description: "Pour les organisations multi-sites qui souhaitent un accompagnement et une gouvernance renforcés.",
-    price: "Sur mesure",
-    detail: "Selon utilisateurs et dépôts",
-    features: ["Tous les modules Pro", "Pilotage consolidé multi-entrepôts", "Rôles, commissions et rapports avancés", "Assistance de déploiement", "Revue des besoins d’intégration"],
-  },
-];
+const xof = (amount: number) => `${amount.toLocaleString("fr-FR").replace(/\u202f|\u00a0/g, " ")} F`;
 
+/** Page publique des tarifs, construite à partir de la grille partagée (mêmes prix que l'abonnement dans l'application). */
 export default function Pricing() {
+  const [annual, setAnnual] = useState(false);
   return (
     <main className="min-h-screen bg-background px-5 py-8 text-foreground sm:px-8 lg:px-12">
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <header className="flex items-center justify-between gap-4">
-          <Link href="/" className="inline-flex items-center gap-2 text-sm font-medium text-primary transition hover:text-primary/80"><ChevronLeft className="h-4 w-4" />Retour à StockPilot</Link>
-          <Badge className="border-primary/20 bg-primary/10 text-primary hover:bg-primary/10"><ShieldCheck className="mr-1.5 h-3.5 w-3.5" />Déploiement professionnel</Badge>
+          <Link href="/" className="inline-flex items-center gap-2 text-sm font-medium text-primary transition hover:text-primary/80"><ChevronLeft className="h-4 w-4" />Retour</Link>
         </header>
-        <section className="mx-auto max-w-3xl py-16 text-center sm:py-24">
-          <div className="mx-auto mb-5 grid h-12 w-12 place-items-center rounded-xl bg-primary text-primary-foreground"><Sparkles className="h-6 w-6" /></div>
-          <h1 className="text-[22px] font-bold tracking-tight text-foreground">Des forfaits adaptés à votre exploitation</h1>
-          <p className="mx-auto mt-5 max-w-2xl text-base leading-7 text-muted-foreground">Choisissez un accompagnement selon le nombre de dépôts, d’utilisateurs et le niveau de pilotage souhaité. Les tarifs sont établis après qualification pour correspondre à vos besoins opérationnels.</p>
+        <section className="mx-auto max-w-3xl py-12 text-center sm:py-16">
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">Un prix qui grandit avec votre commerce</h1>
+          <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-muted-foreground">Commencez gratuitement. {TRIAL_DAYS} jours d’essai de l’offre Pro à l’inscription, puis l’offre Gratuit si vous ne choisissez rien : vos données restent toujours à vous.</p>
+          <div className="mx-auto mt-6 grid w-fit grid-cols-2 gap-1 rounded-xl bg-muted p-1 text-sm">{([[false, "Mensuel"], [true, "Annuel · 2 mois offerts"]] as const).map(([value, label]) => <button key={label} type="button" onClick={() => setAnnual(value)} className={`rounded-lg px-4 py-2 ${annual === value ? "bg-card font-semibold text-foreground shadow-sm" : "text-muted-foreground"}`}>{label}</button>)}</div>
         </section>
-        <section className="grid gap-5 lg:grid-cols-3">
-          {plans.map(plan => <article key={plan.name} className={`relative flex flex-col rounded-xl border p-6 ${plan.featured ? "border-primary/60 bg-primary/[0.07] shadow-2xl shadow-primary/20" : "border-border bg-card"}`}>
-            {plan.featured && <Badge className="absolute -top-3 left-6 border-0 bg-primary text-primary-foreground hover:bg-primary">Le plus complet</Badge>}
-            <h2 className="text-xl font-semibold text-foreground">{plan.name}</h2>
-            <p className="mt-3 min-h-14 text-sm leading-6 text-muted-foreground">{plan.description}</p>
-            <div className="mt-7 border-y border-border py-5"><p className="text-2xl font-semibold text-foreground">{plan.price}</p><p className="mt-1 text-xs text-faint">{plan.detail}</p></div>
-            <ul className="mt-6 flex-1 space-y-3">{plan.features.map(feature => <li key={feature} className="flex gap-3 text-sm text-muted-foreground"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />{feature}</li>)}</ul>
-            <Link href="/contactez-nous" className="mt-8 block"><Button className={`w-full ${plan.featured ? "bg-primary text-primary-foreground hover:bg-primary/90" : "bg-muted text-foreground hover:bg-accent"}`}>Demander une proposition</Button></Link>
-          </article>)}
+        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+          {PLAN_CATALOG.map(plan => {
+            const price = annual ? plan.annualXof : plan.monthlyXof;
+            const founder = annual ? plan.founderAnnualXof : plan.founderMonthlyXof;
+            const featured = plan.code === "pro";
+            return <article key={plan.code} className={`relative flex flex-col rounded-xl border p-5 ${featured ? "border-primary/60 bg-primary/[0.06] shadow-lg" : "border-border bg-card"}`}>
+              {featured && <Badge className="absolute -top-3 left-5 border-0 bg-primary text-primary-foreground"><Sparkles className="mr-1 h-3 w-3" />Le plus choisi</Badge>}
+              <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
+              <p className="mt-1 min-h-10 text-sm text-muted-foreground">{plan.tagline}</p>
+              <div className="mt-4 border-y border-border py-4">
+                <p className="text-2xl font-bold text-foreground">{price ? xof(price) : "0 F"}<span className="text-sm font-normal text-muted-foreground">{price ? (annual ? " / an" : " / mois") : ""}</span></p>
+                {founder > 0 && <p className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300"><Crown className="h-3 w-3" />Fondateur : {xof(founder)}{annual ? " / an" : " / mois"}</p>}
+                {!price && <p className="mt-1 text-xs text-muted-foreground">Sans limite de durée</p>}
+              </div>
+              <ul className="mt-4 flex-1 space-y-2">{[...plan.highlights, plan.support].map(feature => <li key={feature} className="flex gap-2 text-sm text-muted-foreground"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span>{feature}</span></li>)}</ul>
+              <Link href="/" className="mt-6 block"><Button className="w-full" variant={featured ? "default" : "outline"}>{price ? "Essayer gratuitement" : "Commencer gratuitement"}</Button></Link>
+            </article>;
+          })}
         </section>
-        <p className="mx-auto mt-10 max-w-3xl text-center text-xs leading-5 text-faint">La page présente les niveaux de service et ne constitue pas encore un paiement en ligne. Une proposition contractuelle précise les tarifs, la durée, les données traitées et l’accompagnement inclus.</p>
+        <div className="mx-auto mt-8 flex max-w-3xl items-start gap-3 rounded-xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"><Crown className="mt-0.5 h-4 w-4 shrink-0" /><p><strong>Offre Fondateur :</strong> les {FOUNDER_SLOTS} premiers clients payants gardent leur prix réduit à vie, tant que l’abonnement est renouvelé.</p></div>
+        <p className="mx-auto mt-6 max-w-3xl text-center text-xs leading-5 text-muted-foreground">Prix en FCFA. Paiement par Mobile Money. Sur l’offre Gratuit, une mention discrète figure sur les tickets et factures. Mise en place, formation et matériel (imprimante, lecteur de codes-barres) sur demande : <Link href="/contactez-nous" className="text-primary hover:underline">contactez-nous</Link>.</p>
       </div>
     </main>
   );

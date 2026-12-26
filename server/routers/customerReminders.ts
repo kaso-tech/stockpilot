@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { assertModuleAllowed } from "../subscriptionPlan";
 import { parse as parseCookie } from "cookie";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -161,6 +162,7 @@ export const customerRemindersRouter = router({
 
   saveSettings: adminProcedure.input(z.object({ enabled: z.boolean(), steps: z.array(stepSchema).min(1).max(10).optional(), templates: z.object({ friendly: z.string().max(1500), firm: z.string().max(1500), final: z.string().max(1500) }).optional(), minAmountCents: z.number().int().min(0).max(MAX_CENTS).optional(), emailAutomatic: z.boolean().optional(), sendHour: z.number().int().min(0).max(23).optional() })).mutation(async ({ ctx, input }) => {
     const db = await requireDb();
+    if (input.enabled) await assertModuleAllowed(db, ctx.user.companyId, "reminders");
     const current = await reminderSettings(db, ctx.user.companyId);
     const steps: ReminderStep[] = input.steps ? normalizeSteps(input.steps) : current.steps;
     const templates: ReminderTemplates = input.templates ? normalizeTemplates(input.templates) : current.templates;

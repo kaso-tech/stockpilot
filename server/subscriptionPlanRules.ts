@@ -9,11 +9,12 @@ export const subscriptionPlanPricingInput = z.object({
   billingInterval: z.enum(subscriptionBillingIntervals).default("monthly"),
 });
 
-export const subscriptionLimitKeys = ["users", "products", "warehouses"] as const;
+export const subscriptionLimitKeys = ["users", "products", "warehouses", "creditCustomers"] as const;
 export const subscriptionPlanLimitsInput = z.object({
   users: z.number().int().min(0).max(1_000_000).optional(),
   products: z.number().int().min(0).max(1_000_000).optional(),
   warehouses: z.number().int().min(0).max(1_000_000).optional(),
+  creditCustomers: z.number().int().min(0).max(1_000_000).optional(),
 }).strict().superRefine((limits, ctx) => {
   if (Buffer.byteLength(JSON.stringify(limits), "utf8") > 3500) {
     ctx.addIssue({ code: "custom", message: "Les limites configurées dépassent la taille maximale autorisée." });

@@ -727,7 +727,7 @@ export function InvoiceDocument({
           <img src={storedFileUrl(identity.companySignatureUrl) ?? undefined} alt="Signature ou cachet" />
         )}
       </section>}
-      {(identity?.companyFooter || companyLegalLine(identity)) && <footer className="inv-footer">{identity?.companyFooter && <p>{identity.companyFooter}</p>}{companyLegalLine(identity) && <p>{identity?.companyName ? `${identity.companyName} · ` : ""}{companyLegalLine(identity)}</p>}</footer>}
+      {(identity?.companyFooter || companyLegalLine(identity) || identity?.poweredBy) && <footer className="inv-footer">{identity?.companyFooter && <p>{identity.companyFooter}</p>}{companyLegalLine(identity) && <p>{identity?.companyName ? `${identity.companyName} · ` : ""}{companyLegalLine(identity)}</p>}{identity?.poweredBy && <p>{identity.poweredBy}</p>}</footer>}
     </article>
   );
 }
@@ -845,7 +845,7 @@ export function createInvoicePdf(
     align: "right",
   });
   // Pied de page : mention libre et mentions légales, en bas de chaque page.
-  const footerLines = [identity?.companyFooter, companyLegalLine(identity) ? `${identity?.companyName ? `${identity.companyName} · ` : ""}${companyLegalLine(identity)}` : ""].filter(Boolean) as string[];
+  const footerLines = [identity?.companyFooter, companyLegalLine(identity) ? `${identity?.companyName ? `${identity.companyName} · ` : ""}${companyLegalLine(identity)}` : "", identity?.poweredBy].filter(Boolean) as string[];
   if (footerLines.length) {
     doc.setFontSize(7.5); doc.setTextColor(110, 120, 135);
     const pages = doc.getNumberOfPages();
