@@ -76,7 +76,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
-import { groupCatalog, priceRange, totalQuantity, type CatalogEntry } from "@/lib/variantGroups";
+import { groupCatalog, groupSearchResults, priceRange, totalQuantity, type CatalogEntry } from "@/lib/variantGroups";
 import { VariantPicker } from "@/components/VariantPicker";
 
 type CartItem = {
@@ -353,7 +353,7 @@ export default function InvoiceCreate({
       ),
     [products, query]
   );
-  const invoiceEntries = useMemo(() => query.trim() ? filtered.map(product => ({ kind: "product" as const, key: `p${product.id}`, product })) : groupCatalog(filtered), [filtered, query]);
+  const invoiceEntries = useMemo(() => query.trim() ? groupSearchResults(filtered) : groupCatalog(filtered), [filtered, query]);
   const variantEntry = variantModelId === null ? null : groupCatalog(products).find(entry => entry.kind === "model" && entry.modelId === variantModelId) as Extract<CatalogEntry<(typeof products)[number]>, { kind: "model" }> | undefined;
   // Facture d'un produit à numéros de série : choix de l'unité livrée (le devis ne réserve rien).
   const [serialPick, setSerialPick] = useState<number | null>(null);

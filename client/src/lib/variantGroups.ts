@@ -28,6 +28,27 @@ export function groupCatalog<T extends Groupable>(products: readonly T[]): Catal
   return entries;
 }
 
+/**
+ * Résultats de recherche : une variante trouvée seule s'affiche telle quelle (« T-shirt rouge M ») ;
+ * plusieurs variantes du même modèle (« T-shirt col V ») sont regroupées pour ouvrir la grille Taille × Couleur.
+ */
+export function groupSearchResults<T extends Groupable>(products: readonly T[]): CatalogEntry<T>[] {
+  const perModel = new Map<number, number>();
+  for (const product of products) if (product.modelId && product.modelAxes) perModel.set(product.modelId, (perModel.get(product.modelId) ?? 0) + 1);
+  const grouped = groupCatalog(products.filter(product => product.modelId && (perModel.get(product.modelId) ?? 0) > 1));
+  const byModel = new Map(grouped.map(entry => [entry.kind === "model" ? entry.modelId : -1, entry]));
+  const entries: CatalogEntry<T>[] = [];
+  const placed = new Set<number>();
+  for (const product of products) {
+    const entry = product.modelId ? byModel.get(product.modelId) : undefined;
+    if (!entry) { entries.push({ kind: "product", key: `p${product.id}`, product }); continue; }
+    if (placed.has(product.modelId!)) continue;
+    placed.add(product.modelId!);
+    entries.push(entry);
+  }
+  return entries;
+}
+
 /** « 4 500 F » ou « 4 500 – 6 000 F » selon les prix des variantes. */
 export function priceRange<T extends { retailPriceCents: number }>(variants: readonly T[]): { min: number; max: number } {
   const prices = variants.map(variant => variant.retailPriceCents);

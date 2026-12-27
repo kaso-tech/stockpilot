@@ -73,7 +73,7 @@ import { formatQueueNumber, notifyDevice, playAlert } from "@/lib/notifySound";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
-import { groupCatalog, priceRange, totalQuantity, type CatalogEntry } from "@/lib/variantGroups";
+import { groupCatalog, groupSearchResults, priceRange, totalQuantity, type CatalogEntry } from "@/lib/variantGroups";
 import { VariantPicker } from "@/components/VariantPicker";
 import { isNetworkFailure } from "@/lib/offlineSession";
 import { confirmServerUnreachable } from "@/lib/serverReachability";
@@ -209,8 +209,8 @@ export default function PointOfSale() {
       }),
     [isLowStock, lowStockOnly, pendingProductQuantities, products, query]
   );
-  // Recherche : les variantes s'affichent une à une (« rouge M ») ; sinon regroupées par modèle.
-  const posEntries = useMemo(() => query.trim() || lowStockOnly ? available.map(product => ({ kind: "product" as const, key: `p${product.id}`, product })) : groupCatalog(available), [available, lowStockOnly, query]);
+  // Recherche : une variante trouvée seule s'affiche telle quelle (« rouge M ») ; plusieurs variantes du même modèle ouvrent sa grille.
+  const posEntries = useMemo(() => lowStockOnly ? available.map(product => ({ kind: "product" as const, key: `p${product.id}`, product })) : query.trim() ? groupSearchResults(available) : groupCatalog(available), [available, lowStockOnly, query]);
   const pickerEntry = pickerModelId === null ? null : groupCatalog(products).find(entry => entry.kind === "model" && entry.modelId === pickerModelId) as Extract<CatalogEntry<(typeof products)[number]>, { kind: "model" }> | undefined;
   const purchaseItems = useMemo<PurchaseItem[]>(() => {
     if (!lowStockOnly) return [];
