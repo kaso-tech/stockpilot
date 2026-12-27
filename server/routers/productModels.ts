@@ -11,6 +11,8 @@ import { assertSubscriptionQuota } from "../subscriptionQuotas";
 import { creditLot, creditWarehouseStock, getDefaultWarehouse, getScopedWarehouse } from "../warehouseStock";
 import { assignedWarehouseIds, assertSellerWarehouseAccess } from "../sellerWarehouseAccess";
 import { permissionProcedure, router } from "../_core/trpc";
+import { convertProductToVariants, stockBuckets, variantConversionInput } from "../variantConversion";
+import { productSerials } from "../../drizzle/schema";
 
 async function requireDb() {
   const db = await getDb();
@@ -223,6 +225,25 @@ export const productModelsRouter = router({
       await audit(tx, ctx.user.companyId, ctx.user.id, "Modification", model.id, `Modèle ${model.name} : ${ids.length} variante(s) ajoutée(s)`);
       return { productIds: ids };
     });
+    for (const id of result.productIds) await syncStockAlert(id, ctx.user.companyId!);
+    return result;
+  }),
+
+  /** Produit vendu seul : stock à répartir (entrepôts, lots, numéros de série) avant de lui ajouter des variantes. */
+  conversionSource: permissionProcedure("catalog.manage").input(z.object({ productId: z.number().int().positive() })).query(async ({ ctx, input }) => {
+    const db = await requireDb();
+    const product = (await db.select({ id: products.id, name: products.name, reference: products.reference, productType: products.productType, decimalQuantities: products.decimalQuantities, unit: products.unit, quantity: products.quantity, retailPriceCents: products.retailPriceCents, modelId: products.modelId, soldByRecipe: products.soldByRecipe }).from(products).where(and(eq(products.id, input.productId), companyScope(products.companyId, ctx.user.companyId))).limit(1))[0];
+    if (!product) throw new TRPCError({ code: "NOT_FOUND", message: "Produit introuvable." });
+    const buckets = product.productType === "serial" ? [] : await stockBuckets(db, ctx.user.companyId, product.id);
+    const serials = product.productType === "serial" ? await db.select({ id: productSerials.id, serialNumber: productSerials.serialNumber, warehouseId: productSerials.warehouseId, warehouseName: warehouses.name }).from(productSerials).leftJoin(warehouses, eq(warehouses.id, productSerials.warehouseId)).where(and(companyScope(productSerials.companyId, ctx.user.companyId), eq(productSerials.productId, product.id), eq(productSerials.status, "in_stock"))).orderBy(productSerials.serialNumber).limit(2000) : [];
+    return { product, buckets, serials };
+  }),
+
+  /** Ajoute des variantes à un produit vendu seul : il devient la première variante d'un nouveau modèle. */
+  convertProduct: permissionProcedure("catalog.manage").input(variantConversionInput.safeExtend({ productId: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+    const db = await requireDb();
+    const { productId, ...conversion } = input;
+    const result = await db.transaction(tx => convertProductToVariants(tx, ctx.user.companyId!, ctx.user.id, productId, conversion));
     for (const id of result.productIds) await syncStockAlert(id, ctx.user.companyId!);
     return result;
   }),
