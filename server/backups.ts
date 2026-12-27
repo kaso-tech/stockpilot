@@ -10,8 +10,7 @@ import {
   stockAlerts, stockLots, stockLotWriteOffs, productSerials, productSerialEvents, productPackagings, stockMovements, stockTransferItems, stockTransfers, suppliers,
   supportRequests, userDashboardPreferences, userWarehousePreferences, users,
   vatRatePresets, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks,
-  warehouses,
-} from "../drizzle/schema";
+  warehouses, customRoles, partyDuplicateDismissals } from "../drizzle/schema";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { companyScope } from "./companyScope";
 import { getDb } from "./db";
@@ -22,6 +21,8 @@ type Trigger = "manual" | "scheduled";
 type SnapshotSource = { name: string; table: any };
 
 const snapshotSources: SnapshotSource[] = [
+  // Rôles personnalisés avant les comptes qui y renvoient (customRoleId).
+  { name: "customRoles", table: customRoles },
   { name: "users", table: users }, { name: "sellerCredentials", table: sellerCredentials },
   { name: "userDashboardPreferences", table: userDashboardPreferences }, { name: "userWarehousePreferences", table: userWarehousePreferences },
   { name: "warehouses", table: warehouses }, { name: "sellerWarehouseAssignments", table: sellerWarehouseAssignments },
@@ -41,6 +42,7 @@ const snapshotSources: SnapshotSource[] = [
   { name: "inventorySessions", table: inventorySessions }, { name: "inventoryItems", table: inventoryItems },
   { name: "stockMovements", table: stockMovements }, { name: "stockAlerts", table: stockAlerts },
   { name: "supportRequests", table: supportRequests }, { name: "auditLogs", table: auditLogs },
+  { name: "partyDuplicateDismissals", table: partyDuplicateDismissals },
 ];
 
 const restoreDeleteOrder = [...snapshotSources].reverse();
@@ -319,7 +321,12 @@ export async function runBackupWithStatus(actorUserId: number | null, trigger: T
     const { backupSettings } = await import("../drizzle/schema");
     const settings = (await db.select().from(backupSettings).where(companyScope(backupSettings.companyId, scopedCompanyId)).limit(1))[0];
     if (settings) await db.update(backupSettings).set({ lastBackupAt: new Date(), lastBackupStatus: "success", lastBackupError: null }).where(eq(backupSettings.id, settings.id));
-    if (settings?.googleDriveRefreshTokenEncrypted) await (await import("./googleDrive")).syncArchiveToGoogleDrive(archive.id, scopedCompanyId);
+    // La sauvegarde est déjà enregistrée : un échec de la copie Google Drive ne l'annule pas, mais reste signalé.
+    let driveError: string | null = null;
+    if (settings?.googleDriveRefreshTokenEncrypted) {
+      try { await (await import("./googleDrive")).syncArchiveToGoogleDrive(archive.id, scopedCompanyId); }
+      catch (error) { driveError = error instanceof Error ? error.message : "copie Google Drive impossible"; }
+    }
     const archives = await listBackups(Math.max(retentionCount + 20, 50), scopedCompanyId);
     await applyRetentionPolicy(archives, retentionCount, async id => {
       const stale = archives.find(item => item.id === id);
@@ -335,6 +342,7 @@ export async function runBackupWithStatus(actorUserId: number | null, trigger: T
         await db.delete(backupArchives).where(and(eq(backupArchives.id, id), companyScope(backupArchives.companyId, scopedCompanyId)));
       }
     });
+    if (driveError && settings) await db.update(backupSettings).set({ lastBackupStatus: "failed", lastBackupError: `Sauvegarde enregistrée, mais la copie Google Drive a échoué : ${driveError}` }).where(eq(backupSettings.id, settings.id));
     return archive;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Échec inconnu de la sauvegarde.";

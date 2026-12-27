@@ -7,7 +7,16 @@ import { getDb } from "./db";
 import { buildGoogleDriveAuthorizationUrl, encryptSecret, exchangeGoogleDriveCode, googleDriveConfigured } from "./googleDrive";
 import { sdk } from "./_core/sdk";
 
-function redirectUri(req: Request) { return `${req.protocol}://${req.get("host")}/api/integrations/google-drive/callback`; }
+/**
+ * Adresse de retour déclarée chez Google : l'adresse publique (PUBLIC_APP_URL) en production. Derrière le proxy
+ * HTTPS de l'hébergeur, req.protocol vaut « http » : Google refuserait l'adresse.
+ */
+export function redirectUri(req: Request) {
+  const configured = process.env.PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
+  const forwarded = String(req.get("x-forwarded-proto") ?? "").split(",")[0].trim();
+  const base = configured || `${forwarded === "https" ? "https" : req.protocol}://${req.get("host")}`;
+  return `${base}/api/integrations/google-drive/callback`;
+}
 function validCompanyId(companyId: number | null | undefined): companyId is number { return Number.isInteger(companyId) && Number(companyId) > 0; }
 async function settingsOrCreate(companyId: number) { const db = await getDb(); if (!db) throw new Error("Base de données indisponible."); const current = (await db.select().from(backupSettings).where(companyScope(backupSettings.companyId, companyId)).limit(1))[0]; if (current) return { db, settings: current }; const result = await db.insert(backupSettings).values({ companyId }); const settings = (await db.select().from(backupSettings).where(and(eq(backupSettings.id, Number(result[0].insertId)), companyScope(backupSettings.companyId, companyId))).limit(1))[0]; if (!settings) throw new Error("Configuration de sauvegarde introuvable."); return { db, settings }; }
 
