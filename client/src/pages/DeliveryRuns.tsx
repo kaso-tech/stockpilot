@@ -31,7 +31,7 @@ const STOP_STATUS: Record<string, { label: string; tone: string }> = {
   delivered: { label: "Livré", tone: "bg-success-soft text-success" },
   failed: { label: "Non livré", tone: "bg-destructive/10 text-destructive" },
 };
-const METHOD_LABELS: Record<string, string> = { cash: "Espèces", mobile_money: "Mobile money", card: "Carte", bank_transfer: "Virement", credit: "Crédit" };
+const METHOD_LABELS: Record<string, string> = { cash: "Espèces", mobile_money: "Mobile money", card: "Carte", bank_transfer: "Virement", credit: "Crédit", voucher: "Avoir" };
 const today = () => new Date().toISOString().slice(0, 10);
 const dayLabel = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" });
 const toCents = (value: string) => { const parsed = Number(value.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".")); return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : NaN; };

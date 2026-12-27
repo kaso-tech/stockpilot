@@ -80,6 +80,7 @@ import { deliveryRunsRouter } from "./routers/deliveryRuns";
 import { profitabilityRouter } from "./routers/profitability";
 import { customerRemindersRouter } from "./routers/customerReminders";
 import { promotionsRouter } from "./routers/promotions";
+import { changeVouchersRouter } from "./routers/changeVouchers";
 import { customerPortalRouter } from "./routers/customerPortal";
 import { notificationsRouter } from "./routers/notifications";
 import { productModelsRouter } from "./routers/productModels";
@@ -380,6 +381,7 @@ export const appRouter = router({
   profitability: profitabilityRouter,
   customerReminders: customerRemindersRouter,
   promotions: promotionsRouter,
+  changeVouchers: changeVouchersRouter,
   customerPortal: customerPortalRouter,
   notifications: notificationsRouter,
   productModels: productModelsRouter,

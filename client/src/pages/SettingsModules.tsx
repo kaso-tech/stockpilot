@@ -7,7 +7,7 @@ import { useModuleStates, type ModuleId } from "@/hooks/useModuleStates";
 import { usePlan } from "@/hooks/usePlan";
 import { cheapestPlanFor } from "@shared/plans";
 import { trpc } from "@/lib/trpc";
-import { Lock, BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, Globe, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Truck, Wrench, type LucideIcon } from "lucide-react";
+import { Lock, BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, Globe, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Ticket, Truck, Wrench, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { Restricted } from "./AuditLog";
@@ -37,6 +37,9 @@ export const MODULE_FAMILIES: { label: string; modules: ModuleInfo[] }[] = [
     { id: "promotions", icon: Tags, label: "Promotions", description: "Remises datées appliquées d’office en caisse et sur les factures.", open: { href: "/promotions", label: "Promotions" } },
     { id: "loyalty", icon: Gift, label: "Fidélité", description: "Points gagnés à chaque achat payé, utilisés en remise.", configure: "/parametres/modules/fidelite", open: { href: "/fidelite", label: "Clients fidèles" } },
   ] },
+  { label: "Caisse", modules: [
+    { id: "vouchers", icon: Ticket, label: "Avoirs de monnaie", description: "Quand la caisse n’a pas la monnaie, le reste devient un bon (code et QR code) utilisable au prochain achat ; retours remboursables en avoir.", configure: "/parametres/modules/avoirs", open: { href: "/avoirs", label: "Avoirs" } },
+  ] },
 ];
 
 /** Paramètres › Modules : le seul endroit où l’on active ou désactive une fonction. Un module désactivé disparaît du menu et des réglages. */
@@ -58,7 +61,8 @@ export default function SettingsModules() {
   const reminders = trpc.customerReminders.saveSettings.useMutation({ onSuccess: result => { void utils.customerReminders.invalidate(); if (result.scheduleError) toast.warning(result.scheduleError); }, onError: fail });
   const portal = trpc.customerPortal.saveSettings.useMutation({ onSuccess: () => void utils.customerPortal.invalidate(), onError: fail });
   const promotions = trpc.promotions.saveSettings.useMutation({ onSuccess: () => void utils.promotions.invalidate(), onError: fail });
-  const pending = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions, portal].some(mutation => mutation.isPending);
+  const vouchers = trpc.changeVouchers.saveSettings.useMutation({ onSuccess: () => { void utils.changeVouchers.invalidate(); void utils.commerce.settings.invalidate(); }, onError: fail });
+  const pending = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions, portal, vouchers].some(mutation => mutation.isPending);
   if (!isAdmin) return <Restricted title="Modules" description="L’activation des modules est réservée aux administrateurs." />;
 
   const toggle = (module: ModuleInfo, on: boolean) => {
@@ -79,6 +83,7 @@ export default function SettingsModules() {
       case "portal": return portal.mutate({ enabled: on }, ok);
       case "promotions": return promoCurrent && promotions.mutate({ ...promoCurrent, promotionsEnabled: on }, ok);
       case "loyalty": return promoCurrent && promotions.mutate({ ...promoCurrent, loyaltyEnabled: on }, ok);
+      case "vouchers": { const current = data.vouchers; return vouchers.mutate({ enabled: on, customerMode: current?.customerMode ?? "optional", expiryDays: current?.expiryDays ?? null, onReturns: current?.onReturns ?? true }, ok); }
     }
   };
   const activeCount = Object.values(states).filter(Boolean).length;

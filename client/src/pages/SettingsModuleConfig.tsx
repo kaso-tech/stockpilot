@@ -98,3 +98,29 @@ export function SettingsLoyalty() {
     </div>
   </ModuleConfigPage>;
 }
+
+/** Avoirs de monnaie : nominatif ou au porteur, durée de validité, remboursement des retours en avoir. */
+export function SettingsVouchers() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.changeVouchers.settings.useQuery();
+  const [mode, setMode] = useState<"anonymous" | "optional" | "required">("optional");
+  const [expiry, setExpiry] = useState("");
+  const [onReturns, setOnReturns] = useState(true);
+  useEffect(() => { if (data) { setMode(data.customerMode); setExpiry(data.expiryDays ? String(data.expiryDays) : ""); setOnReturns(data.onReturns); } }, [data]);
+  const save = trpc.changeVouchers.saveSettings.useMutation({ onSuccess: async () => { await utils.changeVouchers.invalidate(); await utils.commerce.settings.invalidate(); toast.success("Avoirs enregistrés."); }, onError: error => toast.error(error.message) });
+  const expiryDays = expiry ? Math.min(3650, Math.max(1, Number(expiry))) : null;
+  const dirty = Boolean(data) && (mode !== data!.customerMode || expiryDays !== data!.expiryDays || onReturns !== data!.onReturns);
+  const modes = [
+    { value: "anonymous", label: "Au porteur", hint: "Utilisable par quiconque présente le bon. Le plus simple au comptoir." },
+    { value: "optional", label: "Au nom du client s’il est connu", hint: "Nominatif quand un client est choisi sur la vente, sinon au porteur." },
+    { value: "required", label: "Toujours nominatif", hint: "Un client doit être choisi sur la vente ; seul ce client pourra l’utiliser." },
+  ] as const;
+  return <ModuleConfigPage title="Avoirs de monnaie" description="Quand la caisse n’a pas la monnaie, le reste devient un bon (code et QR code imprimés sur le reçu) que le client utilise à sa prochaine visite." enabled={data?.enabled} workLink={{ href: "/avoirs", label: "Voir les avoirs" }}>
+    <div className="space-y-5">
+      <fieldset className="space-y-2"><legend className="mb-1 text-sm font-medium">À qui appartient l’avoir</legend>{modes.map(item => <label key={item.value} className="flex cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5"><input type="radio" name="voucher-mode" className="mt-0.5 accent-primary" checked={mode === item.value} onChange={() => setMode(item.value)} /><span><span className="font-medium">{item.label}</span><span className="block text-xs text-muted-foreground">{item.hint}</span></span></label>)}</fieldset>
+      <div className="space-y-1.5"><Label htmlFor="voucher-expiry">Validité (jours)</Label><Input id="voucher-expiry" inputMode="numeric" className="w-28" value={expiry} placeholder="Illimitée" onChange={event => setExpiry(event.target.value.replace(/\D/g, ""))} /><p className="text-xs text-muted-foreground">Laissez vide pour des avoirs sans date limite.</p></div>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={onReturns} onChange={event => setOnReturns(event.target.checked)} /><span>Permettre de rembourser un retour de marchandise en avoir (au lieu de l’argent)</span></label>
+      <div className="flex justify-end"><Button disabled={!dirty || save.isPending} onClick={() => save.mutate({ enabled: true, customerMode: mode, expiryDays, onReturns })}><Save className="h-4 w-4" />Enregistrer</Button></div>
+    </div>
+  </ModuleConfigPage>;
+}

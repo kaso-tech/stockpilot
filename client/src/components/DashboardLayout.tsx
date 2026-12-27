@@ -109,6 +109,7 @@ import {
   Landmark,
   Factory,
   HandCoins,
+  Ticket,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useEffect, useState } from "react";
@@ -122,7 +123,7 @@ type MenuSection = { label: string; items: MenuItem[] };
 
 const menuSections: MenuSection[] = [
   { label: "Pilotage", items: [{ icon: LayoutDashboard, label: "Vue d’ensemble", path: "/" }, { icon: LayoutDashboard, label: "Pilotage consolidé", path: "/pilotage-entrepots" }, { icon: TrendingUp, label: "Rentabilité", path: "/rentabilite" }, { icon: TriangleAlert, label: "Alertes", path: "/alertes" }] },
-  { label: "Ventes", items: [{ icon: ShoppingCart, label: "Vente Rapide", path: "/pos" }, { icon: ReceiptText, label: "Tickets", path: "/tickets" }, { icon: ReceiptText, label: "Factures", path: "/factures" }, { icon: FileText, label: "Devis", path: "/devis" }, { icon: Tag, label: "Promotions", path: "/promotions" }] },
+  { label: "Ventes", items: [{ icon: ShoppingCart, label: "Vente Rapide", path: "/pos" }, { icon: ReceiptText, label: "Tickets", path: "/tickets" }, { icon: ReceiptText, label: "Factures", path: "/factures" }, { icon: FileText, label: "Devis", path: "/devis" }, { icon: Tag, label: "Promotions", path: "/promotions" }, { icon: Ticket, label: "Avoirs", path: "/avoirs" }] },
   { label: "Clients", items: [{ icon: UserRound, label: "Clients", path: "/clients" }, { icon: HandCoins, label: "Créances", path: "/creances" }, { icon: BellRing, label: "Relances", path: "/relances" }, { icon: Gift, label: "Fidélité", path: "/fidelite" }] },
   { label: "Livraisons", items: [{ icon: ClipboardList, label: "Commandes", path: "/commandes" }, { icon: Truck, label: "Tournées", path: "/tournees" }] },
   { label: "Catalogue", items: [{ icon: PackageSearch, label: "Produits", path: "/produits" }, { icon: Boxes, label: "Catégories", path: "/categories" }, { icon: Ruler, label: "Unités", path: "/unites" }, { icon: Tags, label: "Étiquettes", path: "/etiquettes" }, { icon: ShieldCheck, label: "Réglementations", path: "/reglementations" }, { icon: Factory, label: "Production", path: "/production" }] },
@@ -291,9 +292,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const { data: runSettings } = trpc.deliveryRuns.settings.useQuery(undefined, { enabled: Boolean(user), staleTime: 120_000 });
   const { data: reminderSettings } = trpc.customerReminders.settings.useQuery(undefined, { enabled: Boolean(user) && can(user?.role, "customers.view", user?.permissions), staleTime: 120_000, retry: false });
   const { data: promoSettings } = trpc.promotions.settings.useQuery(undefined, { enabled: Boolean(user), staleTime: 120_000, retry: false });
+  const { data: voucherSettings } = trpc.changeVouchers.settings.useQuery(undefined, { enabled: Boolean(user), staleTime: 120_000, retry: false });
   const { data: authorizationSummary } = trpc.authorizations.summary.useQuery(undefined, { enabled: Boolean(user) && canOpenRoute(user?.role, "/reglementations", user?.permissions), refetchInterval: 600_000, staleTime: 120_000 });
   const { data: productTypeInfo } = trpc.productTypes.get.useQuery(undefined, { enabled: Boolean(user) && user?.role !== "cashier" && user?.role !== "agent", staleTime: 300_000 });
-  const hiddenPaths = new Set([...(warehouseReady && singleWarehouse && warehouses.length === 1 ? ["/transferts-stock", "/pilotage-entrepots"] : []), ...(expirySummary?.enabled ? [] : ["/peremptions"]), ...(authorizationSummary?.enabled ? [] : ["/reglementations"]), ...(containerSettings?.enabled ? [] : ["/consignes"]), ...(productionSettings?.enabled ? [] : ["/production"]), ...(creditSettings?.enabled ? [] : ["/creances"]), ...(orderSettings?.enabled ? [] : ["/commandes"]), ...(runSettings?.enabled ? [] : ["/tournees"]), ...(reminderSettings?.enabled ? [] : ["/relances"]), ...(promoSettings?.promotionsEnabled ? [] : ["/promotions"]), ...(promoSettings?.loyalty.enabled ? [] : ["/fidelite"]), ...(productTypeInfo?.variantsEnabled || productTypeInfo?.modelCount ? [] : ["/stock-variantes"]), ...(productTypeInfo?.enabled.includes("serial") || productTypeInfo?.usage?.serial ? [] : ["/numeros-serie"])]);
+  const hiddenPaths = new Set([...(warehouseReady && singleWarehouse && warehouses.length === 1 ? ["/transferts-stock", "/pilotage-entrepots"] : []), ...(expirySummary?.enabled ? [] : ["/peremptions"]), ...(authorizationSummary?.enabled ? [] : ["/reglementations"]), ...(containerSettings?.enabled ? [] : ["/consignes"]), ...(productionSettings?.enabled ? [] : ["/production"]), ...(creditSettings?.enabled ? [] : ["/creances"]), ...(orderSettings?.enabled ? [] : ["/commandes"]), ...(runSettings?.enabled ? [] : ["/tournees"]), ...(reminderSettings?.enabled ? [] : ["/relances"]), ...(promoSettings?.promotionsEnabled ? [] : ["/promotions"]), ...(promoSettings?.loyalty.enabled ? [] : ["/fidelite"]), ...(voucherSettings?.enabled ? [] : ["/avoirs"]), ...(productTypeInfo?.variantsEnabled || productTypeInfo?.modelCount ? [] : ["/stock-variantes"]), ...(productTypeInfo?.enabled.includes("serial") || productTypeInfo?.usage?.serial ? [] : ["/numeros-serie"])]);
   const visibleMenuSections = hiddenPaths.size ? baseMenuSections.map(section => ({ ...section, items: section.items.filter(item => !hiddenPaths.has(item.path)) })).filter(section => section.items.length) : baseMenuSections;
   const visibleMenuItems = visibleMenuSections.flatMap(section => section.items);
   // Barre du bas (téléphone) : uniquement des pages que le menu du rôle autorise déjà.

@@ -1,7 +1,7 @@
-export type CheckoutPaymentMethod = "cash" | "card" | "mobile_money" | "bank_transfer" | "credit";
+export type CheckoutPaymentMethod = "cash" | "card" | "mobile_money" | "bank_transfer" | "credit" | "voucher";
 export type CheckoutAmounts = Record<CheckoutPaymentMethod, string>;
 
-export const blankCheckoutAmounts: CheckoutAmounts = { cash: "", card: "", mobile_money: "", bank_transfer: "", credit: "" };
+export const blankCheckoutAmounts: CheckoutAmounts = { cash: "", card: "", mobile_money: "", bank_transfer: "", credit: "", voucher: "" };
 export const checkoutAmountToCents = (value: string) => Math.max(0, Math.round(Number(value.replace(",", ".") || 0) * 100));
 export const checkoutAmountFromCents = (value: number) => value ? String(value / 100) : "";
 export const isPosCheckout = (sale: { channel?: "pos" | "invoice"; invoiceNumber?: string } | null) => sale?.channel === "pos" || sale?.invoiceNumber?.startsWith("POS-") === true;

@@ -1219,6 +1219,14 @@ export const saleSettings = mysqlTable("saleSettings", {
   /** Valeur d'un point utilisé en remise (centimes). */
   loyaltyPointValueCents: int("loyaltyPointValueCents").notNull().default(1000),
   loyaltyMinRedeemPoints: int("loyaltyMinRedeemPoints").notNull().default(100),
+  /** Avoirs de monnaie : la monnaie qui ne peut pas être rendue devient un bon utilisable à la prochaine visite. */
+  changeVouchersEnabled: boolean("changeVouchersEnabled").notNull().default(false),
+  /** anonymous : au porteur ; optional : au nom du client s'il est connu ; required : client obligatoire. */
+  changeVoucherCustomerMode: mysqlEnum("changeVoucherCustomerMode", ["anonymous", "optional", "required"]).notNull().default("optional"),
+  /** Durée de validité en jours (vide : sans expiration). */
+  changeVoucherExpiryDays: int("changeVoucherExpiryDays"),
+  /** Un retour de marchandise peut être remboursé en avoir plutôt qu'en argent. */
+  changeVoucherOnReturns: boolean("changeVoucherOnReturns").notNull().default(true),
   /** Délai de paiement par défaut (jours) d'une vente à crédit. */
   defaultPaymentTermDays: int("defaultPaymentTermDays").notNull().default(30),
   /** Refuser un nouveau crédit tant que le client a une facture échue impayée. */
@@ -1260,7 +1268,7 @@ export const sales = mysqlTable("sales", {
   salesAgentId: int("salesAgentId"),
   cashierId: int("cashierId"),
   status: mysqlEnum("status", ["draft", "partial", "paid", "void"]).notNull().default("draft"),
-  paymentMethod: mysqlEnum("paymentMethod", ["cash", "card", "mobile_money", "bank_transfer", "credit"]).notNull().default("cash"),
+  paymentMethod: mysqlEnum("paymentMethod", ["cash", "card", "mobile_money", "bank_transfer", "credit", "voucher"]).notNull().default("cash"),
   amountPaidCents: int("amountPaidCents").notNull().default(0),
   subtotalCents: int("subtotalCents").notNull(),
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
@@ -1523,7 +1531,7 @@ export const salePayments = mysqlTable("salePayments", {
   id: int("id").autoincrement().primaryKey(),
   saleId: int("saleId").notNull(),
   offlineOperationId: varchar("offlineOperationId", { length: 80 }).unique(),
-  method: mysqlEnum("method", ["cash", "card", "mobile_money", "bank_transfer", "credit"]).notNull(),
+  method: mysqlEnum("method", ["cash", "card", "mobile_money", "bank_transfer", "credit", "voucher"]).notNull(),
   amountCents: int("amountCents").notNull(),
   /** Règlement de compte client qui a soldé cette vente (en tout ou partie). */
   customerPaymentId: int("customerPaymentId"),
@@ -1631,7 +1639,7 @@ export const saleReturns = mysqlTable("saleReturns", {
   creditNoteNumber: varchar("creditNoteNumber", { length: 60 }).notNull(),
   refundCents: int("refundCents").notNull(),
   costCents: int("costCents").notNull().default(0),
-  method: mysqlEnum("method", ["cash", "card", "mobile_money", "bank_transfer", "credit"]).notNull(),
+  method: mysqlEnum("method", ["cash", "card", "mobile_money", "bank_transfer", "credit", "voucher"]).notNull(),
   reason: varchar("reason", { length: 500 }),
   createdByUserId: int("createdByUserId").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
@@ -1929,3 +1937,45 @@ export const paymentApprovals = mysqlTable("paymentApprovals", {
   decisionNote: varchar("decisionNote", { length: 300 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => [index("payment_approvals_company_status_idx").on(table.companyId, table.status)]);
+
+/** Avoir (bon) remis au client : monnaie non rendue, retour remboursé en avoir ou geste commercial. Utilisable en une ou plusieurs fois. */
+export const changeVouchers = mysqlTable("changeVouchers", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  code: varchar("code", { length: 20 }).notNull(),
+  source: mysqlEnum("source", ["change", "return", "manual"]).notNull(),
+  initialCents: int("initialCents").notNull(),
+  balanceCents: int("balanceCents").notNull(),
+  status: mysqlEnum("status", ["active", "used", "cancelled"]).notNull().default("active"),
+  /** Avoir nominatif : seul ce client peut l'utiliser. */
+  customerId: int("customerId"),
+  warehouseId: int("warehouseId"),
+  /** Vente sur laquelle la monnaie n'a pas été rendue, ou vente retournée. */
+  saleId: int("saleId"),
+  saleReturnId: int("saleReturnId"),
+  expiresAt: timestamp("expiresAt"),
+  note: varchar("note", { length: 300 }),
+  issuedByUserId: int("issuedByUserId").notNull(),
+  cancelledAt: timestamp("cancelledAt"),
+  cancelledByUserId: int("cancelledByUserId"),
+  cancelReason: varchar("cancelReason", { length: 300 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [
+  uniqueIndex("change_vouchers_company_code_unique").on(table.companyId, table.code),
+  index("change_vouchers_company_status_idx").on(table.companyId, table.status),
+  index("change_vouchers_sale_idx").on(table.saleId),
+  index("change_vouchers_customer_idx").on(table.customerId),
+]);
+
+/** Utilisation d'un avoir en paiement d'une vente (un paiement « Avoir » de la vente). */
+export const changeVoucherUses = mysqlTable("changeVoucherUses", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  voucherId: int("voucherId").notNull(),
+  saleId: int("saleId").notNull(),
+  salePaymentId: int("salePaymentId"),
+  amountCents: int("amountCents").notNull(),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("change_voucher_uses_voucher_idx").on(table.voucherId), index("change_voucher_uses_sale_idx").on(table.saleId)]);

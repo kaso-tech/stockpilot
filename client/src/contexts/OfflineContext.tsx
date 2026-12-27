@@ -19,7 +19,7 @@ import { sessionAuthHeaders } from "@/lib/sessionAuth";
 import { formatCurrency } from "@/lib/format";
 
 type Discount = { type: "none" | "percent" | "fixed"; value: number };
-export type OfflinePayment = { method: "cash" | "card" | "mobile_money" | "bank_transfer" | "credit"; amountCents: number };
+export type OfflinePayment = { method: "cash" | "card" | "mobile_money" | "bank_transfer" | "credit" | "voucher"; amountCents: number; voucherCode?: string };
 export type OfflinePosDraft = { channel: "pos"; warehouseId: number; customerId: null; salesAgentId: null; cashierId: null; salesAgentSelectionMade: boolean; cashierSelectionMade: boolean; note: null; deliveryAddress: null; invoiceDiscount: Discount; applyVat?: boolean; vatRateBasisPoints?: number; items: Array<{ productId: number; productName: string; productReference: string; unitPriceCents: number; lineTotalCents: number; quantity: number; discount: Discount; vatRateBasisPoints?: number; serialNumbers?: string[]; packagingId?: number }> };
 export type OfflineInvoiceDraft = { channel: "invoice" | "quote"; warehouseId: number; customerId: number; salesAgentId: number | null; cashierId: number | null; salesAgentSelectionMade: boolean; cashierSelectionMade: boolean; note: null; deliveryAddress: string | null; deliveryFeeCents: number; invoiceDiscount: Discount; applyVat?: boolean; vatRateBasisPoints?: number; items: Array<{ productId: number; quantity: number; manualUnitPriceCents: number | null; discount: Discount; vatRateBasisPoints?: number; packagingId?: number }> };
 export type OfflineCheckout = { settlementMode: "full" | "partial"; payments: OfflinePayment[]; salesAgentId: number | null; cashierId: number | null; note: null };

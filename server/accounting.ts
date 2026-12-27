@@ -3,19 +3,21 @@ import { currentCurrencySymbol } from "./companyCurrency";
 export type Referential = "pcg" | "syscohada";
 type Account = { number: string; label: string };
 type EntryLine = { account: Account; aux?: { number: string; label: string }; debit: number; credit: number };
-type JournalEntry = { journal: "VE" | "CA" | "BQ"; date: string; pieceRef: string; label: string; lines: EntryLine[] };
+type JournalEntry = { journal: "VE" | "CA" | "BQ" | "OD"; date: string; pieceRef: string; label: string; lines: EntryLine[] };
 export type SaleRecord = {
   id: number; invoiceNumber: string; channel: "pos" | "invoice" | "quote"; status: "draft" | "partial" | "paid" | "void";
   customerId: number | null; customerName: string | null; totalCents: number; vatCents: number; deliveryFeeCents: number;
   amountPaidCents: number; returnedCents: number; createdAt: Date; voidedAt: Date | null; refundedAt: Date | null; creditNoteNumber: string | null;
 };
 export type ReturnRecord = { saleId: number; creditNoteNumber: string; refundCents: number; createdAt: Date };
+/** Monnaie non rendue remise en avoir : espèces gardées en caisse, dette envers le client. */
+export type ChangeVoucherRecord = { code: string; amountCents: number; createdAt: Date };
 export type PaymentRecord = { saleId: number; invoiceNumber: string; method: string; amountCents: number; createdAt: Date; customerId: number | null; customerName: string | null };
-export const ACCOUNTS: Record<Referential, Record<"customers" | "sales" | "delivery" | "vat" | "cash" | "bank", Account>> = {
-  pcg: { customers: { number: "411000", label: "Clients" }, sales: { number: "707000", label: "Ventes de marchandises" }, delivery: { number: "708500", label: "Ports et frais accessoires facturés" }, vat: { number: "445710", label: "TVA collectée" }, cash: { number: "531000", label: "Caisse" }, bank: { number: "512000", label: "Banque" } },
-  syscohada: { customers: { number: "411100", label: "Clients" }, sales: { number: "701100", label: "Ventes de marchandises" }, delivery: { number: "707100", label: "Produits accessoires (frais de livraison)" }, vat: { number: "443100", label: "TVA facturée sur ventes" }, cash: { number: "571100", label: "Caisse" }, bank: { number: "521100", label: "Banques" } },
+export const ACCOUNTS: Record<Referential, Record<"customers" | "sales" | "delivery" | "vat" | "cash" | "bank" | "vouchers", Account>> = {
+  pcg: { customers: { number: "411000", label: "Clients" }, sales: { number: "707000", label: "Ventes de marchandises" }, delivery: { number: "708500", label: "Ports et frais accessoires facturés" }, vat: { number: "445710", label: "TVA collectée" }, cash: { number: "531000", label: "Caisse" }, bank: { number: "512000", label: "Banque" }, vouchers: { number: "419100", label: "Clients - avoirs à utiliser" } },
+  syscohada: { customers: { number: "411100", label: "Clients" }, sales: { number: "701100", label: "Ventes de marchandises" }, delivery: { number: "707100", label: "Produits accessoires (frais de livraison)" }, vat: { number: "443100", label: "TVA facturée sur ventes" }, cash: { number: "571100", label: "Caisse" }, bank: { number: "521100", label: "Banques" }, vouchers: { number: "419100", label: "Clients, avances et avoirs reçus" } },
 };
-const METHOD_LABELS: Record<string, string> = { cash: "Espèces", card: "Carte", mobile_money: "Mobile money", bank_transfer: "Virement", credit: "Crédit client" };
+const METHOD_LABELS: Record<string, string> = { cash: "Espèces", card: "Carte", mobile_money: "Mobile money", bank_transfer: "Virement", credit: "Crédit client", voucher: "Avoir" };
 const STATUS_LABELS: Record<SaleRecord["status"], string> = { draft: "Non encaissée", partial: "Partiellement encaissée", paid: "Encaissée", void: "Annulée" };
 /** Les colonnes Cents suivent l’unité interne de StockPilot; l’affichage utilisateur passe par formatCurrency. */
 export function amount(cents: number, separator = ",") {
@@ -45,7 +47,7 @@ export function paymentsJournalCsv(payments: PaymentRecord[], dayOf: (date: Date
 function customerAux(record: { customerId: number | null; customerName: string | null }) {
   return record.customerId ? { number: `C${record.customerId}`, label: record.customerName ?? `Client ${record.customerId}` } : { number: "COMPTOIR", label: "Ventes comptoir" };
 }
-export function accountingEntries(input: { sales: SaleRecord[]; returns: ReturnRecord[]; payments: PaymentRecord[]; referential: Referential; dayOf: (date: Date) => string; inPeriod: (date: Date) => boolean }) {
+export function accountingEntries(input: { sales: SaleRecord[]; returns: ReturnRecord[]; payments: PaymentRecord[]; changeVouchers?: ChangeVoucherRecord[]; referential: Referential; dayOf: (date: Date) => string; inPeriod: (date: Date) => boolean }) {
   const accounts = ACCOUNTS[input.referential];
   const entries: JournalEntry[] = [];
   const saleLines = (sale: SaleRecord, sign: 1 | -1, cents?: number): EntryLine[] => {
@@ -77,19 +79,26 @@ export function accountingEntries(input: { sales: SaleRecord[]; returns: ReturnR
   }
   for (const payment of input.payments.filter(item => input.inPeriod(item.createdAt) && item.amountCents !== 0)) {
     const cash = payment.method === "cash";
-    const treasury = cash ? accounts.cash : accounts.bank;
+    const voucher = payment.method === "voucher";
+    const treasury = voucher ? accounts.vouchers : cash ? accounts.cash : accounts.bank;
     const value = Math.abs(payment.amountCents);
     const incoming = payment.amountCents > 0;
-    entries.push({ journal: cash ? "CA" : "BQ", date: input.dayOf(payment.createdAt), pieceRef: payment.invoiceNumber, label: `${incoming ? "Encaissement" : "Remboursement"} ${payment.invoiceNumber} (${METHOD_LABELS[payment.method] ?? payment.method})`, lines: [
+    entries.push({ journal: voucher ? "OD" : cash ? "CA" : "BQ", date: input.dayOf(payment.createdAt), pieceRef: payment.invoiceNumber, label: `${incoming ? "Encaissement" : "Remboursement"} ${payment.invoiceNumber} (${METHOD_LABELS[payment.method] ?? payment.method})`, lines: [
       { account: treasury, debit: incoming ? value : 0, credit: incoming ? 0 : value },
       { account: accounts.customers, aux: customerAux(payment), debit: incoming ? 0 : value, credit: incoming ? value : 0 },
+    ] });
+  }
+  for (const item of (input.changeVouchers ?? []).filter(row => input.inPeriod(row.createdAt) && row.amountCents > 0)) {
+    entries.push({ journal: "CA", date: input.dayOf(item.createdAt), pieceRef: item.code, label: `Monnaie rendue en avoir ${item.code}`, lines: [
+      { account: accounts.cash, debit: item.amountCents, credit: 0 },
+      { account: accounts.vouchers, debit: 0, credit: item.amountCents },
     ] });
   }
   return entries.sort((left, right) => left.date.localeCompare(right.date) || left.journal.localeCompare(right.journal));
 }
 export function fecFile(entries: JournalEntry[], validationDay: string) {
   const header = ["JournalCode", "JournalLib", "EcritureNum", "EcritureDate", "CompteNum", "CompteLib", "CompAuxNum", "CompAuxLib", "PieceRef", "PieceDate", "EcritureLib", "Debit", "Credit", "EcritureLet", "DateLet", "ValidDate", "Montantdevise", "Idevise"];
-  const journalLabels = { VE: "Ventes", CA: "Caisse", BQ: "Banque" };
+  const journalLabels = { VE: "Ventes", CA: "Caisse", BQ: "Banque", OD: "Opérations diverses" };
   const counters = new Map<string, number>();
   const compact = (day: string) => day.replaceAll("-", "");
   const clean = (text: string) => text.replace(/[\t\r\n|]/g, " ");

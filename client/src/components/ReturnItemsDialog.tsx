@@ -10,18 +10,24 @@ import { useOffline } from "@/contexts/OfflineContext";
 import { useEffect, useMemo, useState } from "react";
 import { parseSerialsJson } from "@shared/serials";
 import { toast } from "sonner";
+import { printVoucher } from "@/lib/voucherPrint";
 
 type Item = { id: number; productName: string; quantity: number; returnedQuantity?: number; lineTotalCents: number; serialsJson?: string | null; packagingName?: string | null; unitsPerPackage?: number | null };
-type Method = "cash" | "card" | "mobile_money" | "bank_transfer" | "credit";
+type Method = "cash" | "card" | "mobile_money" | "bank_transfer" | "credit" | "voucher";
 const methods: Array<{ value: Method; label: string }> = [
   { value: "cash", label: "Espèces" }, { value: "card", label: "Carte" },
   { value: "mobile_money", label: "Mobile money" }, { value: "bank_transfer", label: "Virement" },
   { value: "credit", label: "Avoir client" },
+  { value: "voucher", label: "Bon d’avoir (code à présenter)" },
 ];
 export function ReturnItemsDialog({ open, onOpenChange, saleId, items, defaultMethod, onDone }: {
   open: boolean; onOpenChange: (open: boolean) => void; saleId: number; items: Item[]; defaultMethod: Method; onDone: () => void;
 }) {
   const { isOnline } = useOffline();
+  // Bon d'avoir : seulement si le module est activé et autorisé pour les retours.
+  const { data: checkoutSettings } = trpc.commerce.settings.checkout.useQuery(undefined, { enabled: open, staleTime: 60_000 });
+  const voucherReturns = Boolean(checkoutSettings?.changeVouchersEnabled && checkoutSettings?.changeVoucherOnReturns);
+  const shownMethods = methods.filter(option => option.value !== "voucher" || voucherReturns);
   const [quantities, setQuantities] = useState<Record<number, number>>({});
   const [restock, setRestock] = useState<Record<number, boolean>>({});
   // Unités numérotées : le client rapporte un appareil précis (son IMEI).
@@ -37,6 +43,7 @@ export function ReturnItemsDialog({ open, onOpenChange, saleId, items, defaultMe
   const mutation = trpc.transactions.returnItems.useMutation({
     onSuccess: result => {
       toast.success(`Retour enregistré : avoir ${result.creditNoteNumber}, ${formatCurrency(result.refundCents)} remboursés${result.replayed ? " (requête déjà traitée)" : ""}.`);
+      if (result.voucher) { const voucher = result.voucher; toast.info(`Bon d’avoir ${voucher.code} de ${formatCurrency(voucher.amountCents)} à remettre au client.`, { duration: 20000, action: { label: "Imprimer", onClick: () => printVoucher({ ...voucher, source: "return" }, checkoutSettings ?? undefined, null) } }); }
       onOpenChange(false); onDone();
     }, onError: error => toast.error(error.message),
   });
@@ -63,7 +70,7 @@ export function ReturnItemsDialog({ open, onOpenChange, saleId, items, defaultMe
           </div>;
         })}
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-sm"><span className="mb-1 block text-xs text-muted-foreground">Remboursement par</span><select aria-label="Moyen de remboursement" value={method} onChange={event => setMethod(event.target.value as Method)} className="h-11 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{methods.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+          <label className="text-sm"><span className="mb-1 block text-xs text-muted-foreground">Remboursement par</span><select aria-label="Moyen de remboursement" value={method} onChange={event => setMethod(event.target.value as Method)} className="h-11 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{shownMethods.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
           <label className="text-sm"><span className="mb-1 block text-xs text-muted-foreground">Motif (facultatif)</span><Input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} placeholder="Article défectueux, erreur de commande…" /></label>
         </div>
         <p aria-live="polite" className="text-sm text-foreground">Estimation hors frais de livraison : <strong>{formatCurrency(estimate)}</strong>. La TVA/remise est répartie au prorata côté serveur.</p>

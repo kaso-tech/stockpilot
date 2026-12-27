@@ -5,6 +5,7 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   mobile_money: "Mobile money",
   bank_transfer: "Virement",
   credit: "Crédit client",
+  voucher: "Avoir",
 };
 
 export function paymentMethodLabel(method: string | null | undefined) {

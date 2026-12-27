@@ -104,7 +104,8 @@ export default function Invoices() {
     onError: error => toast.error(error.message),
   });
   const refund = trpc.transactions.refund.useMutation({
-    onSuccess: () => {
+    onSuccess: result => {
+      if (result.voucher) toast.info(`Bon d’avoir ${result.voucher.code} de ${formatCurrency(result.voucher.amountCents)} à remettre au client (page Avoirs pour l’imprimer).`, { duration: 20000 });
       utils.transactions.list.invalidate();
       utils.movements.list.invalidate();
       utils.products.invalidate();

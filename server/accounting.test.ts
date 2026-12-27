@@ -43,3 +43,15 @@ describe("journaux comptables", () => {
     expect(entriesAreBalanced(entries)).toBe(true);
   });
 });
+
+describe("avoirs de monnaie en comptabilité", () => {
+  it("passe l'avoir par le compte 419 et la monnaie gardée en caisse", () => {
+    const voucherPayment: PaymentRecord = { ...payment, method: "voucher", amountCents: 15_000 };
+    const entries = accountingEntries({ sales: [sale], returns: [], payments: [voucherPayment], changeVouchers: [{ code: "AV-ABCDEFGH", amountCents: 5_000, createdAt: date }], referential: "syscohada", dayOf, inPeriod: () => true });
+    expect(entriesAreBalanced(entries)).toBe(true);
+    const used = entries.find(entry => entry.journal === "OD")!;
+    expect(used.lines.find(line => line.account.number === "419100")?.debit).toBe(15_000);
+    const change = entries.find(entry => entry.pieceRef === "AV-ABCDEFGH")!;
+    expect(change.lines).toEqual([expect.objectContaining({ debit: 5_000 }), expect.objectContaining({ account: expect.objectContaining({ number: "419100" }), credit: 5_000 })]);
+  });
+});

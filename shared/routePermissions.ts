@@ -3,7 +3,7 @@ import { can, type Permission } from "./permissions";
 export function routePermission(path: string): Permission | null {
   const pathname = path.split("?")[0]!.replace(/\/$/, "") || "/";
   if (/^\/(factures\/nouvelle|devis\/nouveau|pos|tournees)(\/|$)/.test(pathname)) return "sales.create";
-  if (/^\/(factures|devis|tickets|commandes|promotions)(\/|$)/.test(pathname)) return "sales.view";
+  if (/^\/(factures|devis|tickets|commandes|promotions|avoirs)(\/|$)/.test(pathname)) return "sales.view";
   if (/^\/(clients|creances|relances|fidelite)(\/|$)/.test(pathname)) return "customers.view";
   if (/^\/produits(\/|$)/.test(pathname)) return "catalog.view";
   if (/^\/(categories|unites|fournisseurs|bons-commande|autorisations|reglementations)(\/|$)/.test(pathname)) return "catalog.manage";

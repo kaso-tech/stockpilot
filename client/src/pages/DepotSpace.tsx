@@ -8,7 +8,7 @@ import { trpc } from "@/lib/trpc";
 import { ArrowLeftRight, ClipboardCheck, Clock, FilePlus2, Lock, UserPlus, ReceiptText, ShoppingCart, TriangleAlert, Users } from "lucide-react";
 import { useLocation } from "wouter";
 
-const methodLabels: Record<string, string> = { cash: "Espèces", mobile_money: "Mobile money", card: "Carte", bank_transfer: "Virement", credit: "Crédit client" };
+const methodLabels: Record<string, string> = { cash: "Espèces", mobile_money: "Mobile money", card: "Carte", bank_transfer: "Virement", credit: "Crédit client", voucher: "Avoir" };
 
 function Panel({ title, icon: Icon, action, children }: { title: string; icon: typeof Users; action?: React.ReactNode; children: React.ReactNode }) {
   return <section className="overflow-hidden rounded-xl border border-border bg-card"><div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5"><p className="flex items-center gap-2 font-semibold text-foreground"><Icon className="h-4 w-4 text-primary" />{title}</p>{action}</div>{children}</section>;

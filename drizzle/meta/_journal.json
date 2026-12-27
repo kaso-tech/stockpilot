@@ -883,6 +883,13 @@
       "when": 1798308096330,
       "tag": "0125_company_country",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "5",
+      "when": 1798414552619,
+      "tag": "0126_change_vouchers",
+      "breakpoints": true
     }
   ]
 }

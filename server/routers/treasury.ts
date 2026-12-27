@@ -1,3 +1,4 @@
+import { changeVoucherCash } from "./changeVouchers";
 import { TRPCError } from "@trpc/server";
 import { and, eq, gte, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
@@ -32,7 +33,10 @@ async function actualBalances(db: Db, companyId: number | null, opening: typeof 
   const flows = { inflowCents: 0, outflowCents: 0 };
   const move = (account: TreasuryAccount | null, cents: number) => { if (!account || !cents) return; balances[account] += cents; if (cents > 0) flows.inflowCents += cents; else flows.outflowCents += -cents; };
   for (const row of payments) move(accountForMethod(row.method), row.amountCents);
-  for (const row of refunds) move(accountForMethod(row.method) ?? "cash", -row.amountCents);
+  // Remboursé en avoir : aucun argent ne sort.
+  for (const row of refunds) if (row.method !== "voucher") move(accountForMethod(row.method) ?? "cash", -row.amountCents);
+  // Monnaie rendue en avoir : l’argent reste en caisse.
+  for (const row of await changeVoucherCash(db, companyId, { from: since })) move("cash", row.amountCents);
   // Dépenses et paie n’ont pas de moyen enregistré : comptées en caisse (espèces).
   for (const row of expenseRows) move("cash", -row.amountCents);
   for (const row of payrollPayments) move("cash", -row.amountCents);

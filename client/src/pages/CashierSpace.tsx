@@ -21,7 +21,7 @@ import { useLocation } from "wouter";
 
 type QueueTicket = { id: number; invoiceNumber: string; queueNumber: number | null; holdLabel: string | null; queuedAt: Date | null; beingCollectedElsewhere: boolean; status: string; totalCents: number; amountPaidCents: number; balanceCents: number; createdAt: Date; customerName: string | null; sellerName: string | null; salesAgentId: number | null; cashierId: number | null; items: Array<{ productName: string; quantity: number; lineTotalCents: number }> };
 
-const methodLabels: Record<string, string> = { cash: "Espèces", mobile_money: "Mobile money", card: "Carte", bank_transfer: "Virement", credit: "Crédit client" };
+const methodLabels: Record<string, string> = { cash: "Espèces", mobile_money: "Mobile money", card: "Carte", bank_transfer: "Virement", credit: "Crédit client", voucher: "Avoir" };
 const toCents = (value: string) => Math.max(0, Math.round((Number(value.replace(/\s/g, "").replace(",", ".")) || 0) * 100));
 
 /** Espace caissier : tickets à encaisser, vente rapide et caisse du jour avec clôture. */

@@ -1,8 +1,10 @@
+import { issueVoucher, redeemVoucher } from "./changeVouchers";
+import { normalizeVoucherCode } from "@shared/changeVouchers";
 import { moneyLabel } from "../moneyLabel";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { agents, auditLogs, customers, documentSequences, productPackagings, productPriceTiers, products, remunerationProfiles, saleCommissions, saleItems, salePayments, saleReturnItems, saleReturns, saleSettings, sales, salesAgentWarehouseAssignments, stockAlerts, stockMovements, vatRatePresets } from "../../drizzle/schema";
+import { agents, auditLogs, customers, documentSequences, productPackagings, productPriceTiers, products, remunerationProfiles, saleCommissions, saleItems, salePayments, saleReturnItems, saleReturns, saleSettings, sales, salesAgentWarehouseAssignments, stockAlerts, stockMovements, vatRatePresets, changeVouchers } from "../../drizzle/schema";
 import { commissionCents, effectiveCustomerType, priceForCustomer, priceForQuantityTier } from "../commerceRules";
 import { getDb } from "../db";
 import { permissionProcedure, protectedProcedure, router } from "../_core/trpc";
@@ -42,10 +44,10 @@ import { companyTimezone, dayKey } from "../companyTime";
 import { assertSerialsAvailable, returnSoldSerials } from "../serials";
 import { MAX_SERIAL_LENGTH, MAX_SERIALS_PER_OPERATION, parseSerialsJson, warrantyEndDate } from "@shared/serials";
 
-const paymentMethod = z.enum(["cash", "card", "mobile_money", "bank_transfer", "credit"]);
+const paymentMethod = z.enum(["cash", "card", "mobile_money", "bank_transfer", "credit", "voucher"]);
 const discountInput = z.object({ type: z.enum(["none", "percent", "fixed"]), value: z.number().int().min(0).max(MAX_CENTS) }).superRefine((value, ctx) => { if (value.type === "percent" && value.value > MAX_DISCOUNT_BASIS_POINTS) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Le pourcentage de remise est invalide." }); });
 const itemInput = z.object({ productId: z.number().int().positive(), /** Ligne de commande client livrée (facture de livraison). */ customerOrderItemId: z.number().int().positive().nullable().optional(), quantity: quantitySchema({ max: MAX_QUANTITY }), manualUnitPriceCents: z.number().int().positive().max(MAX_CENTS).nullable().optional(), discount: discountInput.default({ type: "none", value: 0 }), /** Produit à numéros de série : unités choisies au panier (IMEI scanné…). */ serialNumbers: z.array(z.string().max(MAX_SERIAL_LENGTH)).max(MAX_SERIALS_PER_OPERATION).optional(), /** Vente par conditionnement (carton…) : quantité en unités de base, multiple du conditionnement ; le prix manuel est alors celui du conditionnement. */ packagingId: z.number().int().positive().nullable().optional() });
-const paymentInput = z.object({ method: paymentMethod, amountCents: z.number().int().positive().max(MAX_CENTS) });
+const paymentInput = z.object({ method: paymentMethod, amountCents: z.number().int().positive().max(MAX_CENTS), /** Paiement par avoir : code du bon présenté. */ voucherCode: z.string().trim().max(30).optional() });
 const agentSelection = z.object({ salesAgentId: z.number().int().positive().nullable(), cashierId: z.number().int().positive().nullable(), salesAgentSelectionMade: z.boolean().optional().default(false), cashierSelectionMade: z.boolean().optional().default(false) });
 
 async function dbOrThrow() {
@@ -137,6 +139,7 @@ export const transactionsRouter = router({
     if (ctx.user.companyId == null) throw new TRPCError({ code: "FORBIDDEN", message: "Une entreprise active est requise pour émettre un avoir." });
     const db = await dbOrThrow();
     let creditNoteNumber = "";
+    let refundVoucher: { code: string; amountCents: number; expiresAt: Date | null } | null = null;
     await db.transaction(async tx => {
       const sale = (await tx.select().from(sales).where(and(eq(sales.id, input.saleId), companyScope(sales.companyId, ctx.user.companyId))).limit(1).for("update"))[0];
       if (!sale) throw new TRPCError({ code: "NOT_FOUND", message: "Facture introuvable." });
@@ -171,6 +174,8 @@ export const transactionsRouter = router({
       }
       const method = input.method ?? sale.paymentMethod;
       await tx.insert(salePayments).values({ saleId: sale.id, method, amountCents: -sale.amountPaidCents, createdByUserId: ctx.user.id });
+      // Remboursement en avoir : le client repart avec un bon au lieu de l’argent.
+      if (method === "voucher") refundVoucher = await issueVoucher(tx, ctx.user, { source: "return", amountCents: sale.amountPaidCents, customerId: sale.customerId ?? null, warehouseId: sale.warehouseId ?? null, saleId: sale.id });
       const commissions = await tx.select().from(saleCommissions).where(eq(saleCommissions.saleId, sale.id));
       const commissionTotals = new Map<string, { row: typeof commissions[number]; cents: number }>();
       for (const row of commissions) {
@@ -185,7 +190,7 @@ export const transactionsRouter = router({
       await syncLoyalty(tx, ctx.user.companyId, sale.id, ctx.user.id);
       await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Remboursement", entityType: "Facture", entityId: String(sale.id), detail: `Facture ${sale.invoiceNumber} remboursée pour ${moneyLabel(sale.amountPaidCents)} (avoir ${creditNoteNumber}) ; stock réintégré et commissions contrepassées.` });
     });
-    return { success: true, creditNoteNumber };
+    return { success: true, creditNoteNumber, voucher: refundVoucher as { code: string; amountCents: number; expiresAt: Date | null } | null };
   }),
   returnItems: permissionProcedure("sales.refund").input(z.object({
     saleId: z.number().int().positive(),
@@ -207,7 +212,8 @@ export const transactionsRouter = router({
       const existing = (await tx.select().from(saleReturns).where(and(companyScope(saleReturns.companyId, ctx.user.companyId), eq(saleReturns.requestKey, input.requestKey))).limit(1))[0];
       if (existing) {
         if (existing.saleId !== sale.id || existing.requestFingerprint !== fingerprint) throw new TRPCError({ code: "CONFLICT", message: "Cette clé de requête a déjà été utilisée pour un retour différent." });
-        return { creditNoteNumber: existing.creditNoteNumber, refundCents: existing.refundCents, fullyReturned: sale.status === "void", replayed: true };
+        const replayedVoucher = (await tx.select({ code: changeVouchers.code, amountCents: changeVouchers.initialCents, expiresAt: changeVouchers.expiresAt }).from(changeVouchers).where(and(companyScope(changeVouchers.companyId, ctx.user.companyId), eq(changeVouchers.saleReturnId, existing.id))).limit(1))[0] ?? null;
+        return { creditNoteNumber: existing.creditNoteNumber, refundCents: existing.refundCents, fullyReturned: sale.status === "void", replayed: true, voucher: replayedVoucher };
       }
       if (sale.status !== "paid" || sale.channel === "quote") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Seule une vente intégralement encaissée peut faire l’objet d’un retour partiel." });
       if (ctx.user.role === "seller") {
@@ -250,6 +256,7 @@ export const transactionsRouter = router({
       }
       await recordSaleReturnContainers(tx, ctx.user, { saleId: sale.id, saleReturnId: returnId, customerId: sale.customerId ?? null, warehouseId: warehouse.id, lines: calculation.returned.map(line => ({ productId: line.item.productId, quantity: line.quantity })) });
       if (refundCents > 0) await tx.insert(salePayments).values({ saleId: sale.id, method, amountCents: -refundCents, createdByUserId: ctx.user.id });
+      const voucher = method === "voucher" && refundCents > 0 ? await issueVoucher(tx, ctx.user, { source: "return", amountCents: refundCents, customerId: sale.customerId ?? null, warehouseId: warehouse.id, saleId: sale.id, saleReturnId: returnId }) : null;
       const commissionRows = await tx.select().from(saleCommissions).where(eq(saleCommissions.saleId, sale.id));
       const commissionsByBeneficiary = new Map<string, { row: typeof commissionRows[number]; earned: number; reversed: number }>();
       for (const row of commissionRows) {
@@ -266,7 +273,7 @@ export const transactionsRouter = router({
       }
       await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Retour", entityType: "Facture", entityId: String(sale.id), detail: `Retour ${creditNoteNumber} sur ${sale.invoiceNumber} : ${calculation.returned.reduce((sum, line) => sum + line.quantity, 0)} article(s), ${moneyLabel(refundCents)} remboursés.` });
       await syncLoyalty(tx, ctx.user.companyId, sale.id, ctx.user.id);
-      return { creditNoteNumber, refundCents, fullyReturned: calculation.fullyReturned, replayed: false };
+      return { creditNoteNumber, refundCents, fullyReturned: calculation.fullyReturned, replayed: false, voucher: voucher ? { code: voucher.code, amountCents: voucher.amountCents, expiresAt: voucher.expiresAt } : null };
     });
   }),
   createDraft: protectedProcedure.input(z.object({ /** Points de fidélité du client utilisés en remise. */ loyaltyPoints: z.number().int().min(0).max(100_000_000).optional(), /** Livraison d’une commande client : la facture reprend ses lignes au prix convenu. */ customerOrderId: z.number().int().positive().optional(), /** Documents présentés pour des produits réglementés (rangés dans la fiche du client). */ authorizationDocuments: z.array(authorizationDocumentInput).max(10).optional(), channel: z.enum(["pos", "invoice", "quote"]), customerId: z.number().int().positive().nullable(), warehouseId: z.number().int().positive().optional(), note: z.string().trim().max(1000).nullable(), deliveryAddress: z.string().trim().max(1500).nullable().optional(), deliveryFeeCents: z.number().int().min(0).max(MAX_CENTS).default(0), applyVat: z.boolean().optional(), vatRateBasisPoints: z.number().int().min(0).max(MAX_DISCOUNT_BASIS_POINTS).optional(), items: z.array(itemInput).min(1).max(MAX_LINE_ITEMS), invoiceDiscount: discountInput.default({ type: "none", value: 0 }), replacesSaleId: z.number().int().positive().optional(), offlineOperationId: z.string().trim().min(8).max(80).optional(), posStage: z.enum(["parked", "queued"]).optional(), holdLabel: z.string().trim().max(80).nullable().optional() }).merge(agentSelection)).mutation(async ({ ctx, input }) => {
@@ -416,9 +423,9 @@ export const transactionsRouter = router({
     });
     return created!;
   }),
-  checkout: permissionProcedure("sales.create").input(z.object({ /** Encaissement du livreur pendant une tournée. */ deliveryRunId: z.number().int().positive().optional(), saleId: z.number().int().positive(), settlementMode: z.enum(["full", "partial"]), payments: z.array(paymentInput).min(1), note: z.string().trim().max(1000).nullable().optional(), offlineOperationId: z.string().trim().min(8).max(80).optional(), /** Ticket envoyé en caisse : articles remis au client par le caissier au moment du paiement. */ handedOver: z.boolean().optional() }).merge(agentSelection)).mutation(async ({ ctx, input }) => {
+  checkout: permissionProcedure("sales.create").input(z.object({ /** Encaissement du livreur pendant une tournée. */ deliveryRunId: z.number().int().positive().optional(), saleId: z.number().int().positive(), settlementMode: z.enum(["full", "partial"]), payments: z.array(paymentInput).min(1), note: z.string().trim().max(1000).nullable().optional(), offlineOperationId: z.string().trim().min(8).max(80).optional(), /** Ticket envoyé en caisse : articles remis au client par le caissier au moment du paiement. */ handedOver: z.boolean().optional(), /** Monnaie non rendue : part de la monnaie remise en avoir (espèces reçues déclarées). */ changeVoucher: z.object({ amountCents: z.number().int().positive().max(MAX_CENTS), cashTenderedCents: z.number().int().positive().max(MAX_CENTS) }).optional() }).merge(agentSelection)).mutation(async ({ ctx, input }) => {
     const db = await dbOrThrow();
-    let result: { status: "partial" | "paid"; amountPaidCents: number; balanceCents: number } | null = null;
+    let result: { status: "partial" | "paid"; amountPaidCents: number; balanceCents: number; changeVoucher?: { code: string; amountCents: number; expiresAt: Date | null } | null } | null = null;
     await db.transaction(async tx => {
       const sale = (await tx.select().from(sales).where(and(eq(sales.id, input.saleId), companyScope(sales.companyId, ctx.user.companyId))).limit(1))[0];
       if (!sale || sale.status === "void" || sale.channel === "quote") throw new TRPCError({ code: "NOT_FOUND", message: "Vente encaissable introuvable." });
@@ -437,6 +444,15 @@ export const transactionsRouter = router({
       if (sale.channel === "pos" && input.settlementMode !== "full") throw new TRPCError({ code: "BAD_REQUEST", message: "Le POS requiert un règlement intégral." });
       const settings = (await tx.select().from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
       try { assertPaymentMethodsEnabled(input.payments.map(payment => payment.method), settings); } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Moyen de paiement invalide." }); }
+      const voucherPayments = input.payments.filter(payment => payment.method === "voucher");
+      if (voucherPayments.some(payment => !payment.voucherCode)) throw new TRPCError({ code: "BAD_REQUEST", message: "Saisissez le code de l’avoir présenté." });
+      if (new Set(voucherPayments.map(payment => normalizeVoucherCode(payment.voucherCode) ?? payment.voucherCode)).size !== voucherPayments.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Un même avoir ne peut être saisi qu’une fois." });
+      if (input.offlineOperationId && (voucherPayments.length || input.changeVoucher)) throw new TRPCError({ code: "BAD_REQUEST", message: "Les avoirs nécessitent une connexion." });
+      if (input.changeVoucher) {
+        const cashPaid = input.payments.filter(payment => payment.method === "cash").reduce((sum, payment) => sum + payment.amountCents, 0);
+        if (!cashPaid) throw new TRPCError({ code: "BAD_REQUEST", message: "La monnaie en avoir ne concerne qu’un paiement en espèces." });
+        if (input.changeVoucher.cashTenderedCents < cashPaid + input.changeVoucher.amountCents) throw new TRPCError({ code: "BAD_REQUEST", message: "L’avoir dépasse la monnaie à rendre." });
+      }
       let settlement: ReturnType<typeof settlementResult>;
       try { settlement = settlementResult(remainingBefore, input.settlementMode, input.payments.map(payment => payment.amountCents)); } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Règlement invalide." }); }
       if (input.deliveryRunId) await assertRunCheckout(tx, ctx.user, input.deliveryRunId, sale.id);
@@ -468,7 +484,12 @@ export const transactionsRouter = router({
         const beneficiaries = [{ type: "user" as const, id: sale.sellerUserId }, ...(assigned.salesAgentId ? [{ type: "agent" as const, id: assigned.salesAgentId }] : []), ...(assigned.cashierId ? [{ type: "agent" as const, id: assigned.cashierId }] : [])];
         for (const beneficiary of beneficiaries) { const profile = profiles.find((item: any) => item.beneficiaryType === beneficiary.type && item.beneficiaryId === beneficiary.id); if (profile) { const value = commissionCents({ remunerationMode: profile.remunerationMode, commissionBasis: profile.commissionBasis, rateBasisPoints: profile.rateBasisPoints, invoiceRevenueCents: sale.totalCents, invoiceNetProfitCents: sale.netProfitCents }); if (value > 0) await tx.insert(saleCommissions).values({ saleId: sale.id, beneficiaryType: beneficiary.type, beneficiaryId: beneficiary.id, commissionBasis: profile.commissionBasis, rateBasisPoints: profile.rateBasisPoints, commissionCents: value }); } }
       }
-      for (let index = 0; index < input.payments.length; index += 1) { const payment = input.payments[index]!; await tx.insert(salePayments).values({ saleId: sale.id, offlineOperationId: index === 0 ? input.offlineOperationId : undefined, method: payment.method, amountCents: payment.amountCents, deliveryRunId: input.deliveryRunId ?? null, createdByUserId: ctx.user.id }); }
+      for (let index = 0; index < input.payments.length; index += 1) {
+        const payment = input.payments[index]!;
+        const inserted = await tx.insert(salePayments).values({ saleId: sale.id, offlineOperationId: index === 0 ? input.offlineOperationId : undefined, method: payment.method, amountCents: payment.amountCents, deliveryRunId: input.deliveryRunId ?? null, createdByUserId: ctx.user.id });
+        if (payment.method === "voucher") await redeemVoucher(tx, ctx.user, { code: payment.voucherCode!, amountCents: payment.amountCents, saleId: sale.id, saleCustomerId: sale.customerId ?? null, salePaymentId: Number(inserted[0].insertId) });
+      }
+      const changeVoucher = input.changeVoucher ? await issueVoucher(tx, ctx.user, { source: "change", amountCents: input.changeVoucher.amountCents, customerId: sale.customerId ?? null, warehouseId: saleWarehouse.id, saleId: sale.id }) : null;
       // Comptes clients : au premier encaissement (seul moment où la dette naît), plafond, suspension et retards
       // sont contrôlés sur ce qui reste dû (solde + moyen « Crédit »), et l'échéance est fixée.
       if (isFirstCollection) {
@@ -479,7 +500,7 @@ export const transactionsRouter = router({
       const status = settlement.status;
       await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Encaissement", entityType: "Vente", entityId: String(sale.id), detail: `${settlement.paidCents} encaissé sur ${sale.invoiceNumber} (${status === "paid" ? "soldée" : "partielle"})` });
       await syncLoyalty(tx, ctx.user.companyId, sale.id, ctx.user.id);
-      result = { status, amountPaidCents, balanceCents: Math.max(0, sale.totalCents - (sale.returnedCents ?? 0) - amountPaidCents) };
+      result = { status, amountPaidCents, balanceCents: Math.max(0, sale.totalCents - (sale.returnedCents ?? 0) - amountPaidCents), changeVoucher: changeVoucher ? { code: changeVoucher.code, amountCents: changeVoucher.amountCents, expiresAt: changeVoucher.expiresAt } : null };
     });
     return result!;
   }),

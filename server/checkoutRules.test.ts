@@ -6,7 +6,7 @@ describe("règles d’encaissement de l’interface", () => {
     expect(isPosCheckout({ invoiceNumber: "POS-20260822-001" })).toBe(true);
     expect(isPosCheckout({ channel: "invoice", invoiceNumber: "FAC-20260822-001" })).toBe(false);
   });
-  it("ne préremplit rien avant la sélection d’un moyen", () => expect(blankCheckoutAmounts).toEqual({ cash: "", card: "", mobile_money: "", bank_transfer: "", credit: "" }));
+  it("ne préremplit rien avant la sélection d’un moyen", () => expect(blankCheckoutAmounts).toEqual({ cash: "", card: "", mobile_money: "", bank_transfer: "", credit: "", voucher: "" }));
   it("préremplit le premier moyen sélectionné avec le montant intégral", () => {
     expect(distributeIntegralPayment(["cash"], blankCheckoutAmounts, 10000).cash).toBe("100");
   });

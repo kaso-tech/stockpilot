@@ -1,3 +1,4 @@
+import { changeVoucherCash } from "./changeVouchers";
 import { TRPCError } from "@trpc/server";
 import { and, between, desc, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
@@ -39,12 +40,13 @@ async function loadPeriod(db: any, companyId: number | null, warehouseId: number
   const customerNames = new Map<number, string>(customerRows.map((row: { id: number; name: string }) => [row.id, row.name]));
   const salesData: SaleRecord[] = saleRows.map((sale: any) => ({ ...sale, customerName: sale.customerId ? customerNames.get(sale.customerId) ?? null : null }));
   const payments: PaymentRecord[] = paymentRows.map((row: any) => ({ ...row, customerName: row.customerId ? customerNames.get(row.customerId) ?? null : null }));
-  return { sales: salesData, returns: returnRows, payments, inPeriod };
+  const changeVoucherRows = await changeVoucherCash(db, companyId, { from: start, to: end, warehouseId });
+  return { sales: salesData, returns: returnRows, payments, inPeriod, changeVouchers: changeVoucherRows };
 }
 export async function daySummary(db: any, companyId: number | null, warehouseId: number, businessDay: string, timezone: string) {
   const period = await loadPeriod(db, companyId, warehouseId, businessDay, businessDay, timezone);
   const dayPayments = period.payments.filter(payment => period.inPeriod(payment.createdAt));
-  const totals: Record<string, number> = { cash: 0, card: 0, mobile_money: 0, bank_transfer: 0, credit: 0 };
+  const totals: Record<string, number> = { cash: 0, card: 0, mobile_money: 0, bank_transfer: 0, credit: 0, voucher: 0 };
   for (const payment of dayPayments) totals[payment.method] = (totals[payment.method] ?? 0) + payment.amountCents;
   // Consignes d'emballages encaissées ou remboursées : hors chiffre d'affaires, mais bien dans le tiroir.
   const { start, end } = utcWindow(businessDay, businessDay);
@@ -52,7 +54,10 @@ export async function daySummary(db: any, companyId: number | null, warehouseId:
   const containerDeposits: Record<string, number> = { cash: 0, card: 0, mobile_money: 0, bank_transfer: 0 };
   for (const row of depositRows as Array<{ method: string; depositCents: number }>) { containerDeposits[row.method] = (containerDeposits[row.method] ?? 0) + row.depositCents; totals[row.method] = (totals[row.method] ?? 0) + row.depositCents; }
   const containerDepositCents = Object.values(containerDeposits).reduce((sum, value) => sum + value, 0);
-  return { businessDay, totals, containerDeposits, containerDepositCents, documentCount: new Set(dayPayments.map(payment => payment.saleId)).size, totalCents: dayPayments.reduce((sum, payment) => sum + payment.amountCents, 0) + containerDepositCents };
+  // Monnaie rendue en avoir : l’argent reste dans le tiroir (attendu en espèces), le client repart avec un bon.
+  const changeVoucherCents = period.changeVouchers.filter((row: { createdAt: Date }) => period.inPeriod(row.createdAt)).reduce((sum: number, row: { amountCents: number }) => sum + row.amountCents, 0);
+  totals.cash += changeVoucherCents;
+  return { businessDay, totals, changeVoucherCents, containerDeposits, containerDepositCents, documentCount: new Set(dayPayments.map(payment => payment.saleId)).size, totalCents: dayPayments.reduce((sum, payment) => sum + payment.amountCents, 0) + containerDepositCents + changeVoucherCents };
 }
 function isDuplicateKey(error: unknown) {
   const candidate = error as { code?: string; errno?: number; cause?: { code?: string; errno?: number } };
