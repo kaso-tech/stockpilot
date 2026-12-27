@@ -1,3 +1,4 @@
+import { VariantSalesPanel } from "@/components/VariantSalesPanel";
 import { EmptyState, PageHeader, Panel, StatCard, StatGrid } from "@/components/page";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { VariantModelDialog } from "@/components/VariantModelDialog";
@@ -105,6 +106,7 @@ export default function ProductModel() {
         </li>)}
       </ul>
     </Panel>
+    <VariantSalesPanel modelId={data.model.id} axes={axes} warehouseId={scope === "all" ? undefined : Number(scope)} />
     {canManage && <div className="flex justify-end"><Button variant="ghost" className="text-destructive" onClick={() => setUngrouping(true)}>Dissoudre le modèle</Button></div>}
 
     {template && <VariantModelDialog open={adding} onClose={() => setAdding(false)} onDone={() => setAdding(false)} existing={{ id: data.model.id, name: data.model.name, baseReference: data.model.baseReference, axes, variants, productType: template.productType, purchasePriceCents: template.purchasePriceCents, retailPriceCents: template.retailPriceCents }} />}

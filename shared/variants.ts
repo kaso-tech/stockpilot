@@ -167,3 +167,35 @@ export function commonNamePrefix(names: readonly string[]): string {
   }
   return prefix.join(" ").replace(/[\s\-–—·,]+$/, "");
 }
+
+export type VariantSalesRow = { id: number; sold: number; stock: number };
+export type VariantPerformance = VariantSalesRow & {
+  /** Ventes moyennes par jour sur la période. */
+  dailyRate: number;
+  /** Jours de vente couverts par le stock actuel (null : aucune vente sur la période). */
+  daysOfStock: number | null;
+  /** Quantité à commander pour couvrir `coverDays` jours de ventes. */
+  suggested: number;
+  status: "best" | "low" | "dormant" | "out" | "normal";
+};
+
+/**
+ * Lecture des ventes d'un modèle variante par variante : meilleure vente, bientôt en rupture (moins d'une semaine
+ * de stock), stock qui dort (aucune vente sur la période), et quantité à commander pour couvrir `coverDays` jours.
+ */
+export function variantPerformance(rows: readonly VariantSalesRow[], days: number, coverDays = 30): VariantPerformance[] {
+  const period = Math.max(1, days);
+  const best = Math.max(0, ...rows.map(row => row.sold));
+  return rows.map(row => {
+    const sold = Math.max(0, row.sold);
+    const stock = Math.max(0, row.stock);
+    const dailyRate = sold / period;
+    const daysOfStock = dailyRate > 0 ? Math.floor(stock / dailyRate) : null;
+    const suggested = dailyRate > 0 ? Math.max(0, Math.ceil(dailyRate * coverDays - stock)) : 0;
+    const status: VariantPerformance["status"] = sold === 0 ? (stock > 0 ? "dormant" : "normal")
+      : stock <= 0 ? "out"
+      : daysOfStock !== null && daysOfStock < 7 ? "low"
+      : sold === best ? "best" : "normal";
+    return { ...row, sold, stock, dailyRate, daysOfStock, suggested, status };
+  });
+}

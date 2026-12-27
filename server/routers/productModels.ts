@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { and, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { auditLogs, products, productModels, saleItems, sales, saleSettings, stockMovements, warehouses, warehouseStocks } from "../../drizzle/schema";
-import { isCompleteVariant, mergeAxes, MAX_VARIANTS_PER_MODEL, normalizeVariantAxes, variantKey, variantLabel, variantProductName, totalsByValue, type VariantAxis, type VariantStockRow, type VariantValues } from "@shared/variants";
+import { isCompleteVariant, mergeAxes, MAX_VARIANTS_PER_MODEL, normalizeVariantAxes, variantKey, variantLabel, variantProductName, totalsByValue, variantPerformance, type VariantAxis, type VariantStockRow, type VariantValues } from "@shared/variants";
 import { assertProductTypeAllowed, hidesPurchaseCosts, resolveCatalogRefs, syncStockAlert } from "../catalogHelpers";
 import { companyScope } from "../companyScope";
 import { getDb } from "../db";
@@ -124,6 +124,8 @@ async function renameVariants(tx: any, companyId: number | null, model: { id: nu
     if (name !== variant.name) await tx.update(products).set({ name }).where(eq(products.id, variant.id));
   }
 }
+
+type VariantPerformanceRows = Array<ReturnType<typeof variantPerformance>[number] & { reference: string; variantValues: VariantValues | null; label: string; revenueCents: number; lastSoldAt: Date | null; unit: string }>;
 
 export const productModelsRouter = router({
   /** Modèle et ses variantes, avec le stock par entrepôt. */
@@ -297,6 +299,32 @@ export const productModelsRouter = router({
    * Stock et ventes cumulés par taille, couleur… sur tous les modèles (« combien de XL au total ? »).
    * Portée : un entrepôt, ou tous ceux du compte.
    */
+  /** Ventes d'un modèle variante par variante sur la période : quantités, chiffre d'affaires, couverture et commande conseillée. */
+  performance: permissionProcedure("stock.view").input(z.object({ id: z.number().int().positive(), days: z.number().int().min(1).max(365).default(30), warehouseId: z.number().int().positive().optional(), coverDays: z.number().int().min(1).max(180).default(30) })).query(async ({ ctx, input }) => {
+    const db = await requireDb();
+    const companyId = ctx.user.companyId;
+    const model = await loadModel(db, companyId, input.id);
+    let ids: number[] | null;
+    if (input.warehouseId) { await assertSellerWarehouseAccess(db, ctx.user, input.warehouseId, { permission: "view_stock" }); ids = [input.warehouseId]; }
+    else ids = await assignedWarehouseIds(db, ctx.user);
+    const variants = await modelVariants(db, companyId, model.id);
+    if (!variants.length || (ids && !ids.length)) return { days: input.days, coverDays: input.coverDays, rows: [] as VariantPerformanceRows };
+    const variantIds = variants.map((variant: { id: number }) => variant.id);
+    const since = new Date(Date.now() - input.days * 86_400_000);
+    const [stockRows, soldRows] = await Promise.all([
+      ids ? db.select({ productId: warehouseStocks.productId, quantity: sql<number>`coalesce(sum(${warehouseStocks.quantity}), 0)` }).from(warehouseStocks).where(and(companyScope(warehouseStocks.companyId, companyId), inArray(warehouseStocks.warehouseId, ids), inArray(warehouseStocks.productId, variantIds))).groupBy(warehouseStocks.productId) : Promise.resolve([] as Array<{ productId: number; quantity: number }>),
+      db.select({ productId: saleItems.productId, sold: sql<number>`coalesce(sum(${saleItems.quantity} - ${saleItems.returnedQuantity}), 0)`, revenue: sql<number>`coalesce(sum(${saleItems.lineTotalCents}), 0)`, lastSoldAt: sql<Date | null>`max(${sales.createdAt})` }).from(saleItems).innerJoin(sales, eq(sales.id, saleItems.saleId))
+        .where(and(companyScope(sales.companyId, companyId), inArray(sales.status, ["paid", "partial"]), gte(sales.createdAt, since), inArray(saleItems.productId, variantIds), ...(ids ? [inArray(sales.warehouseId, ids)] : []))).groupBy(saleItems.productId),
+    ]);
+    const stockOf = new Map(stockRows.map(row => [row.productId, Number(row.quantity)]));
+    const soldOf = new Map(soldRows.map(row => [row.productId, row]));
+    const computed = variantPerformance(variants.map((variant: any) => ({ id: variant.id, sold: Number(soldOf.get(variant.id)?.sold ?? 0), stock: ids ? stockOf.get(variant.id) ?? 0 : Number(variant.quantity) })), input.days, input.coverDays);
+    return {
+      days: input.days, coverDays: input.coverDays,
+      rows: (variants as any[]).map((variant: any, index: number) => ({ ...computed[index]!, reference: variant.reference, variantValues: variant.variantValues as VariantValues | null, label: variantLabel(model.axes, variant.variantValues), revenueCents: Number(soldOf.get(variant.id)?.revenue ?? 0), lastSoldAt: soldOf.get(variant.id)?.lastSoldAt ?? null, unit: variant.unit as string })) as VariantPerformanceRows,
+    };
+  }),
+
   stockByValue: permissionProcedure("stock.view").input(z.object({ warehouseId: z.number().int().positive().optional(), categoryId: z.number().int().positive().optional(), days: z.number().int().min(1).max(365).default(30) })).query(async ({ ctx, input }) => {
     const db = await requireDb();
     const companyId = ctx.user.companyId;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCompleteVariant, mergeAxes, normalizeVariantAxes, valueCode, variantCombinations, variantKey, variantLabel, variantProductName, variantReference, totalsByValue, guessAxisValue, commonNamePrefix } from "./variants";
+import { isCompleteVariant, mergeAxes, normalizeVariantAxes, valueCode, variantCombinations, variantKey, variantLabel, variantProductName, variantReference, totalsByValue, guessAxisValue, commonNamePrefix, variantPerformance } from "./variants";
 
 const axes = [{ id: "t", name: "Taille", values: ["S", "M"] }, { id: "c", name: "Couleur", values: ["Noir", "Bleu marine"] }];
 
@@ -66,5 +66,17 @@ describe("regroupement de produits existants", () => {
   it("propose le début commun des noms comme nom du modèle", () => {
     expect(commonNamePrefix(["T-shirt col V noir M", "T-shirt col V blanc L"])).toBe("T-shirt col V");
     expect(commonNamePrefix(["Riz", "Sucre"])).toBe("");
+  });
+});
+
+describe("ventes par variante", () => {
+  it("repère meilleure vente, rupture proche, rupture, stock dormant et quantité à commander", () => {
+    const [best, low, out, dormant] = variantPerformance([
+      { id: 1, sold: 60, stock: 40 }, { id: 2, sold: 30, stock: 5 }, { id: 3, sold: 10, stock: 0 }, { id: 4, sold: 0, stock: 12 },
+    ], 30, 30);
+    expect(best).toMatchObject({ status: "best", daysOfStock: 20, suggested: 20 });
+    expect(low).toMatchObject({ status: "low", daysOfStock: 5, suggested: 25 });
+    expect(out).toMatchObject({ status: "out", suggested: 10 });
+    expect(dormant).toMatchObject({ status: "dormant", daysOfStock: null, suggested: 0 });
   });
 });
