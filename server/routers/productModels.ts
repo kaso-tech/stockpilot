@@ -373,6 +373,43 @@ export const productModelsRouter = router({
   /** Produits vendus seuls qui peuvent être rattachés à un modèle. */
   attachable: permissionProcedure("catalog.manage").query(async ({ ctx }) => {
     const db = await requireDb();
-    return db.select({ id: products.id, name: products.name, reference: products.reference }).from(products).where(and(companyScope(products.companyId, ctx.user.companyId), isNull(products.modelId), ne(products.productType, "service"))).orderBy(products.name);
+    return db.select({ id: products.id, name: products.name, reference: products.reference, category: products.category, unit: products.unit, quantity: products.quantity, retailPriceCents: products.retailPriceCents, productType: products.productType }).from(products).where(and(companyScope(products.companyId, ctx.user.companyId), isNull(products.modelId), ne(products.productType, "service"), eq(products.soldByRecipe, false))).orderBy(products.name);
+  }),
+
+  /** Regroupe des produits vendus seuls en un modèle : chacun devient une variante (stock, ventes, référence intacts). */
+  groupProducts: permissionProcedure("catalog.manage").input(z.object({
+    name: z.string().trim().min(2).max(160),
+    baseReference: z.string().trim().min(1).max(60),
+    axes: z.array(axisInput).min(1).max(5),
+    items: z.array(z.object({ productId: z.number().int().positive(), values: valuesInput })).min(2).max(MAX_VARIANTS_PER_MODEL),
+  })).mutation(async ({ ctx, input }) => {
+    const db = await requireDb();
+    const axes = checkedAxes(input.axes);
+    return db.transaction(async tx => {
+      await assertVariantsEnabled(tx, ctx.user.companyId);
+      const ids = input.items.map(item => item.productId);
+      if (new Set(ids).size !== ids.length) throw bad("Un produit est choisi deux fois.");
+      const rows = await tx.select().from(products).where(and(companyScope(products.companyId, ctx.user.companyId), inArray(products.id, ids))).for("update");
+      if (rows.length !== ids.length) throw new TRPCError({ code: "NOT_FOUND", message: "Un des produits est introuvable." });
+      const keys = new Set<string>();
+      for (const item of input.items) {
+        const product = rows.find((row: { id: number }) => row.id === item.productId)!;
+        if (product.modelId) throw bad(`${product.name} fait déjà partie d’un modèle.`);
+        if (product.productType === "service") throw bad(`${product.name} est un service : il ne peut pas être une variante.`);
+        if (product.soldByRecipe) throw bad(`${product.name} est vendu selon sa recette : il ne peut pas être une variante.`);
+        if (!isCompleteVariant(axes, item.values)) throw bad(`${product.name} : choisissez une valeur pour chaque axe (${axes.map(axis => axis.name).join(", ")}).`);
+        const key = variantKey(axes, item.values);
+        if (keys.has(key)) throw bad(`Deux produits correspondent à la même variante « ${variantLabel(axes, item.values)} ».`);
+        keys.add(key);
+      }
+      const inserted = await tx.insert(productModels).values({ companyId: ctx.user.companyId!, name: input.name, baseReference: input.baseReference, axes });
+      const modelId = Number(inserted[0].insertId);
+      for (const item of input.items) {
+        const values = Object.fromEntries(axes.map(axis => [axis.id, item.values[axis.id]!]));
+        await tx.update(products).set({ modelId, variantValues: values, name: variantProductName(input.name, axes, values) }).where(eq(products.id, item.productId));
+      }
+      await audit(tx, ctx.user.companyId, ctx.user.id, "Création", modelId, `Modèle ${input.name} créé en regroupant ${input.items.length} produits : ${rows.map((row: { reference: string }) => row.reference).join(", ")}`);
+      return { id: modelId };
+    });
   }),
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCompleteVariant, mergeAxes, normalizeVariantAxes, valueCode, variantCombinations, variantKey, variantLabel, variantProductName, variantReference, totalsByValue } from "./variants";
+import { isCompleteVariant, mergeAxes, normalizeVariantAxes, valueCode, variantCombinations, variantKey, variantLabel, variantProductName, variantReference, totalsByValue, guessAxisValue, commonNamePrefix } from "./variants";
 
 const axes = [{ id: "t", name: "Taille", values: ["S", "M"] }, { id: "c", name: "Couleur", values: ["Noir", "Bleu marine"] }];
 
@@ -51,5 +51,20 @@ describe("totalsByValue", () => {
     expect(size.values[0]).toMatchObject({ outOfStock: 1 });
     expect(size.values[1]).toMatchObject({ low: 1 });
     expect(result.find(axis => axis.name === "Couleur")!.values).toEqual([expect.objectContaining({ value: "Rouge", quantity: 5, variants: 2 })]);
+  });
+});
+
+describe("regroupement de produits existants", () => {
+  const size = { id: "t", name: "Taille", values: ["S", "M", "L", "XL"] };
+  const color = { id: "c", name: "Couleur", values: ["Noir", "Bleu marine"] };
+  it("devine la valeur mot à mot, la plus longue d'abord", () => {
+    expect(guessAxisValue(size, "T-shirt noir XL")).toBe("XL");
+    expect(guessAxisValue(size, "T-shirt Marine")).toBeNull();
+    expect(guessAxisValue(color, "Polo bleu marine M")).toBe("Bleu marine");
+    expect(guessAxisValue(size, "Polo", "POLO-NOIR-M")).toBe("M");
+  });
+  it("propose le début commun des noms comme nom du modèle", () => {
+    expect(commonNamePrefix(["T-shirt col V noir M", "T-shirt col V blanc L"])).toBe("T-shirt col V");
+    expect(commonNamePrefix(["Riz", "Sucre"])).toBe("");
   });
 });

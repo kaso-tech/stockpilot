@@ -142,3 +142,28 @@ export function totalsByValue(rows: readonly VariantStockRow[]): AxisTotals[] {
     values: Array.from(entry.values.entries()).sort(([left], [right]) => (entry.order.get(left) ?? 999) - (entry.order.get(right) ?? 999)).map(([, totals]) => totals),
   })).sort((left, right) => right.models - left.models);
 }
+
+const words = (text: string) => fold(text).split(/[^a-z0-9]+/).filter(Boolean);
+
+/**
+ * Valeur d'un axe devinée dans le nom ou la référence d'un produit : « T-shirt noir M » → Couleur « Noir », Taille « M ».
+ * Compare mot à mot (« M » ne correspond pas à « Marine ») ; la valeur la plus longue l'emporte (« XL » plutôt que « L »).
+ */
+export function guessAxisValue(axis: VariantAxis, ...texts: string[]): string | null {
+  const tokens = texts.flatMap(words).join(" ");
+  const matches = axis.values.filter(value => { const parts = words(value); return parts.length > 0 && ` ${tokens} `.includes(` ${parts.join(" ")} `); });
+  return matches.sort((left, right) => right.length - left.length)[0] ?? null;
+}
+
+/** Début commun des noms (« T-shirt col V noir M », « T-shirt col V blanc L » → « T-shirt col V »). */
+export function commonNamePrefix(names: readonly string[]): string {
+  if (!names.length) return "";
+  const split = names.map(name => name.trim().split(/\s+/));
+  const prefix: string[] = [];
+  for (let index = 0; index < split[0]!.length; index++) {
+    const word = split[0]![index]!;
+    if (!split.every(parts => parts[index]?.toLocaleLowerCase("fr") === word.toLocaleLowerCase("fr"))) break;
+    prefix.push(word);
+  }
+  return prefix.join(" ").replace(/[\s\-–—·,]+$/, "");
+}
