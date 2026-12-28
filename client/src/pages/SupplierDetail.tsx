@@ -1,3 +1,4 @@
+import { internationalPhone } from "@shared/phone";
 import { DuplicateAlert, useDuplicateCheck } from "@/components/DuplicateAlert";
 import { ContainerBalanceCard } from "@/components/ContainerOperationDialog";
 import { useActiveWarehouse } from "@/contexts/ActiveWarehouseContext";
@@ -49,6 +50,7 @@ export default function SupplierDetail() {
   const utils = trpc.useUtils();
   const { data: suppliers = [], isLoading } = trpc.suppliers.list.useQuery();
   const { data: catalogProducts = [] } = trpc.products.list.useQuery();
+  const { data: companyIdentity } = trpc.commerce.settings.get.useQuery(undefined, { staleTime: 300_000 });
   // Les services n'ont pas de stock : ni achat, ni transfert, ni mouvement.
   const products = useMemo(() => catalogProducts.filter(product => product.productType !== "service"), [catalogProducts]);
   const { data: movements = [] } = trpc.movements.list.useQuery();
@@ -74,7 +76,7 @@ export default function SupplierDetail() {
 
   if (isLoading) return <div className="mx-auto max-w-[1500px] py-24 text-center text-sm text-faint">Chargement du fournisseur…</div>;
   if (!supplier) return <MissingSupplier onBack={() => setLocation("/fournisseurs")} />;
-  const phoneDigits = (supplier.phone || "").replace(/[^\d]/g, "");
+  const phoneDigits = internationalPhone(supplier.phone, (companyIdentity as { companyCountry?: string } | undefined)?.companyCountry) ?? "";
   const setQuantity = (productId: number, next: number) => setQuantities(current => ({ ...current, [productId]: Math.max(0, Math.floor(next) || 0) }));
   const startOrder = () => { if (!selectedLines.length) return toast.error("Sélectionnez au moins un produit à commander."); createOrder.mutate({ supplierId, warehouseId: activeWarehouseId ?? undefined, notes: notes.trim() || null, expectedDeliveryDate: expectedDeliveryDate ? new Date(`${expectedDeliveryDate}T12:00:00`) : null, items: selectedLines }); };
   const shareOrder = async (order: PurchaseOrder, channel: "whatsapp" | "email") => {

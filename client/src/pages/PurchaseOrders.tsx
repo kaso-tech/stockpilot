@@ -69,7 +69,7 @@ export default function PurchaseOrders() {
   const [deliveryFeeInput, setDeliveryFeeInput] = useState("");
   const [notes, setNotes] = useState("");
   const create = trpc.purchaseOrders.create.useMutation({
-    onSuccess: async result => { await utils.purchaseOrders.list.invalidate(); toast.success("Bon de commande créé."); setCreateOpen(false); setLocation(`/bons-commande/${result.id}`); },
+    onSuccess: async result => { await utils.purchaseOrders.list.invalidate(); toast.success("Bon de commande créé."); setCreateOpen(false); setLocation(`/bons-commande/${result.id}?origine=bons&envoyer=1`); },
     onError: error => toast.error(error.message),
   });
   const typedOrders = orders as Order[];

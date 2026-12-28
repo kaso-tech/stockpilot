@@ -5,10 +5,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fileToBase64 } from "@/lib/emailDocument";
+import { internationalPhone } from "@shared/phone";
 import { documentShareLink, documentShareMessage, type DocumentShareChannel } from "@/lib/documentShare";
 import { trpc } from "@/lib/trpc";
 import { ChevronDown, Mail, MessageCircle, Send, Smartphone } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 type DocumentSendMenuProps = {
@@ -22,10 +23,18 @@ type DocumentSendMenuProps = {
   documentKind?: "sale" | "purchaseOrder";
   getPdfFile?: () => File;
   onDelivered?: () => void;
+  /** Message proposé (sinon message générique « Veuillez trouver votre … »). */
+  defaultMessage?: string;
+  /** Pays de l'entreprise : indicatif ajouté aux numéros saisis sans indicatif. */
+  countryCode?: string | null;
+  /** Bouton « WhatsApp » affiché à côté du menu, qui ouvre directement l'aperçu WhatsApp. */
+  whatsappButton?: boolean;
+  /** Ouvre l'aperçu WhatsApp dès l'affichage (ex. juste après la création du document). */
+  autoOpenWhatsapp?: boolean;
 };
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
-export function DocumentSendMenu({ documentLabel, documentNumber, total, customerName, customerPhone, customerEmail, documentId, documentKind, getPdfFile, onDelivered }: DocumentSendMenuProps) {
+export function DocumentSendMenu({ documentLabel, documentNumber, total, customerName, customerPhone, customerEmail, documentId, documentKind, getPdfFile, onDelivered, defaultMessage, countryCode, whatsappButton, autoOpenWhatsapp }: DocumentSendMenuProps) {
   const [channel, setChannel] = useState<DocumentShareChannel | null>(null);
   const [message, setMessage] = useState("");
   const [subject, setSubject] = useState("");
@@ -34,7 +43,8 @@ export function DocumentSendMenu({ documentLabel, documentNumber, total, custome
   const sendSale = trpc.documents.sendSale.useMutation();
   const sendPurchaseOrder = trpc.documents.sendPurchaseOrder.useMutation();
   const sending = sendSale.isPending || sendPurchaseOrder.isPending;
-  const start = (next: DocumentShareChannel) => { setChannel(next); setSubject(`${documentLabel} ${documentNumber}`); setMessage(documentShareMessage({ documentLabel, documentNumber, customerName, total })); };
+  const start = (next: DocumentShareChannel) => { setChannel(next); setSubject(`${documentLabel} ${documentNumber}`); setMessage(defaultMessage ?? documentShareMessage({ documentLabel, documentNumber, customerName, total })); };
+  useEffect(() => { if (autoOpenWhatsapp) start("whatsapp"); }, [autoOpenWhatsapp]); // eslint-disable-line react-hooks/exhaustive-deps
   const fallbackEmail = async (file: File | undefined) => {
     if (!customerEmail) return toast.error("L’adresse e-mail du destinataire est manquante.");
     if (file && navigator.canShare?.({ files: [file] })) {
@@ -71,9 +81,9 @@ export function DocumentSendMenu({ documentLabel, documentNumber, total, custome
       return;
     }
     downloadPdf(file);
-    const link = documentShareLink("whatsapp", { phone: customerPhone, email: customerEmail, subject, message: `${message}\n\n📎 ${file.name}` });
-    if (link) window.open(link, "_blank", "noopener,noreferrer");
-    toast.info(link ? "Le PDF est téléchargé : glissez-le dans la conversation WhatsApp qui vient de s’ouvrir." : "Le PDF est téléchargé. Ajoutez le numéro du client pour ouvrir WhatsApp directement.", { duration: 10_000 });
+    const link = documentShareLink("whatsapp", { phone: customerPhone, email: customerEmail, subject, message: `${message}\n\n📎 ${file.name}`, countryCode });
+    if (link) { window.open(link, "_blank", "noopener,noreferrer"); onDelivered?.(); }
+    toast.info(link ? "Le PDF est téléchargé : glissez-le dans la conversation WhatsApp qui vient de s’ouvrir." : "Le PDF est téléchargé. Ajoutez le numéro du destinataire pour ouvrir WhatsApp directement.", { duration: 10_000 });
     setChannel(null);
   };
   const downloadPdf = (file: File) => {
@@ -100,10 +110,11 @@ export function DocumentSendMenu({ documentLabel, documentNumber, total, custome
       }
       return;
     }
-    const link = documentShareLink(channel, { phone: customerPhone, email: customerEmail, subject, message });
-    if (!link) return toast.error("Le numéro de téléphone du destinataire est manquant.");
+    const link = documentShareLink(channel, { phone: customerPhone, email: customerEmail, subject, message, countryCode });
+    if (!link) return toast.error("Le numéro de téléphone du destinataire est manquant ou incomplet.");
     if (channel === "whatsapp") window.open(link, "_blank", "noopener,noreferrer"); else window.location.href = link;
+    onDelivered?.();
     setChannel(null);
   };
-  return <><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline"><Send className="mr-2 h-4 w-4" />Envoyer<ChevronDown className="ml-2 h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => start("whatsapp")}><MessageCircle className="mr-2 h-4 w-4 text-success" />{getPdfFile ? "WhatsApp + PDF" : "WhatsApp"}</DropdownMenuItem><DropdownMenuItem onSelect={() => start("sms")}><Smartphone className="mr-2 h-4 w-4 text-info" />SMS</DropdownMenuItem><DropdownMenuItem onSelect={() => start("email")}><Mail className="mr-2 h-4 w-4 text-primary" />E-mail + PDF</DropdownMenuItem></DropdownMenuContent></DropdownMenu><Dialog open={Boolean(channel)} onOpenChange={open => !open && !sending && setChannel(null)}><DialogContent><DialogHeader><DialogTitle>Prévisualiser l’envoi</DialogTitle></DialogHeader><div className="space-y-4"><div className="rounded-lg bg-muted/50 px-3 py-2 text-sm">{channel === "email" ? customerEmail || "E-mail non renseigné" : customerPhone || "Téléphone non renseigné"}</div>{channel === "email" && <div className="space-y-2"><Label htmlFor="document-email-subject">Objet</Label><Input id="document-email-subject" value={subject} maxLength={200} onChange={event => setSubject(event.target.value)} /></div>}{channel === "whatsapp" && getPdfFile && <label className="flex items-start gap-2 rounded-lg border border-border px-3 py-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={withPdf} onChange={event => setWithPdf(event.target.checked)} /><span><span className="font-medium text-foreground">Joindre le PDF</span><span className="block text-xs text-muted-foreground">Sur téléphone, choisissez WhatsApp puis le client dans le partage. Sur ordinateur, le PDF est téléchargé et la conversation s’ouvre : glissez-y le fichier.</span></span></label>}<div className="space-y-2"><Label htmlFor="document-send-message">Message</Label><Textarea id="document-send-message" rows={7} maxLength={5000} value={message} onChange={event => setMessage(event.target.value)} /></div></div><DialogFooter><Button variant="outline" disabled={sending} onClick={() => setChannel(null)}>Annuler</Button><Button disabled={sending} onClick={send}><Send className="mr-2 h-4 w-4" />{sending ? "Envoi…" : channel === "whatsapp" ? (withPdf && getPdfFile ? "Envoyer le PDF" : "Ouvrir WhatsApp") : channel === "sms" ? "Ouvrir SMS" : "Envoyer par e-mail"}</Button></DialogFooter></DialogContent></Dialog></>;
+  return <>{whatsappButton && <Button onClick={() => start("whatsapp")} className="bg-success text-white hover:bg-success/90"><MessageCircle className="mr-2 h-4 w-4" />Envoyer sur WhatsApp</Button>}<DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline"><Send className="mr-2 h-4 w-4" />Envoyer<ChevronDown className="ml-2 h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => start("whatsapp")}><MessageCircle className="mr-2 h-4 w-4 text-success" />{getPdfFile ? "WhatsApp + PDF" : "WhatsApp"}</DropdownMenuItem><DropdownMenuItem onSelect={() => start("sms")}><Smartphone className="mr-2 h-4 w-4 text-info" />SMS</DropdownMenuItem><DropdownMenuItem onSelect={() => start("email")}><Mail className="mr-2 h-4 w-4 text-primary" />E-mail + PDF</DropdownMenuItem></DropdownMenuContent></DropdownMenu><Dialog open={Boolean(channel)} onOpenChange={open => !open && !sending && setChannel(null)}><DialogContent><DialogHeader><DialogTitle>Prévisualiser l’envoi</DialogTitle></DialogHeader><div className="space-y-4"><div className="rounded-lg bg-muted/50 px-3 py-2 text-sm">{channel === "email" ? customerEmail || "E-mail non renseigné" : customerPhone ? (() => { const number = internationalPhone(customerPhone, countryCode); return number ? `+${number}` : `${customerPhone} (numéro incomplet)`; })() : "Téléphone non renseigné : WhatsApp vous laissera choisir le contact."}</div>{channel === "email" && <div className="space-y-2"><Label htmlFor="document-email-subject">Objet</Label><Input id="document-email-subject" value={subject} maxLength={200} onChange={event => setSubject(event.target.value)} /></div>}{channel === "whatsapp" && getPdfFile && <label className="flex items-start gap-2 rounded-lg border border-border px-3 py-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={withPdf} onChange={event => setWithPdf(event.target.checked)} /><span><span className="font-medium text-foreground">Joindre le PDF</span><span className="block text-xs text-muted-foreground">Sur téléphone, choisissez WhatsApp puis le destinataire dans le partage. Sur ordinateur, le PDF est téléchargé et la conversation s’ouvre : glissez-y le fichier.</span></span></label>}<div className="space-y-2"><Label htmlFor="document-send-message">Message</Label><Textarea id="document-send-message" rows={7} maxLength={5000} value={message} onChange={event => setMessage(event.target.value)} /></div></div><DialogFooter><Button variant="outline" disabled={sending} onClick={() => setChannel(null)}>Annuler</Button><Button disabled={sending} onClick={send}><Send className="mr-2 h-4 w-4" />{sending ? "Envoi…" : channel === "whatsapp" ? (withPdf && getPdfFile ? "Envoyer le PDF" : "Ouvrir WhatsApp") : channel === "sms" ? "Ouvrir SMS" : "Envoyer par e-mail"}</Button></DialogFooter></DialogContent></Dialog></>;
 }

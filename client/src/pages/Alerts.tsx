@@ -61,7 +61,7 @@ export default function Alerts() {
       toast.success(`${created.length} bon(s) de commande créé(s) en brouillon.`);
       void utils.purchaseOrders.list.invalidate();
       setOrderOpen(false);
-      setLocation(created.length === 1 ? `/bons-commande/${created[0]}` : "/bons-commande");
+      setLocation(created.length === 1 ? `/bons-commande/${created[0]}?origine=bons&envoyer=1` : "/bons-commande");
     } catch (error) {
       toast.error(`${created.length ? `${created.length} bon(s) créé(s), puis : ` : ""}${error instanceof Error ? error.message : "Création impossible."}`);
       if (created.length) void utils.purchaseOrders.list.invalidate();
