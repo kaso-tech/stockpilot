@@ -72,6 +72,9 @@ const SettingsLots = lazy(() => import("./pages/SettingsModuleConfig").then(modu
 const SettingsCredit = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsCredit })));
 const SettingsReminders = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsReminders })));
 const SettingsLoyalty = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsLoyalty })));
+const SettingsAttendance = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsAttendance })));
+const Attendance = lazy(() => import("./pages/Attendance"));
+const AttendanceKiosk = lazy(() => import("./pages/AttendanceKiosk"));
 const SettingsVouchers = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsVouchers })));
 const ChangeVouchers = lazy(() => import("./pages/ChangeVouchers"));
 const SettingsNotifications = lazy(() => import("./pages/SettingsNotifications"));
@@ -166,6 +169,7 @@ function DashboardRouter() {
         <Route path={"/parametres/modules/relances"} component={SettingsReminders} />
         <Route path={"/parametres/modules/fidelite"} component={SettingsLoyalty} />
         <Route path={"/parametres/modules/avoirs"} component={SettingsVouchers} />
+        <Route path={"/parametres/modules/pointage"} component={SettingsAttendance} />
         {/* Anciennes adresses des réglages, conservées pour les favoris. */}
         <Route path={"/parametres/types-produits"}><Redirect to="/parametres/modules" /></Route>
         <Route path={"/parametres/catalogue-stock"}><Redirect to="/parametres/modules" /></Route>
@@ -215,6 +219,8 @@ function DashboardRouter() {
         <Route path={"/promotions"} component={Promotions} />
         <Route path={"/fidelite"} component={Promotions} />
         <Route path={"/avoirs"} component={ChangeVouchers} />
+        <Route path={"/pointage/borne"} component={AttendanceKiosk} />
+        <Route path={"/pointage"} component={Attendance} />
         <Route path={"/tournees"} component={DeliveryRuns} />
         <Route path={"/tournees/:id"} component={DeliveryRunDetail} />
         <Route path={"/commandes/nouvelle"} component={CustomerOrderForm} />

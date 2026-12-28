@@ -110,6 +110,7 @@ import {
   Factory,
   HandCoins,
   Ticket,
+  Clock3,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useEffect, useState } from "react";
@@ -129,7 +130,7 @@ const menuSections: MenuSection[] = [
   { label: "Catalogue", items: [{ icon: PackageSearch, label: "Produits", path: "/produits" }, { icon: Boxes, label: "Catégories", path: "/categories" }, { icon: Ruler, label: "Unités", path: "/unites" }, { icon: Tags, label: "Étiquettes", path: "/etiquettes" }, { icon: ShieldCheck, label: "Réglementations", path: "/reglementations" }, { icon: Factory, label: "Production", path: "/production" }] },
   { label: "Stock", items: [{ icon: Warehouse, label: "Entrepôts", path: "/entrepots" }, { icon: ArrowLeftRight, label: "Mouvements", path: "/mouvements" }, { icon: ArrowLeftRight, label: "Transferts", path: "/transferts-stock" }, { icon: ClipboardCheck, label: "Inventaires", path: "/inventaires" }, { icon: CalendarClock, label: "Péremptions", path: "/peremptions" }, { icon: ScanBarcode, label: "Numéros de série", path: "/numeros-serie" }, { icon: Layers, label: "Stock par variante", path: "/stock-variantes" }, { icon: Package, label: "Consignes", path: "/consignes" }] },
   { label: "Achats", items: [{ icon: Truck, label: "Fournisseurs", path: "/fournisseurs" }, { icon: FileText, label: "Bons de commande", path: "/bons-commande" }] },
-  { label: "Équipe & finance", items: [{ icon: UsersRound, label: "Équipe & paie", path: "/agents" }, { icon: WalletCards, label: "Dépenses", path: "/depenses" }, { icon: CalendarClock, label: "À payer", path: "/echeances" }, { icon: Landmark, label: "Trésorerie", path: "/tresorerie" }, { icon: WalletCards, label: "Caisse & comptabilité", path: "/comptabilite" }] },
+  { label: "Équipe & finance", items: [{ icon: UsersRound, label: "Équipe & paie", path: "/agents" }, { icon: Clock3, label: "Pointage", path: "/pointage" }, { icon: WalletCards, label: "Dépenses", path: "/depenses" }, { icon: CalendarClock, label: "À payer", path: "/echeances" }, { icon: Landmark, label: "Trésorerie", path: "/tresorerie" }, { icon: WalletCards, label: "Caisse & comptabilité", path: "/comptabilite" }] },
   { label: "Administration", items: [{ icon: Archive, label: "Import & export", path: "/donnees" }, { icon: CloudUpload, label: "Synchronisation", path: "/synchronisation" }, { icon: DatabaseBackup, label: "Sauvegardes", path: "/sauvegardes" }, { icon: ClipboardList, label: "Journal", path: "/journal" }, { icon: SlidersHorizontal, label: "Paramètres", path: "/parametres" }] },
 ];
 
@@ -255,12 +256,17 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   if (isDepotManager || sellerRules?.sellerCanCorrectStock) sellerAllowedPaths.add("/mouvements");
   // « Mes gains » : pour tout compte rattaché à une fiche de l’équipe (vendeur, agent, caissier, autre fonction).
   const { data: earningsSummary } = trpc.myEarnings.summary.useQuery(undefined, { enabled: Boolean(user), staleTime: 60_000 });
+  const { data: attendanceSettings } = trpc.attendance.settings.useQuery(undefined, { enabled: Boolean(user), staleTime: 120_000, retry: false });
+  const attendanceVisible = Boolean(attendanceSettings?.enabled && (attendanceSettings.canReport || attendanceSettings.canClockOthers || attendanceSettings.selfMember || (attendanceSettings.kioskEnabled && attendanceSettings.scope)));
   const earningsItem = { icon: Wallet, label: "Mes gains", path: "/mes-gains" };
+  // Pointage : dans « Mon compte » pour les rôles à menu restreint (vendeur, caissier, agent) qui pointent ou font pointer.
+  const limitedRole = user?.role === "seller" || user?.role === "cashier" || user?.role === "agent";
   const withEarnings = (sections: MenuSection[]): MenuSection[] => {
-    if (!earningsSummary) return sections;
+    const extra = [...(earningsSummary ? [earningsItem] : []), ...(limitedRole && attendanceVisible ? [{ icon: Clock3, label: "Pointage", path: "/pointage" }] : [])];
+    if (!extra.length) return sections;
     const account = sections.find(section => section.label === "Mon compte");
-    if (account) return sections.map(section => section === account ? { ...section, items: [earningsItem, ...section.items] } : section);
-    return [...sections, { label: "Mon compte", items: [earningsItem] }];
+    if (account) return sections.map(section => section === account ? { ...section, items: [...extra, ...section.items] } : section);
+    return [...sections, { label: "Mon compte", items: extra }];
   };
   const sellerMenuSections: MenuSection[] = [
     ...menuSections.map(section => ({ ...section, items: section.items.filter(item => sellerAllowedPaths.has(item.path)).map(item => item.path === "/" ? { ...item, label: isDepotManager ? "Mon dépôt" : "Ma journée" } : item) })).filter(section => section.items.length > 0),
@@ -295,7 +301,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const { data: voucherSettings } = trpc.changeVouchers.settings.useQuery(undefined, { enabled: Boolean(user), staleTime: 120_000, retry: false });
   const { data: authorizationSummary } = trpc.authorizations.summary.useQuery(undefined, { enabled: Boolean(user) && canOpenRoute(user?.role, "/reglementations", user?.permissions), refetchInterval: 600_000, staleTime: 120_000 });
   const { data: productTypeInfo } = trpc.productTypes.get.useQuery(undefined, { enabled: Boolean(user) && user?.role !== "cashier" && user?.role !== "agent", staleTime: 300_000 });
-  const hiddenPaths = new Set([...(warehouseReady && singleWarehouse && warehouses.length === 1 ? ["/transferts-stock", "/pilotage-entrepots"] : []), ...(expirySummary?.enabled ? [] : ["/peremptions"]), ...(authorizationSummary?.enabled ? [] : ["/reglementations"]), ...(containerSettings?.enabled ? [] : ["/consignes"]), ...(productionSettings?.enabled ? [] : ["/production"]), ...(creditSettings?.enabled ? [] : ["/creances"]), ...(orderSettings?.enabled ? [] : ["/commandes"]), ...(runSettings?.enabled ? [] : ["/tournees"]), ...(reminderSettings?.enabled ? [] : ["/relances"]), ...(promoSettings?.promotionsEnabled ? [] : ["/promotions"]), ...(promoSettings?.loyalty.enabled ? [] : ["/fidelite"]), ...(voucherSettings?.enabled ? [] : ["/avoirs"]), ...(productTypeInfo?.variantsEnabled || productTypeInfo?.modelCount ? [] : ["/stock-variantes"]), ...(productTypeInfo?.enabled.includes("serial") || productTypeInfo?.usage?.serial ? [] : ["/numeros-serie"])]);
+  const hiddenPaths = new Set([...(warehouseReady && singleWarehouse && warehouses.length === 1 ? ["/transferts-stock", "/pilotage-entrepots"] : []), ...(expirySummary?.enabled ? [] : ["/peremptions"]), ...(authorizationSummary?.enabled ? [] : ["/reglementations"]), ...(containerSettings?.enabled ? [] : ["/consignes"]), ...(productionSettings?.enabled ? [] : ["/production"]), ...(creditSettings?.enabled ? [] : ["/creances"]), ...(orderSettings?.enabled ? [] : ["/commandes"]), ...(runSettings?.enabled ? [] : ["/tournees"]), ...(reminderSettings?.enabled ? [] : ["/relances"]), ...(promoSettings?.promotionsEnabled ? [] : ["/promotions"]), ...(promoSettings?.loyalty.enabled ? [] : ["/fidelite"]), ...(voucherSettings?.enabled ? [] : ["/avoirs"]), ...(attendanceVisible ? [] : ["/pointage"]), ...(productTypeInfo?.variantsEnabled || productTypeInfo?.modelCount ? [] : ["/stock-variantes"]), ...(productTypeInfo?.enabled.includes("serial") || productTypeInfo?.usage?.serial ? [] : ["/numeros-serie"])]);
   const visibleMenuSections = hiddenPaths.size ? baseMenuSections.map(section => ({ ...section, items: section.items.filter(item => !hiddenPaths.has(item.path)) })).filter(section => section.items.length) : baseMenuSections;
   const visibleMenuItems = visibleMenuSections.flatMap(section => section.items);
   // Barre du bas (téléphone) : uniquement des pages que le menu du rôle autorise déjà.

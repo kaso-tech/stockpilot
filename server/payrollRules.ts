@@ -22,12 +22,18 @@ export function computedPayrollAmounts(profile: Profile, commissionCents: number
 }
 
 /** Net à payer d’une ligne (jamais négatif). */
-export function payrollLineNet(line: { fixedCents: number; commissionCents: number; allowanceCents: number; bonusCents: number; deductionCents: number }) {
-  return Math.max(0, line.fixedCents + line.commissionCents + line.allowanceCents + line.bonusCents - line.deductionCents);
+export function payrollLineNet(line: { fixedCents: number; commissionCents: number; allowanceCents: number; bonusCents: number; deductionCents: number; absenceDeductionCents?: number | null }) {
+  return Math.max(0, line.fixedCents + line.commissionCents + line.allowanceCents + line.bonusCents - line.deductionCents - (line.absenceDeductionCents ?? 0));
+}
+
+/** Retenue d'absence : part du salaire fixe correspondant aux jours prévus non travaillés. */
+export function absenceDeductionCents(fixedCents: number, absentDays: number, plannedDays: number) {
+  if (fixedCents <= 0 || absentDays <= 0 || plannedDays <= 0) return 0;
+  return Math.min(fixedCents, Math.round(fixedCents * Math.min(absentDays, plannedDays) / plannedDays));
 }
 
 export type EarningsStatus = "estimate" | "draft" | "validated";
-type EarningsLine = { fixedCents: number; commissionCents: number; allowanceCents: number; bonusCents: number; deductionCents: number; note?: string | null };
+type EarningsLine = { fixedCents: number; commissionCents: number; allowanceCents: number; bonusCents: number; deductionCents: number; absenceDeductionCents?: number | null; note?: string | null };
 
 /**
  * Gains d’un membre pour un mois, avec la même source que « Paie du mois » : la ligne de paie si la paie
@@ -43,7 +49,7 @@ export function memberEarnings(input: { line: EarningsLine | null; runStatus: "d
     commissionCents: base.commissionCents,
     allowanceCents: base.allowanceCents,
     bonusCents: base.bonusCents,
-    deductionCents: base.deductionCents,
+    deductionCents: base.deductionCents + (base.absenceDeductionCents ?? 0),
     note: base.note ?? null,
     netCents,
     paidCents: input.paidCents,

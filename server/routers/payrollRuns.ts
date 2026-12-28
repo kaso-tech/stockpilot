@@ -6,7 +6,8 @@ import { companyScope } from "../companyScope";
 import { getDb } from "../db";
 import { moneyLabel } from "../moneyLabel";
 import { initialRecurringDueAt } from "../paymentDueRules";
-import { computedPayrollAmounts, payrollLineNet } from "../payrollRules";
+import { absenceDeductionCents, computedPayrollAmounts, payrollLineNet } from "../payrollRules";
+import { attendanceAbsences } from "./attendance";
 import { normalizeDailyDueDay } from "@shared/dailyWeekdays";
 import { getDefaultWarehouse } from "../warehouseStock";
 import { permissionProcedure, router } from "../_core/trpc";
@@ -27,10 +28,14 @@ export async function computedLines(db: Db, companyId: number | null, periodLabe
     db.select({ beneficiaryType: saleCommissions.beneficiaryType, beneficiaryId: saleCommissions.beneficiaryId, commissionCents: saleCommissions.commissionCents, createdAt: saleCommissions.createdAt }).from(saleCommissions).innerJoin(sales, eq(sales.id, saleCommissions.saleId)).where(companyScope(sales.companyId, companyId)),
   ]);
   const members = [...sellerRows.map(row => ({ beneficiaryType: "user" as const, beneficiaryId: row.id, name: row.name || row.email || "Vendeur" })), ...agentRows.map(row => ({ beneficiaryType: "agent" as const, beneficiaryId: row.id, name: row.name }))];
+  const absences = await attendanceAbsences(db, companyId, periodLabel);
   return members.map(member => {
     const profile = profiles.find(item => item.beneficiaryType === member.beneficiaryType && item.beneficiaryId === member.beneficiaryId);
     const commission = commissions.filter(item => item.beneficiaryType === member.beneficiaryType && item.beneficiaryId === member.beneficiaryId && item.createdAt.toISOString().slice(0, 7) === periodLabel).reduce((sum, item) => sum + item.commissionCents, 0);
-    return { ...member, ...computedPayrollAmounts(profile as any, commission, periodLabel) };
+    const amounts = computedPayrollAmounts(profile as any, commission, periodLabel);
+    const absence = absences.get(key(member.beneficiaryType, member.beneficiaryId));
+    const absenceDays = absence?.absentDays ?? 0;
+    return { ...member, ...amounts, absenceDays, absenceDeductionCents: absence ? absenceDeductionCents(amounts.fixedCents, absence.absentDays, absence.plannedDays) : 0 };
   }).filter(line => line.fixedCents + line.commissionCents + line.allowanceCents > 0);
 }
 
@@ -97,7 +102,7 @@ export const payrollRunsRouter = router({
     const run = (await db.select().from(payrollRuns).where(and(companyScope(payrollRuns.companyId, ctx.user.companyId), eq(payrollRuns.periodLabel, input.periodLabel))).limit(1))[0] ?? null;
     const legacy = await legacySchedules(db, ctx.user.companyId);
     const legacyCount = legacy.salary.length + legacy.food.length;
-    if (!run) { const preview = await computedLines(db, ctx.user.companyId, input.periodLabel); return { run: null, lines: [], preview: { count: preview.length, totalCents: preview.reduce((sum, line) => sum + line.fixedCents + line.commissionCents + line.allowanceCents, 0) }, legacyCount }; }
+    if (!run) { const preview = await computedLines(db, ctx.user.companyId, input.periodLabel); return { run: null, lines: [], preview: { count: preview.length, totalCents: preview.reduce((sum, line) => sum + Math.max(0, line.fixedCents + line.commissionCents + line.allowanceCents - line.absenceDeductionCents), 0) }, legacyCount }; }
     const [lines, paid] = await Promise.all([db.select().from(payrollLines).where(eq(payrollLines.runId, run.id)).orderBy(payrollLines.name), paidByBeneficiary(db, ctx.user.companyId, input.periodLabel)]);
     return { run, lines: lines.map(line => { const netCents = payrollLineNet(line); const paidCents = paid.get(key(line.beneficiaryType, line.beneficiaryId)) ?? 0; return { ...line, netCents, paidCents, remainingCents: Math.max(0, netCents - paidCents) }; }), preview: null, legacyCount };
   }),
@@ -111,7 +116,7 @@ export const payrollRunsRouter = router({
     const id = await db.transaction(async tx => {
       const result = await tx.insert(payrollRuns).values({ companyId: ctx.user.companyId!, periodLabel: input.periodLabel, createdByUserId: ctx.user.id });
       const runId = Number(result[0].insertId);
-      if (lines.length) await tx.insert(payrollLines).values(lines.map(line => ({ runId, companyId: ctx.user.companyId!, beneficiaryType: line.beneficiaryType, beneficiaryId: line.beneficiaryId, name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents })));
+      if (lines.length) await tx.insert(payrollLines).values(lines.map(line => ({ runId, companyId: ctx.user.companyId!, beneficiaryType: line.beneficiaryType, beneficiaryId: line.beneficiaryId, name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents, absenceDays: line.absenceDays, absenceDeductionCents: line.absenceDeductionCents })));
       await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Paie préparée", entityType: "Paie", entityId: String(runId), detail: `Paie ${input.periodLabel} préparée : ${lines.length} membre(s).` });
       return runId;
     });
@@ -126,8 +131,8 @@ export const payrollRunsRouter = router({
     const [computed, current] = await Promise.all([computedLines(db, ctx.user.companyId, run.periodLabel), db.select().from(payrollLines).where(eq(payrollLines.runId, run.id))]);
     for (const line of computed) {
       const found = current.find(row => row.beneficiaryType === line.beneficiaryType && row.beneficiaryId === line.beneficiaryId);
-      if (found) await db.update(payrollLines).set({ name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents }).where(eq(payrollLines.id, found.id));
-      else await db.insert(payrollLines).values({ runId: run.id, companyId: ctx.user.companyId!, beneficiaryType: line.beneficiaryType, beneficiaryId: line.beneficiaryId, name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents });
+      if (found) await db.update(payrollLines).set({ name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents, absenceDays: line.absenceDays, absenceDeductionCents: line.absenceDeductionCents }).where(eq(payrollLines.id, found.id));
+      else await db.insert(payrollLines).values({ runId: run.id, companyId: ctx.user.companyId!, beneficiaryType: line.beneficiaryType, beneficiaryId: line.beneficiaryId, name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents, absenceDays: line.absenceDays, absenceDeductionCents: line.absenceDeductionCents });
     }
     return { success: true };
   }),

@@ -124,3 +124,50 @@ export function SettingsVouchers() {
     </div>
   </ModuleConfigPage>;
 }
+
+type AttendanceForm = { supervisorEnabled: boolean; managersCanClock: boolean; kioskEnabled: boolean; selfEnabled: boolean; photoMode: "off" | "optional" | "required"; gpsMode: "off" | "record" | "required"; gpsRadiusMeters: number | null; lateToleranceMinutes: number; autoCloseHours: number; payrollDeduction: boolean };
+
+/** Pointage : chaque façon de pointer s'active séparément ; photo et position restent facultatives. */
+export function SettingsAttendance() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.attendance.settings.useQuery();
+  const { data: sites = [] } = trpc.attendance.sites.useQuery(undefined, { enabled: Boolean(data?.enabled) });
+  const [form, setForm] = useState<AttendanceForm | null>(null);
+  useEffect(() => { if (data) setForm({ supervisorEnabled: data.supervisorEnabled, managersCanClock: data.managersCanClock, kioskEnabled: data.kioskEnabled, selfEnabled: data.selfEnabled, photoMode: data.photoMode, gpsMode: data.gpsMode, gpsRadiusMeters: data.gpsRadiusMeters, lateToleranceMinutes: data.lateToleranceMinutes, autoCloseHours: data.autoCloseHours, payrollDeduction: data.payrollDeduction }); }, [data]);
+  const save = trpc.attendance.saveSettings.useMutation({ onSuccess: async () => { await utils.attendance.invalidate(); toast.success("Pointage enregistré."); }, onError: error => toast.error(error.message) });
+  const setSite = trpc.attendance.setSiteLocation.useMutation({ onSuccess: async () => { await utils.attendance.sites.invalidate(); toast.success("Position du site enregistrée."); }, onError: error => toast.error(error.message) });
+  const set = <K extends keyof AttendanceForm>(key: K, value: AttendanceForm[K]) => setForm(current => current ? { ...current, [key]: value } : current);
+  const dirty = Boolean(data && form) && (Object.keys(form!) as Array<keyof AttendanceForm>).some(key => form![key] !== (data as any)[key]);
+  const noMode = form && !form.supervisorEnabled && !form.kioskEnabled && !form.selfEnabled;
+  const locate = (warehouseId: number) => {
+    if (!navigator.geolocation) return toast.error("Localisation indisponible sur cet appareil.");
+    navigator.geolocation.getCurrentPosition(position => setSite.mutate({ warehouseId, latitude: position.coords.latitude, longitude: position.coords.longitude }), () => toast.error("Position refusée ou introuvable."), { enableHighAccuracy: true, timeout: 15_000 });
+  };
+  const check = (key: "supervisorEnabled" | "kioskEnabled" | "selfEnabled" | "managersCanClock" | "payrollDeduction", label: string, hint: string, id: string) => form && <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5"><input id={id} type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={form[key]} onChange={event => set(key, event.target.checked)} /><span><span className="font-medium text-foreground">{label}</span><span className="block text-xs text-muted-foreground">{hint}</span></span></label>;
+  const radio = <K extends "photoMode" | "gpsMode">(key: K, options: ReadonlyArray<{ value: AttendanceForm[K]; label: string }>) => form && <div className="flex flex-wrap gap-2">{options.map(option => <label key={String(option.value)} className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5"><input type="radio" className="accent-primary" name={key} checked={form[key] === option.value} onChange={() => set(key, option.value)} />{option.label}</label>)}</div>;
+  return <ModuleConfigPage title="Pointage des agents" description="Arrivées, pauses et départs de l’équipe, comparés aux horaires prévus : retards, absences et heures travaillées." enabled={data?.enabled} workLink={{ href: "/pointage", label: "Ouvrir le pointage" }}>
+    {form && <div className="space-y-6">
+      <fieldset className="space-y-2"><legend className="mb-1 text-sm font-medium">Comment pointer (une ou plusieurs façons)</legend>
+        {check("supervisorEnabled", "Par un responsable", "Le gérant du dépôt, l’administrateur ou un pointeur désigné pointe l’arrivée et le départ de chacun depuis son téléphone ou la caisse.", "att-supervisor")}
+        {form.supervisorEnabled && <div className="ml-6">{check("managersCanClock", "Les gérants d’entreprise peuvent pointer pour tous", "Sinon, seuls l’administrateur et les pointeurs désignés (onglet Membres du pointage) le peuvent.", "att-managers")}</div>}
+        {check("kioskEnabled", "Borne partagée avec code PIN", "Une tablette ou la caisse reste ouverte sur la borne : chacun touche son nom et tape son code.", "att-kiosk")}
+        {check("selfEnabled", "Depuis son propre compte", "Chaque membre qui a un compte de connexion pointe lui-même depuis son téléphone.", "att-self")}
+        {noMode && <p className="text-xs text-destructive">Choisissez au moins une façon de pointer.</p>}
+      </fieldset>
+      <div className="space-y-2"><p className="text-sm font-medium">Photo au pointage</p>{radio("photoMode", [{ value: "off", label: "Non" }, { value: "optional", label: "Facultative" }, { value: "required", label: "Obligatoire (borne et compte personnel)" }])}</div>
+      <div className="space-y-2"><p className="text-sm font-medium">Position GPS</p>{radio("gpsMode", [{ value: "off", label: "Non" }, { value: "record", label: "Enregistrée si disponible" }, { value: "required", label: "Obligatoire depuis son compte" }])}
+        {form.gpsMode !== "off" && <div className="space-y-3 rounded-lg border border-border p-3">
+          <div className="flex flex-wrap items-center gap-2"><Label htmlFor="att-radius">Distance maximale au site</Label><Input id="att-radius" inputMode="numeric" className="w-24" placeholder="Aucune" value={form.gpsRadiusMeters ?? ""} onChange={event => { const value = event.target.value.replace(/\D/g, ""); set("gpsRadiusMeters", value ? Math.min(50_000, Number(value)) : null); }} /><span className="text-sm text-muted-foreground">mètres</span></div>
+          <p className="text-xs text-muted-foreground">Contrôlée pour le pointage depuis son compte quand la position est obligatoire et que le site a une position. Enregistrez la position de chaque site en étant sur place.</p>
+          <div className="divide-y divide-border rounded-md border border-border">{sites.map(site => <div key={site.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"><span className="font-medium">{site.name}</span><span className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{site.latitude != null ? `${Number(site.latitude).toFixed(5)}, ${Number(site.longitude).toFixed(5)}` : "Position non enregistrée"}</span><Button size="sm" variant="outline" disabled={setSite.isPending} onClick={() => locate(site.id)}>Je suis sur place</Button>{site.latitude != null && <Button size="sm" variant="ghost" onClick={() => setSite.mutate({ warehouseId: site.id, latitude: null, longitude: null })}>Effacer</Button>}</span></div>)}</div>
+        </div>}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5"><Label htmlFor="att-tolerance">Tolérance de retard (minutes)</Label><Input id="att-tolerance" inputMode="numeric" className="w-24" value={form.lateToleranceMinutes} onChange={event => set("lateToleranceMinutes", Math.min(240, Number(event.target.value.replace(/\D/g, "") || 0)))} /></div>
+        <div className="space-y-1.5"><Label htmlFor="att-autoclose">Départ oublié après (heures)</Label><Input id="att-autoclose" inputMode="numeric" className="w-24" value={form.autoCloseHours} onChange={event => set("autoCloseHours", Math.min(48, Math.max(4, Number(event.target.value.replace(/\D/g, "") || 4))))} /><p className="text-xs text-muted-foreground">La journée est signalée et comptée jusqu’à la fin prévue de l’horaire ; corrigez-la si besoin.</p></div>
+      </div>
+      {check("payrollDeduction", "Retenir les absences sur la paie", "Paie du mois : salaire fixe × jours d’absence ÷ jours prévus (membres avec horaire). La retenue reste visible et modifiable avant validation.", "att-payroll")}
+      <div className="flex justify-end"><Button disabled={!dirty || Boolean(noMode) || save.isPending} onClick={() => save.mutate({ enabled: true, ...form })}><Save className="h-4 w-4" />Enregistrer</Button></div>
+    </div>}
+  </ModuleConfigPage>;
+}

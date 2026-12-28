@@ -10,7 +10,7 @@ import {
   stockAlerts, stockLots, stockLotWriteOffs, productSerials, productSerialEvents, productPackagings, stockMovements, stockTransferItems, stockTransfers, suppliers,
   supportRequests, userDashboardPreferences, userWarehousePreferences, users,
   vatRatePresets, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks,
-  warehouses, customRoles, partyDuplicateDismissals, changeVouchers, changeVoucherUses } from "../drizzle/schema";
+  warehouses, customRoles, partyDuplicateDismissals, changeVouchers, changeVoucherUses, attendanceMembers, attendanceSupervisors, attendanceEntries } from "../drizzle/schema";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { companyScope } from "./companyScope";
 import { getDb } from "./db";
@@ -44,6 +44,7 @@ const snapshotSources: SnapshotSource[] = [
   { name: "supportRequests", table: supportRequests }, { name: "auditLogs", table: auditLogs },
   { name: "partyDuplicateDismissals", table: partyDuplicateDismissals },
   { name: "changeVouchers", table: changeVouchers }, { name: "changeVoucherUses", table: changeVoucherUses },
+  { name: "attendanceMembers", table: attendanceMembers }, { name: "attendanceSupervisors", table: attendanceSupervisors }, { name: "attendanceEntries", table: attendanceEntries },
 ];
 
 const restoreDeleteOrder = [...snapshotSources].reverse();

@@ -7,7 +7,7 @@ import { useModuleStates, type ModuleId } from "@/hooks/useModuleStates";
 import { usePlan } from "@/hooks/usePlan";
 import { cheapestPlanFor } from "@shared/plans";
 import { trpc } from "@/lib/trpc";
-import { Lock, BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, Globe, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Ticket, Truck, Wrench, type LucideIcon } from "lucide-react";
+import { Lock, BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, Globe, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Ticket, Truck, Clock, Wrench, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { Restricted } from "./AuditLog";
@@ -40,6 +40,9 @@ export const MODULE_FAMILIES: { label: string; modules: ModuleInfo[] }[] = [
   { label: "Caisse", modules: [
     { id: "vouchers", icon: Ticket, label: "Avoirs de monnaie", description: "Quand la caisse n’a pas la monnaie, le reste devient un bon (code et QR code) utilisable au prochain achat ; retours remboursables en avoir.", configure: "/parametres/modules/avoirs", open: { href: "/avoirs", label: "Avoirs" } },
   ] },
+  { label: "Équipe", modules: [
+    { id: "attendance", icon: Clock, label: "Pointage des agents", description: "Arrivées et départs pointés par un responsable, sur une borne avec code PIN ou depuis son téléphone ; retards, absences, heures et lien avec la paie.", configure: "/parametres/modules/pointage", open: { href: "/pointage", label: "Pointage" } },
+  ] },
 ];
 
 /** Paramètres › Modules : le seul endroit où l’on active ou désactive une fonction. Un module désactivé disparaît du menu et des réglages. */
@@ -62,7 +65,8 @@ export default function SettingsModules() {
   const portal = trpc.customerPortal.saveSettings.useMutation({ onSuccess: () => void utils.customerPortal.invalidate(), onError: fail });
   const promotions = trpc.promotions.saveSettings.useMutation({ onSuccess: () => void utils.promotions.invalidate(), onError: fail });
   const vouchers = trpc.changeVouchers.saveSettings.useMutation({ onSuccess: () => { void utils.changeVouchers.invalidate(); void utils.commerce.settings.invalidate(); }, onError: fail });
-  const pending = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions, portal, vouchers].some(mutation => mutation.isPending);
+  const attendance = trpc.attendance.saveSettings.useMutation({ onSuccess: () => { void utils.attendance.invalidate(); }, onError: fail });
+  const pending = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions, portal, vouchers, attendance].some(mutation => mutation.isPending);
   if (!isAdmin) return <Restricted title="Modules" description="L’activation des modules est réservée aux administrateurs." />;
 
   const toggle = (module: ModuleInfo, on: boolean) => {
@@ -84,6 +88,7 @@ export default function SettingsModules() {
       case "promotions": return promoCurrent && promotions.mutate({ ...promoCurrent, promotionsEnabled: on }, ok);
       case "loyalty": return promoCurrent && promotions.mutate({ ...promoCurrent, loyaltyEnabled: on }, ok);
       case "vouchers": { const current = data.vouchers; return vouchers.mutate({ enabled: on, customerMode: current?.customerMode ?? "optional", expiryDays: current?.expiryDays ?? null, onReturns: current?.onReturns ?? true }, ok); }
+      case "attendance": { const current = data.attendance; return attendance.mutate({ enabled: on, supervisorEnabled: current?.supervisorEnabled ?? true, managersCanClock: current?.managersCanClock ?? true, kioskEnabled: current?.kioskEnabled ?? false, selfEnabled: current?.selfEnabled ?? false, photoMode: current?.photoMode ?? "off", gpsMode: current?.gpsMode ?? "off", gpsRadiusMeters: current?.gpsRadiusMeters ?? null, lateToleranceMinutes: current?.lateToleranceMinutes ?? 10, autoCloseHours: current?.autoCloseHours ?? 14, payrollDeduction: current?.payrollDeduction ?? false }, ok); }
     }
   };
   const activeCount = Object.values(states).filter(Boolean).length;

@@ -7,6 +7,8 @@ import type { CategoryAttribute, ProductAttributes } from "../shared/productType
  */
 const qty = (name: string) => decimal(name, { precision: 14, scale: 3, mode: "number" });
 import type { VariantAxis, VariantValues } from "../shared/variants";
+/** Coordonnée GPS (degrés décimaux). */
+const geo = (name: string) => decimal(name, { precision: 10, scale: 7, mode: "number" });
 
 export const companies = mysqlTable("companies", {
   id: int("id").autoincrement().primaryKey(),
@@ -459,6 +461,9 @@ export const warehouses = mysqlTable("warehouses", {
   wholesaleEnabled: boolean("wholesaleEnabled").notNull().default(true),
   /** Produits proposés : tout le catalogue, ou seulement les produits choisis (= lignes de stock du dépôt, même à 0). */
   productScope: mysqlEnum("productScope", ["all", "selected"]).notNull().default("all"),
+  /** Position du site (pointage : contrôle de distance facultatif). */
+  latitude: geo("latitude"),
+  longitude: geo("longitude"),
   createdByUserId: int("createdByUserId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -1227,6 +1232,21 @@ export const saleSettings = mysqlTable("saleSettings", {
   changeVoucherExpiryDays: int("changeVoucherExpiryDays"),
   /** Un retour de marchandise peut être remboursé en avoir plutôt qu'en argent. */
   changeVoucherOnReturns: boolean("changeVoucherOnReturns").notNull().default(true),
+  /** Pointage des agents (module facultatif) et ses façons de pointer, chacune activable. */
+  attendanceEnabled: boolean("attendanceEnabled").notNull().default(false),
+  attendanceSupervisorEnabled: boolean("attendanceSupervisorEnabled").notNull().default(true),
+  attendanceManagersCanClock: boolean("attendanceManagersCanClock").notNull().default(true),
+  attendanceKioskEnabled: boolean("attendanceKioskEnabled").notNull().default(false),
+  attendanceSelfEnabled: boolean("attendanceSelfEnabled").notNull().default(false),
+  attendancePhotoMode: mysqlEnum("attendancePhotoMode", ["off", "optional", "required"]).notNull().default("off"),
+  attendanceGpsMode: mysqlEnum("attendanceGpsMode", ["off", "record", "required"]).notNull().default("off"),
+  /** Distance maximale au site (mètres) pour pointer depuis son téléphone ; vide = pas de contrôle. */
+  attendanceGpsRadiusMeters: int("attendanceGpsRadiusMeters"),
+  attendanceLateToleranceMinutes: int("attendanceLateToleranceMinutes").notNull().default(10),
+  /** Au-delà de ce délai sans départ, la journée est marquée « départ oublié ». */
+  attendanceAutoCloseHours: int("attendanceAutoCloseHours").notNull().default(14),
+  /** Retenue sur salaire fixe pour les jours d'absence (paie). */
+  attendancePayrollDeduction: boolean("attendancePayrollDeduction").notNull().default(false),
   /** Délai de paiement par défaut (jours) d'une vente à crédit. */
   defaultPaymentTermDays: int("defaultPaymentTermDays").notNull().default(30),
   /** Refuser un nouveau crédit tant que le client a une facture échue impayée. */
@@ -1850,6 +1870,9 @@ export const payrollLines = mysqlTable("payrollLines", {
   allowanceCents: int("allowanceCents").notNull().default(0),
   bonusCents: int("bonusCents").notNull().default(0),
   deductionCents: int("deductionCents").notNull().default(0),
+  /** Retenue calculée depuis le pointage (jours d'absence × salaire fixe ÷ jours prévus). */
+  absenceDays: int("absenceDays").notNull().default(0),
+  absenceDeductionCents: int("absenceDeductionCents").notNull().default(0),
   note: varchar("note", { length: 300 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -1979,3 +2002,58 @@ export const changeVoucherUses = mysqlTable("changeVoucherUses", {
   createdByUserId: int("createdByUserId").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => [index("change_voucher_uses_voucher_idx").on(table.voucherId), index("change_voucher_uses_sale_idx").on(table.saleId)]);
+
+/** Membres suivis au pointage (vendeurs, caissiers, fiches d'équipe) avec horaire prévu et code PIN de borne. */
+export const attendanceMembers = mysqlTable("attendanceMembers", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  memberType: mysqlEnum("memberType", ["user", "agent"]).notNull(),
+  memberId: int("memberId").notNull(),
+  name: varchar("name", { length: 160 }).notNull(),
+  /** Site de rattachement (responsable de dépôt, contrôle GPS). */
+  warehouseId: int("warehouseId"),
+  /** Créneaux prévus (JSON : [{ days: [1..7], start: "08:00", end: "17:00" }]). */
+  scheduleJson: text("scheduleJson"),
+  pinHash: varchar("pinHash", { length: 200 }),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [
+  uniqueIndex("attendance_members_unique").on(table.companyId, table.memberType, table.memberId),
+  index("attendance_members_company_idx").on(table.companyId, table.active),
+]);
+
+/** Pointeurs désignés : comptes autorisés à pointer pour les autres (tous les sites ou un site). */
+export const attendanceSupervisors = mysqlTable("attendanceSupervisors", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  userId: int("userId").notNull(),
+  warehouseId: int("warehouseId"),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("attendance_supervisors_company_idx").on(table.companyId, table.userId)]);
+
+/** Pointages : arrivée, pause, départ ; jamais supprimés (annulation motivée, corrections tracées). */
+export const attendanceEntries = mysqlTable("attendanceEntries", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  attendanceMemberId: int("attendanceMemberId").notNull(),
+  kind: mysqlEnum("kind", ["in", "out", "break_start", "break_end"]).notNull(),
+  at: timestamp("at").notNull(),
+  method: mysqlEnum("method", ["kiosk", "self", "supervisor", "correction"]).notNull(),
+  recordedByUserId: int("recordedByUserId"),
+  warehouseId: int("warehouseId"),
+  latitude: geo("latitude"),
+  longitude: geo("longitude"),
+  accuracyMeters: int("accuracyMeters"),
+  distanceMeters: int("distanceMeters"),
+  photoUrl: varchar("photoUrl", { length: 1024 }),
+  note: varchar("note", { length: 255 }),
+  cancelledAt: timestamp("cancelledAt"),
+  cancelledByUserId: int("cancelledByUserId"),
+  cancelReason: varchar("cancelReason", { length: 255 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [
+  index("attendance_entries_member_idx").on(table.companyId, table.attendanceMemberId, table.at),
+  index("attendance_entries_company_at_idx").on(table.companyId, table.at),
+]);
