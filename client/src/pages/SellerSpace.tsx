@@ -30,7 +30,6 @@ export default function SellerSpace() {
   const { activeWarehouseId, activeWarehouse } = useActiveWarehouse();
   const { data, isLoading } = trpc.sellerSpace.today.useQuery({ warehouseId: activeWarehouseId ?? undefined }, { refetchInterval: 60_000 });
   const capabilities = trpc.posTickets.capabilities.useQuery({ warehouseId: activeWarehouseId ?? 0 }, { enabled: Boolean(activeWarehouseId) });
-  const firstName = user?.name?.trim().split(/\s+/)[0];
   const todayRaw = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
   const today = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1);
   const weekday = new Intl.DateTimeFormat("fr-FR", { weekday: "long" }).format(new Date());
@@ -45,13 +44,14 @@ export default function SellerSpace() {
   return <div className="stagger mx-auto max-w-4xl space-y-5">
     <header className="min-w-0">
       <p className="text-xs font-medium text-primary">Ma journée</p>
-      <h1 className="text-[22px] font-bold tracking-tight text-foreground">Bonjour{firstName ? ` ${firstName}` : ""}</h1>
-      <p className="mt-0.5 text-[13px] text-muted-foreground"><span>{today}</span>{activeWarehouse && <> · <span className="font-medium text-foreground">{activeWarehouse.name}</span></>}</p>
+      <h1 className="text-[22px] font-bold tracking-tight text-foreground">{activeWarehouse?.name ?? "Mes ventes"}</h1>
+      <p className="mt-0.5 text-[13px] text-muted-foreground">{today}</p>
     </header>
 
-    {canSell && <div className="grid grid-cols-2 gap-2">
-      <Button onClick={() => setLocation("/pos")} className="col-span-2 h-12 text-base"><ShoppingCart className="h-5 w-5" />Vente rapide</Button>
-      <Button onClick={() => setLocation("/factures/nouvelle")} variant="outline" className={`h-10 ${canAddCustomer ? "" : "col-span-2"}`}><FilePlus2 className="h-4 w-4" />Nouvelle facture</Button>
+    {/* Sur téléphone, la barre du bas donne déjà ces raccourcis. */}
+    {canSell && <div className="hidden gap-2 md:flex md:flex-wrap">
+      <Button onClick={() => setLocation("/pos")} className="h-10"><ShoppingCart className="h-4 w-4" />Vente rapide</Button>
+      <Button onClick={() => setLocation("/factures/nouvelle")} variant="outline" className="h-10"><FilePlus2 className="h-4 w-4" />Nouvelle facture</Button>
       {canAddCustomer && <Button onClick={() => setLocation("/clients?nouveau=1")} variant="outline" className="h-10"><UserPlus className="h-4 w-4" />Nouveau client</Button>}
     </div>}
 

@@ -62,6 +62,7 @@ export default function Home() {
   const todayRaw = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
   const today = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1);
   const firstName = user?.name?.trim().split(/\s+/)[0];
+  const heroOnMobile = Boolean(preferences.metrics && canSeeFinance);
   const canSell = can(user?.role, "sales.create", user?.permissions);
   const showChart = canSeeFinance && preferences.salesTrend;
   const showTodo = preferences.todo;
@@ -69,10 +70,12 @@ export default function Home() {
   const showStock = preferences.lowStock;
 
   return <div className="stagger mx-auto max-w-[1400px] space-y-5 sm:space-y-6">
-    <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    {/* En-tête utile plutôt qu'un « Bonjour » : le dépôt affiché et la date. Sur téléphone, avec le grand bloc des ventes,
+        la barre du haut nomme la page et le dépôt figure dans le bloc : l'en-tête est masqué. */}
+    <header className={`${heroOnMobile ? "hidden md:flex" : "flex"} flex-col gap-4 lg:flex-row lg:items-end lg:justify-between`}>
       <div className="min-w-0">
-        <h1 className="text-[22px] font-bold tracking-tight text-foreground">Bonjour{firstName ? ` ${firstName}` : ""}</h1>
-        <p className="mt-0.5 text-[13px] text-muted-foreground"><span>{today}</span>{activeWarehouse && <> · <span className="font-medium text-foreground">{activeWarehouse.name}</span></>}</p>
+        <h1 className="text-[22px] font-bold tracking-tight text-foreground">{activeWarehouse?.name ?? "Vue d’ensemble"}</h1>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">{today}</p>
       </div>
       {/* Sur téléphone, la barre du bas donne déjà ces raccourcis. */}
       {preferences.hero && <div className="hidden gap-2 md:flex md:flex-wrap">
@@ -82,10 +85,10 @@ export default function Home() {
       </div>}
     </header>
 
-    {isAdmin && onboarding && !onboarding.completed && <OnboardingPanel onboarding={onboarding} pending={onboardingComplete.isPending || onboardingSkip.isPending} completing={onboardingComplete.isPending} skipping={onboardingSkip.isPending} onNavigate={setLocation} onComplete={() => onboardingComplete.mutate()} onSkip={() => { if (window.confirm("Ignorer définitivement l’assistant de démarrage pour cette entreprise ?")) onboardingSkip.mutate(); }} />}
+    {isAdmin && onboarding && !onboarding.completed && <OnboardingPanel firstName={firstName} onboarding={onboarding} pending={onboardingComplete.isPending || onboardingSkip.isPending} completing={onboardingComplete.isPending} skipping={onboardingSkip.isPending} onNavigate={setLocation} onComplete={() => onboardingComplete.mutate()} onSkip={() => { if (window.confirm("Ignorer définitivement l’assistant de démarrage pour cette entreprise ?")) onboardingSkip.mutate(); }} />}
     {isError && <DashboardLoadError retrying={isFetching} onRetry={() => { void refetch(); }} />}
 
-    {preferences.metrics && (canSeeFinance ? <FinanceKpis summary={summary} loading={loading} /> : <section aria-label="Indicateurs" className="stagger grid grid-cols-2 gap-3 sm:gap-4">
+    {preferences.metrics && (canSeeFinance ? <FinanceKpis summary={summary} loading={loading} warehouseName={activeWarehouse?.name} /> : <section aria-label="Indicateurs" className="stagger grid grid-cols-2 gap-3 sm:gap-4">
       <Kpi label="Références actives" loading={loading} value={String(summary.productCount ?? 0)} note="Produits de l’entrepôt actif" />
       <Kpi label="Alertes de stock" loading={loading} value={String(summary.activeAlerts ?? 0)} note="Au seuil ou en rupture" noteTone={(summary.activeAlerts ?? 0) > 0 ? "warning" : undefined} />
     </section>)}
@@ -113,7 +116,7 @@ function DashboardLoadError({ retrying, onRetry }: { retrying: boolean; onRetry:
   </section>;
 }
 
-function FinanceKpis({ summary, loading }: { summary: Summary; loading: boolean }) {
+function FinanceKpis({ summary, loading, warehouseName }: { summary: Summary; loading: boolean; warehouseName?: string }) {
   const month = summary.monthlyRevenueCents ?? 0;
   const previous = summary.previousMonthToDateRevenueCents ?? 0;
   const change = previous > 0 ? ((month - previous) / previous) * 100 : null;
@@ -127,7 +130,7 @@ function FinanceKpis({ summary, loading }: { summary: Summary; loading: boolean 
   const todayCount = summary.todaySaleCount ?? 0;
   const average = todayCount > 0 ? Math.round((summary.todayRevenueCents ?? 0) / todayCount) : 0;
   return <div className="space-y-3 sm:space-y-4">
-    <HeroStats ariaLabel="Ventes et encaissements" eyebrow="Ventes · Aujourd’hui" loading={loading} amountCents={summary.todayRevenueCents ?? 0}
+    <HeroStats ariaLabel="Ventes et encaissements" eyebrow={<>Ventes · Aujourd’hui{warehouseName && <span className="md:hidden"> · {warehouseName}</span>}</>} loading={loading} amountCents={summary.todayRevenueCents ?? 0}
       subline={`${todayCount} vente${todayCount > 1 ? "s" : ""} encaissée${todayCount > 1 ? "s" : ""}${todayCount ? ` · panier moyen ${formatCurrency(average)}` : ""}`}
       badge={change === null ? { label: "Premier mois à comparer", tone: "neutral", icon: "calendar" } : { label: `${change >= 0 ? "+" : "−"}${percent(change)} vs mois dernier`, tone: change >= 0 ? "up" : "down", title: "Ventes du mois comparées aux mêmes jours du mois précédent" }}
       stats={[
@@ -247,8 +250,8 @@ function StockPanel({ lowStock, topProducts, loading, onNavigate }: { lowStock: 
   return <Panel className="h-full"><PanelHeader title="Stock" /><div className="flex items-center gap-3 border-t border-border px-5 py-6"><span className="grid h-9 w-9 place-items-center rounded-full bg-success-soft text-success"><Boxes className="h-5 w-5" /></span><div><p className="text-sm font-medium text-foreground">Stock sous contrôle</p><p className="text-xs text-muted-foreground">Aucun produit sous son seuil.</p></div></div></Panel>;
 }
 
-function OnboardingPanel({ onboarding, pending, completing, skipping, onNavigate, onComplete, onSkip }: { onboarding: { steps: { product: boolean; customer: boolean; paymentMethod: boolean } }; pending: boolean; completing: boolean; skipping: boolean; onNavigate: (path: string) => void; onComplete: () => void; onSkip: () => void }) {
+function OnboardingPanel({ firstName, onboarding, pending, completing, skipping, onNavigate, onComplete, onSkip }: { firstName?: string; onboarding: { steps: { product: boolean; customer: boolean; paymentMethod: boolean } }; pending: boolean; completing: boolean; skipping: boolean; onNavigate: (path: string) => void; onComplete: () => void; onSkip: () => void }) {
   const steps = [{ key: "product" as const, label: "Premier produit", detail: "Ajoutez une référence", icon: Boxes, path: "/produits?nouveau=1" }, { key: "customer" as const, label: "Premier client", detail: "Créez une fiche client", icon: UserPlus, path: "/clients?nouveau=1" }, { key: "paymentMethod" as const, label: "Encaissement", detail: "Activez un moyen", icon: CreditCard, path: "/parametres/pos" }];
   const done = steps.filter(step => onboarding.steps[step.key]).length;
-  return <section className="overflow-hidden rounded-2xl border border-primary/20 bg-card shadow-sm"><div className="grid gap-5 p-5 sm:p-6 xl:grid-cols-[minmax(220px,0.8fr)_minmax(0,2fr)] xl:items-center"><div><p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">Démarrage guidé</p><h2 className="mt-1 text-lg font-semibold text-foreground">Préparez votre espace</h2><p className="mt-1 text-sm text-muted-foreground">{done} étape{done === 1 ? "" : "s"} sur {steps.length} terminée{done === 1 ? "" : "s"}. Votre progression est mémorisée automatiquement.</p><div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label="Progression du démarrage"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(done / steps.length) * 100}%` }} /></div></div><div className="grid gap-2 sm:grid-cols-3">{steps.map(step => { const finished = onboarding.steps[step.key]; const Icon = finished ? CheckCircle2 : step.icon; return <button key={step.key} type="button" disabled={finished || pending} onClick={() => onNavigate(step.path)} className={`flex min-h-16 items-center gap-3 rounded-xl border px-3 py-3 text-left transition ${finished ? "border-success/20 bg-success-soft/50" : "border-border bg-background hover:border-primary/40 hover:bg-accent"}`}><span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${finished ? "bg-success/10 text-success" : "bg-primary/10 text-primary"}`}><Icon className="h-5 w-5" /></span><span><span className="block text-sm font-medium text-foreground">{step.label}</span><span className="block text-xs text-muted-foreground">{finished ? "Terminé" : step.detail}</span></span></button>; })}</div></div><div className="flex flex-col-reverse gap-2 border-t border-border px-5 py-3 sm:flex-row sm:justify-end sm:px-6">{done === steps.length && <Button onClick={onComplete} disabled={pending} className="bg-primary text-primary-foreground hover:bg-primary/90">{completing ? "Finalisation…" : "Terminer la configuration"}</Button>}<Button variant="ghost" onClick={onSkip} disabled={pending} className="text-muted-foreground">{skipping ? "Ignoré…" : "Ignorer définitivement"}</Button></div></section>;
+  return <section className="overflow-hidden rounded-2xl border border-primary/20 bg-card shadow-sm"><div className="grid gap-5 p-5 sm:p-6 xl:grid-cols-[minmax(220px,0.8fr)_minmax(0,2fr)] xl:items-center"><div><p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">Démarrage guidé</p><h2 className="mt-1 text-lg font-semibold text-foreground">{`Bienvenue${firstName ? ` ${firstName}` : ""} : préparez votre espace`}</h2><p className="mt-1 text-sm text-muted-foreground">{done} étape{done === 1 ? "" : "s"} sur {steps.length} terminée{done === 1 ? "" : "s"}. Votre progression est mémorisée automatiquement.</p><div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label="Progression du démarrage"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(done / steps.length) * 100}%` }} /></div></div><div className="grid gap-2 sm:grid-cols-3">{steps.map(step => { const finished = onboarding.steps[step.key]; const Icon = finished ? CheckCircle2 : step.icon; return <button key={step.key} type="button" disabled={finished || pending} onClick={() => onNavigate(step.path)} className={`flex min-h-16 items-center gap-3 rounded-xl border px-3 py-3 text-left transition ${finished ? "border-success/20 bg-success-soft/50" : "border-border bg-background hover:border-primary/40 hover:bg-accent"}`}><span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${finished ? "bg-success/10 text-success" : "bg-primary/10 text-primary"}`}><Icon className="h-5 w-5" /></span><span><span className="block text-sm font-medium text-foreground">{step.label}</span><span className="block text-xs text-muted-foreground">{finished ? "Terminé" : step.detail}</span></span></button>; })}</div></div><div className="flex flex-col-reverse gap-2 border-t border-border px-5 py-3 sm:flex-row sm:justify-end sm:px-6">{done === steps.length && <Button onClick={onComplete} disabled={pending} className="bg-primary text-primary-foreground hover:bg-primary/90">{completing ? "Finalisation…" : "Terminer la configuration"}</Button>}<Button variant="ghost" onClick={onSkip} disabled={pending} className="text-muted-foreground">{skipping ? "Ignoré…" : "Ignorer définitivement"}</Button></div></section>;
 }

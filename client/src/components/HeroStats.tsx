@@ -14,7 +14,7 @@ const BADGE_TONES: Record<HeroBadge["tone"], string> = { up: "text-[#a3e86f]", d
  * montant principal en grand, pastille, puis une rangée de chiffres secondaires.
  * Couleurs explicites (#fff) : les anciennes règles du thème clair réécrivent text-white / border-white.
  */
-export function HeroStats({ ariaLabel, eyebrow, amountCents, subline, badge, stats, loading, children }: { ariaLabel: string; eyebrow: string; amountCents: number; subline: string; badge?: HeroBadge | null; stats: HeroStat[]; loading: boolean; /** Contenu libre sous le montant (barre de progression…). */ children?: ReactNode }) {
+export function HeroStats({ ariaLabel, eyebrow, amountCents, subline, badge, stats, loading, children }: { ariaLabel: string; eyebrow: ReactNode; amountCents: number; subline: string; badge?: HeroBadge | null; stats: HeroStat[]; loading: boolean; /** Contenu libre sous le montant (barre de progression…). */ children?: ReactNode }) {
   const BadgeIcon = badge ? badge.tone === "up" ? ArrowUpRight : badge.tone === "down" ? ArrowDownRight : badge.icon === "lock" ? Lock : badge.icon === "check" ? CheckCircle2 : CalendarClock : null;
   return <section aria-label={ariaLabel} className="relative overflow-hidden rounded-2xl px-5 py-5 text-[#fff] shadow-sm sm:px-7 sm:py-6" style={{ background: "linear-gradient(120deg, color-mix(in oklab, var(--primary) 78%, black) 0%, color-mix(in oklab, var(--primary) 42%, black) 55%, color-mix(in oklab, var(--primary) 18%, black) 100%)" }}>
     <span aria-hidden className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full border-[44px] border-[#fff]/[0.06]" />
