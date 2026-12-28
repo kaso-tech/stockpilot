@@ -118,7 +118,7 @@ export default function PurchaseOrders() {
     if (!prefill) return;
     const known = prefill.lines.flatMap(line => { const product = (products as Product[]).find(item => item.id === line.productId); return product ? [{ product, quantity: line.quantity }] : []; });
     if (!known.length) return;
-    const supplier = usualSupplier(known.map(item => item.product));
+    const supplier = prefill.supplierId ?? usualSupplier(known.map(item => item.product));
     setReceiveWarehouseId(prefill.warehouseId ?? listedWarehouseId ?? activeWarehouseId ?? null);
     setSupplierId(supplier ? String(supplier) : "none");
     setLines(Object.fromEntries(known.map(({ product, quantity }) => [product.id, { quantity: String(quantity), price: String(product.purchasePriceCents / 100) }])));
