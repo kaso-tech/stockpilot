@@ -132,7 +132,7 @@ function FinanceKpis({ summary, loading, warehouseName }: { summary: Summary; lo
   return <div className="space-y-3 sm:space-y-4">
     <HeroStats ariaLabel="Ventes et encaissements" eyebrow={<>Ventes · Aujourd’hui{warehouseName && <span className="md:hidden"> · {warehouseName}</span>}</>} loading={loading} amountCents={summary.todayRevenueCents ?? 0}
       subline={`${todayCount} vente${todayCount > 1 ? "s" : ""} encaissée${todayCount > 1 ? "s" : ""}${todayCount ? ` · panier moyen ${formatCurrency(average)}` : ""}`}
-      badge={change === null ? { label: "Premier mois à comparer", tone: "neutral", icon: "calendar" } : { label: `${change >= 0 ? "+" : "−"}${percent(change)} vs mois dernier`, tone: change >= 0 ? "up" : "down", title: "Ventes du mois comparées aux mêmes jours du mois précédent" }}
+      badge={change === null ? { label: "Premier mois à comparer", shortLabel: "1er mois", tone: "neutral", icon: "calendar" } : { label: `${change >= 0 ? "+" : "−"}${percent(change)} vs mois dernier`, shortLabel: `${change >= 0 ? "+" : "−"}${percent(change)}`, tone: change >= 0 ? "up" : "down", title: "Ventes du mois comparées aux mêmes jours du mois précédent" }}
       stats={[
         { label: "Ventes du mois", value: formatCurrency(month), note: `Depuis le 1er ${new Intl.DateTimeFormat("fr-FR", { month: "long" }).format(new Date())}` },
         { label: "Marge du mois", value: formatCurrency(margin), note: marginRate === null ? "—" : `Taux ${percent(marginRate)}` },
