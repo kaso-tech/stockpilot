@@ -1,4 +1,10 @@
+import { useAuth } from "@/_core/hooks/useAuth";
+import { Button } from "@/components/ui/button";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { savePurchasePrefill } from "@/lib/purchasePrefill";
+import { can } from "@shared/permissions";
+import { ShoppingCart } from "lucide-react";
+import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { formatQuantity } from "@shared/quantity";
 import { variantKey, type VariantAxis } from "@shared/variants";
@@ -16,7 +22,10 @@ const STATUS: Record<string, { label: string; className: string } | undefined> =
  * Ventes d'un modèle variante par variante : grille des quantités vendues (plus la case est foncée, plus elle se vend),
  * stock, jours de stock restants et quantité à commander pour couvrir 30 jours.
  */
-export function VariantSalesPanel({ modelId, axes, warehouseId }: { modelId: number; axes: VariantAxis[]; warehouseId?: number }) {
+export function VariantSalesPanel({ modelId, modelName, axes, warehouseId }: { modelId: number; modelName?: string; axes: VariantAxis[]; warehouseId?: number }) {
+  const { user } = useAuth();
+  const [, setLocation] = useLocation();
+  const canOrder = can(user?.role, "purchasing.manage", user?.permissions);
   const [days, setDays] = useState<number>(30);
   const { data, isLoading } = trpc.productModels.performance.useQuery({ id: modelId, days, warehouseId });
   const rows = data?.rows ?? [];
@@ -28,12 +37,19 @@ export function VariantSalesPanel({ modelId, axes, warehouseId }: { modelId: num
   const dormant = rows.filter(row => row.status === "dormant");
   const byKey = new Map(rows.map(row => [variantKey(axes, row.variantValues), row]));
   const [rowAxis, colAxis] = axes.length === 2 && axes[1]!.values.length > axes[0]!.values.length ? [axes[1]!, axes[0]!] : [axes[0]!, axes[1]!];
+  const orderSuggested = () => {
+    const lines = rows.filter(row => row.suggested > 0).map(row => ({ productId: row.id, quantity: row.suggested }));
+    if (!lines.length) return;
+    savePurchasePrefill({ warehouseId: warehouseId ?? null, lines, notes: `Réassort${modelName ? ` ${modelName}` : ""} : quantités conseillées pour 30 jours (ventes des ${days} derniers jours).` });
+    setLocation("/bons-commande?prerempli=1");
+  };
   const shade = (sold: number) => max > 0 && sold > 0 ? `rgba(0, 123, 139, ${0.12 + 0.78 * (sold / max)})` : undefined;
 
   return <section className="rounded-xl border border-border bg-card">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
       <div><h2 className="text-sm font-semibold">Ventes par variante</h2><p className="text-xs text-muted-foreground">{formatQuantity(totalSold)} vendu(s) · {formatCurrency(totalRevenue)} sur {days} jours{toOrder > 0 ? ` · ${formatQuantity(toOrder)} à commander pour 30 jours` : ""}</p></div>
-      <div className="flex gap-1" role="group" aria-label="Période">{PERIODS.map(period => <button key={period} type="button" aria-pressed={days === period} onClick={() => setDays(period)} className={`rounded-full border px-3 py-1 text-xs ${days === period ? "border-primary bg-primary text-primary-foreground" : "border-border hover:border-primary"}`}>{period} j</button>)}</div>
+      <div className="flex flex-wrap items-center gap-2">{canOrder && toOrder > 0 && <Button size="sm" onClick={orderSuggested}><ShoppingCart className="h-4 w-4" />Commander les quantités conseillées</Button>}
+      <div className="flex gap-1" role="group" aria-label="Période">{PERIODS.map(period => <button key={period} type="button" aria-pressed={days === period} onClick={() => setDays(period)} className={`rounded-full border px-3 py-1 text-xs ${days === period ? "border-primary bg-primary text-primary-foreground" : "border-border hover:border-primary"}`}>{period} j</button>)}</div></div>
     </div>
     {isLoading ? <p className="px-4 py-8 text-center text-sm text-muted-foreground">Chargement des ventes…</p> : !rows.length ? <p className="px-4 py-8 text-center text-sm text-muted-foreground">Aucune variante.</p> : <>
       {axes.length === 2 && <div className="overflow-x-auto p-4">

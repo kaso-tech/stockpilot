@@ -321,7 +321,7 @@ export const productModelsRouter = router({
     const computed = variantPerformance(variants.map((variant: any) => ({ id: variant.id, sold: Number(soldOf.get(variant.id)?.sold ?? 0), stock: ids ? stockOf.get(variant.id) ?? 0 : Number(variant.quantity) })), input.days, input.coverDays);
     return {
       days: input.days, coverDays: input.coverDays,
-      rows: (variants as any[]).map((variant: any, index: number) => ({ ...computed[index]!, reference: variant.reference, variantValues: variant.variantValues as VariantValues | null, label: variantLabel(model.axes, variant.variantValues), revenueCents: Number(soldOf.get(variant.id)?.revenue ?? 0), lastSoldAt: soldOf.get(variant.id)?.lastSoldAt ?? null, unit: variant.unit as string })) as VariantPerformanceRows,
+      rows: (variants as any[]).map((variant: any, index: number) => ({ ...computed[index]!, reference: variant.reference, variantValues: variant.variantValues as VariantValues | null, label: variantLabel(model.axes, variant.variantValues), revenueCents: Number(soldOf.get(variant.id)?.revenue ?? 0), lastSoldAt: soldOf.get(variant.id)?.lastSoldAt ?? null, unit: variant.unit as string, supplierId: (variant.supplierId ?? null) as number | null })) as VariantPerformanceRows,
     };
   }),
 

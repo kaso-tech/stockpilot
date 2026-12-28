@@ -17,7 +17,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
 import { AlertTriangle, CalendarClock, ClipboardList, PackageCheck, Plus, Search, SlidersHorizontal, Truck, Warehouse } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { takePurchasePrefill, usualSupplier } from "@/lib/purchasePrefill";
 import { toast } from "sonner";
 import { groupCatalog } from "@/lib/variantGroups";
 import { VariantQuantityGrid } from "@/components/VariantQuantityGrid";
@@ -108,6 +109,24 @@ export default function PurchaseOrders() {
   const draftDeliveryFeeCents = Math.max(0, Math.round((Number(deliveryFeeInput) || 0) * 100));
   const draftTotalCents = draftSubtotalCents + draftVatCents + draftDeliveryFeeCents;
   const openCreate = () => { setReceiveWarehouseId(listedWarehouseId ?? activeWarehouseId ?? null); setSupplierId("none"); setLines({}); setProductSearch(""); setExpectedDate(""); setDeliveryFeeInput(""); setNotes(""); setCreateOpen(true); };
+  // Bon prérempli depuis une autre page (ex. « Commander les quantités conseillées » d'un modèle à variantes).
+  const prefillDone = useRef(false);
+  useEffect(() => {
+    if (prefillDone.current || !catalogProducts.length) return;
+    prefillDone.current = true;
+    const prefill = takePurchasePrefill();
+    if (!prefill) return;
+    const known = prefill.lines.flatMap(line => { const product = (products as Product[]).find(item => item.id === line.productId); return product ? [{ product, quantity: line.quantity }] : []; });
+    if (!known.length) return;
+    const supplier = usualSupplier(known.map(item => item.product));
+    setReceiveWarehouseId(prefill.warehouseId ?? listedWarehouseId ?? activeWarehouseId ?? null);
+    setSupplierId(supplier ? String(supplier) : "none");
+    setLines(Object.fromEntries(known.map(({ product, quantity }) => [product.id, { quantity: String(quantity), price: String(product.purchasePriceCents / 100) }])));
+    setProductSearch(""); setExpectedDate(""); setDeliveryFeeInput(""); setNotes(prefill.notes ?? "");
+    setCreateOpen(true);
+    toast.info(`${known.length} produit(s) ajouté(s) avec les quantités conseillées. Vérifiez le fournisseur et les prix.`);
+    if (typeof window !== "undefined" && window.location.search.includes("prerempli")) window.history.replaceState(null, "", window.location.pathname);
+  }, [catalogProducts.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleProduct = (product: Product, checked: boolean) => setLines(current => { const next = { ...current }; if (checked) next[product.id] = next[product.id] ?? { quantity: "1", price: String(product.purchasePriceCents / 100) }; else delete next[product.id]; return next; });
   const setLinePackaging = (product: Product, packagingId: string) => setLines(current => { if (!current[product.id]) return current; const packaging = packagingOf(product.id, packagingId); return { ...current, [product.id]: { ...current[product.id], packagingId, price: String((packaging ? packagingPrices(packaging, product).purchasePriceCents : product.purchasePriceCents) / 100) } }; });
   const updateLine = (productId: number, field: "quantity" | "price", value: string) => setLines(current => current[productId] ? { ...current, [productId]: { ...current[productId], [field]: value } } : current);
