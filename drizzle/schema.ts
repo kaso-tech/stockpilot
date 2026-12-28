@@ -1142,6 +1142,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   currency: mysqlEnum("currency", ["XOF", "XAF", "GNF", "CDF", "KMF", "MRU", "MAD", "TND", "DZD", "NGN", "GHS", "EUR", "CHF", "CAD", "USD"]).notNull().default("XOF"),
   timezone: varchar("timezone", { length: 64 }).notNull().default("Africa/Abidjan"),
   primaryColor: varchar("primaryColor", { length: 7 }).notNull().default("#0B6E76"),
+  /** Couleur des grands blocs d'indicateurs (voir shared/heroStyles.ts). */
+  heroStyle: varchar("heroStyle", { length: 12 }).notNull().default("brand"),
   companyName: varchar("companyName", { length: 200 }).notNull().default("StockPilot"),
   companyLogoUrl: text("companyLogoUrl"),
   companySignatureUrl: text("companySignatureUrl"),

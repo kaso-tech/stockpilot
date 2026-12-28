@@ -1,4 +1,5 @@
 import { isCurrency, type CurrencyCode } from "@shared/countries";
+import { normalizeHeroStyle, type HeroStyle } from "@shared/heroStyles";
 import { trpc } from "@/lib/trpc";
 import { setActiveCountry } from "@/lib/country";
 import { setActiveCurrency, setActivePriceFormat, type PriceGrouping, type PriceRounding } from "@/lib/format";
@@ -8,7 +9,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 export type Currency = CurrencyCode;
-type PreferencesContextType = { currency: Currency; setCurrency: (currency: Currency) => void; primaryColor: string; setPrimaryColor: (color: string) => void; priceGrouping: PriceGrouping; setPriceGrouping: (value: PriceGrouping) => void; priceRounding: PriceRounding; setPriceRounding: (value: PriceRounding) => void };
+type PreferencesContextType = { heroStyle: HeroStyle; currency: Currency; setCurrency: (currency: Currency) => void; primaryColor: string; setPrimaryColor: (color: string) => void; priceGrouping: PriceGrouping; setPriceGrouping: (value: PriceGrouping) => void; priceRounding: PriceRounding; setPriceRounding: (value: PriceRounding) => void };
 type StoredPreferences = { currency: Currency; primaryColor: string; priceGrouping: PriceGrouping; priceRounding: PriceRounding };
 const DEFAULT_PREFERENCES: StoredPreferences = { currency: "XOF", primaryColor: DEFAULT_PRIMARY_COLOR, priceGrouping: "space", priceRounding: "none" };
 const PreferencesContext = createContext<PreferencesContextType | undefined>(undefined);
@@ -74,7 +75,8 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   const setPrimaryColor = (color: string) => persist(scope, { ...preferences, primaryColor: normalizePrimaryColor(color || DEFAULT_PRIMARY_COLOR) });
   const setPriceGrouping = (priceGrouping: PriceGrouping) => persist(scope, { ...preferences, priceGrouping });
   const setPriceRounding = (priceRounding: PriceRounding) => persist(scope, { ...preferences, priceRounding });
+  const heroStyle = normalizeHeroStyle((data as { heroStyle?: string } | undefined)?.heroStyle);
 
-  return <PreferencesContext.Provider value={{ currency: preferences.currency, setCurrency, primaryColor: preferences.primaryColor, setPrimaryColor, priceGrouping: preferences.priceGrouping, setPriceGrouping, priceRounding: preferences.priceRounding, setPriceRounding }}>{children}</PreferencesContext.Provider>;
+  return <PreferencesContext.Provider value={{ currency: preferences.currency, setCurrency, primaryColor: preferences.primaryColor, setPrimaryColor, priceGrouping: preferences.priceGrouping, setPriceGrouping, priceRounding: preferences.priceRounding, setPriceRounding, heroStyle }}>{children}</PreferencesContext.Provider>;
 }
 export function usePreferences() { const context = useContext(PreferencesContext); if (!context) throw new Error("usePreferences must be used within PreferencesProvider"); return context; }

@@ -53,8 +53,8 @@ export default function MyEarnings() {
           : { label: "Primes et indemnités", value: formatCurrency(month.allowanceCents + month.bonusCents), note: month.deductionCents ? `Retenues : ${formatCurrency(month.deductionCents)}` : "Sans retenue" },
         { label: "Déjà reçu", value: formatCurrency(month.paidCents), note: `${month.payments.length} paiement${month.payments.length > 1 ? "s" : ""}` },
       ]}>
-      <div className="h-2 overflow-hidden rounded-full bg-[#fff]/15" role="progressbar" aria-label="Part déjà reçue" aria-valuenow={paidShare} aria-valuemin={0} aria-valuemax={100}><div className="h-full rounded-full bg-[#a3e86f] transition-all" style={{ width: `${paidShare}%` }} /></div>
-      {(month.status === "estimate" || month.status === "draft") && <p className="mt-2 text-[11px] text-[#fff]/60 sm:text-xs">{month.status === "estimate" ? "Montant estimé : il sera confirmé quand la paie du mois sera validée." : "La paie du mois est en préparation."}</p>}
+      <div className="h-2 overflow-hidden rounded-full bg-(--hero-fg)/15" role="progressbar" aria-label="Part déjà reçue" aria-valuenow={paidShare} aria-valuemin={0} aria-valuemax={100}><div className="h-full rounded-full bg-(--hero-up) transition-all" style={{ width: `${paidShare}%` }} /></div>
+      {(month.status === "estimate" || month.status === "draft") && <p className="mt-2 text-[11px] text-(--hero-fg)/60 sm:text-xs">{month.status === "estimate" ? "Montant estimé : il sera confirmé quand la paie du mois sera validée." : "La paie du mois est en préparation."}</p>}
     </HeroStats>
 
     <section className="overflow-hidden rounded-xl border border-border bg-card">

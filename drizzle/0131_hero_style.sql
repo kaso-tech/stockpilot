@@ -1,0 +1,1 @@
+ALTER TABLE `saleSettings` ADD `heroStyle` varchar(12) DEFAULT 'brand' NOT NULL;
