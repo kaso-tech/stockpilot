@@ -74,8 +74,9 @@ export default function Home() {
         <h1 className="text-[22px] font-bold tracking-tight text-foreground">Bonjour{firstName ? ` ${firstName}` : ""}</h1>
         <p className="mt-0.5 text-[13px] text-muted-foreground"><span>{today}</span>{activeWarehouse && <> · <span className="font-medium text-foreground">{activeWarehouse.name}</span></>}</p>
       </div>
-      {preferences.hero && <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-        {canSell && <Button onClick={() => setLocation("/pos")} className="col-span-2 h-11 sm:h-10"><ShoppingCart className="h-4 w-4" />Vente rapide</Button>}
+      {/* Sur téléphone, la barre du bas donne déjà ces raccourcis. */}
+      {preferences.hero && <div className="hidden gap-2 md:flex md:flex-wrap">
+        {canSell && <Button onClick={() => setLocation("/pos")} className="h-10"><ShoppingCart className="h-4 w-4" />Vente rapide</Button>}
         {canSell && <Button onClick={() => setLocation("/factures/nouvelle")} variant="outline" className="h-10"><FilePlus2 className="h-4 w-4" />Nouvelle facture</Button>}
         {can(user?.role, "customers.manage", user?.permissions) && <Button onClick={() => setLocation("/clients?nouveau=1")} variant="outline" className="h-10"><UserPlus className="h-4 w-4" />Nouveau client</Button>}
       </div>}

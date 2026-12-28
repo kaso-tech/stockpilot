@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Banknote, ReceiptText, Wallet } from "lucide-react";
+import { Banknote, ReceiptText } from "lucide-react";
+import { HeroStats } from "@/components/HeroStats";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatCurrency, formatDate } from "@/lib/format";
@@ -29,6 +30,10 @@ export default function MyEarnings() {
   ];
   const visibleRows = rows.filter(([, value]) => value !== 0);
   const maxNet = Math.max(1, ...data.history.map(item => item.netCents));
+  // Évolution du total par rapport au mois précédent (historique trié du plus récent au plus ancien ou l'inverse).
+  const sortedHistory = [...data.history].sort((a, b) => a.periodLabel.localeCompare(b.periodLabel));
+  const previous = sortedHistory.filter(item => item.periodLabel < month.periodLabel).at(-1);
+  const change = previous && previous.netCents > 0 ? Math.round(((month.netCents - previous.netCents) / previous.netCents) * 100) : null;
   const commissions = showAllCommissions ? month.commissionSales : month.commissionSales.slice(0, COMMISSIONS_SHOWN);
 
   return <div className="mx-auto max-w-4xl space-y-5">
@@ -37,11 +42,20 @@ export default function MyEarnings() {
       <select aria-label="Mois" value={data.periodLabel} onChange={event => { setPeriodLabel(event.target.value); setShowAllCommissions(false); }} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground">{data.months.map(item => <option key={item} value={item}>{monthLabel(item)}</option>)}</select>
     </header>
 
-    <section className="rounded-2xl border border-primary/25 bg-primary/[0.06] p-5">
-      <div className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Wallet className="h-5 w-5" /></span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="text-sm text-muted-foreground">Reste à recevoir · {monthLabel(month.periodLabel)}</p><span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${status.className}`}>{status.label}</span></div><p className="mt-1 text-[28px] font-bold leading-tight tracking-tight text-foreground">{formatCurrency(month.remainingCents)}</p></div></div>
-      <div className="mt-4 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Part déjà reçue" aria-valuenow={paidShare} aria-valuemin={0} aria-valuemax={100}><div className="h-full rounded-full bg-success transition-all" style={{ width: `${paidShare}%` }} /></div>
-      <p className="mt-2 text-xs text-muted-foreground">Déjà reçu {formatCurrency(month.paidCents)} sur {formatCurrency(month.netCents)}{month.status === "estimate" ? " · montant estimé : il sera confirmé quand la paie du mois sera validée." : month.status === "draft" ? " · la paie du mois est en préparation." : ""}</p>
-    </section>
+    <HeroStats ariaLabel="Mes gains du mois" eyebrow={`Reste à recevoir · ${monthLabel(month.periodLabel)}`} loading={false} amountCents={month.remainingCents}
+      subline={`Déjà reçu ${formatCurrency(month.paidCents)} sur ${formatCurrency(month.netCents)}`}
+      badge={{ label: status.label, tone: status.label === "Payée" ? "ok" : "neutral", icon: status.label === "Payée" ? "check" : month.status === "validated" ? "lock" : "calendar" }}
+      stats={[
+        { label: "Total du mois", value: formatCurrency(month.netCents), note: change === null ? (month.status === "estimate" ? "Estimation en cours" : "—") : `${change >= 0 ? "+" : "−"}${Math.abs(change)} % vs mois précédent` },
+        { label: "Commissions", value: formatCurrency(month.commissionCents), note: `${month.commissionSales.length} vente${month.commissionSales.length > 1 ? "s" : ""}` },
+        month.fixedCents > 0
+          ? { label: "Salaire fixe", value: formatCurrency(month.fixedCents), note: month.allowanceCents || month.bonusCents ? `+ ${formatCurrency(month.allowanceCents + month.bonusCents)} primes et indemnités` : "Hors primes" }
+          : { label: "Primes et indemnités", value: formatCurrency(month.allowanceCents + month.bonusCents), note: month.deductionCents ? `Retenues : ${formatCurrency(month.deductionCents)}` : "Sans retenue" },
+        { label: "Déjà reçu", value: formatCurrency(month.paidCents), note: `${month.payments.length} paiement${month.payments.length > 1 ? "s" : ""}` },
+      ]}>
+      <div className="h-2 overflow-hidden rounded-full bg-[#fff]/15" role="progressbar" aria-label="Part déjà reçue" aria-valuenow={paidShare} aria-valuemin={0} aria-valuemax={100}><div className="h-full rounded-full bg-[#a3e86f] transition-all" style={{ width: `${paidShare}%` }} /></div>
+      {(month.status === "estimate" || month.status === "draft") && <p className="mt-2 text-[11px] text-[#fff]/60 sm:text-xs">{month.status === "estimate" ? "Montant estimé : il sera confirmé quand la paie du mois sera validée." : "La paie du mois est en préparation."}</p>}
+    </HeroStats>
 
     <section className="overflow-hidden rounded-xl border border-border bg-card">
       <div className="border-b border-border px-5 py-4"><p className="font-semibold text-foreground">Détail du mois</p></div>

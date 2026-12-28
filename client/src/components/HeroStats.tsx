@@ -1,6 +1,7 @@
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrency } from "@/lib/format";
+import type { ReactNode } from "react";
 import { ArrowDownRight, ArrowUpRight, CalendarClock, CheckCircle2, Lock } from "lucide-react";
 
 export type HeroStat = { label: string; value: string; note: string; warn?: boolean };
@@ -13,7 +14,7 @@ const BADGE_TONES: Record<HeroBadge["tone"], string> = { up: "text-[#a3e86f]", d
  * montant principal en grand, pastille, puis une rangée de chiffres secondaires.
  * Couleurs explicites (#fff) : les anciennes règles du thème clair réécrivent text-white / border-white.
  */
-export function HeroStats({ ariaLabel, eyebrow, amountCents, subline, badge, stats, loading }: { ariaLabel: string; eyebrow: string; amountCents: number; subline: string; badge?: HeroBadge | null; stats: HeroStat[]; loading: boolean }) {
+export function HeroStats({ ariaLabel, eyebrow, amountCents, subline, badge, stats, loading, children }: { ariaLabel: string; eyebrow: string; amountCents: number; subline: string; badge?: HeroBadge | null; stats: HeroStat[]; loading: boolean; /** Contenu libre sous le montant (barre de progression…). */ children?: ReactNode }) {
   const BadgeIcon = badge ? badge.tone === "up" ? ArrowUpRight : badge.tone === "down" ? ArrowDownRight : badge.icon === "lock" ? Lock : badge.icon === "check" ? CheckCircle2 : CalendarClock : null;
   return <section aria-label={ariaLabel} className="relative overflow-hidden rounded-2xl px-5 py-5 text-[#fff] shadow-sm sm:px-7 sm:py-6" style={{ background: "linear-gradient(120deg, color-mix(in oklab, var(--primary) 78%, black) 0%, color-mix(in oklab, var(--primary) 42%, black) 55%, color-mix(in oklab, var(--primary) 18%, black) 100%)" }}>
     <span aria-hidden className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full border-[44px] border-[#fff]/[0.06]" />
@@ -26,6 +27,7 @@ export function HeroStats({ ariaLabel, eyebrow, amountCents, subline, badge, sta
       </div>
       {!loading && badge && BadgeIcon && <span title={badge.title} className={`inline-flex items-center gap-1.5 rounded-full bg-black/25 px-3 py-1.5 text-xs font-semibold sm:text-sm ${BADGE_TONES[badge.tone]}`}><BadgeIcon className="h-4 w-4" />{badge.label}</span>}
     </div>
+    {children && <div className="relative mt-4">{children}</div>}
     <div className={`relative mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-[#fff]/15 pt-4 sm:mt-6 sm:pt-5 ${stats.length >= 4 ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
       {stats.map(stat => <div key={stat.label} className="min-w-0">
         <p className="truncate text-xs font-medium text-[#fff]/65 sm:text-[13px]">{stat.label}</p>
