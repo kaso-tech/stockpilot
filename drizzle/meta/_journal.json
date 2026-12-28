@@ -911,6 +911,13 @@
       "when": 1798434823174,
       "tag": "0129_attendance_recap",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "5",
+      "when": 1798441837099,
+      "tag": "0130_restock_mode",
+      "breakpoints": true
     }
   ]
 }

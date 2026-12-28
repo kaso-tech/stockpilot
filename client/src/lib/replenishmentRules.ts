@@ -1,8 +1,6 @@
-import { roundQty } from "@shared/quantity";
-/** Quantité pour repasser au-dessus du seuil (arrondie au millième pour les produits au poids ou au volume). */
-export function recommendedRestockQuantity(currentQuantity: number, minimumQuantity: number) {
-  return Math.max(1, roundQty(minimumQuantity + 1 - currentQuantity));
-}
+import { thresholdRestock } from "@shared/restock";
+/** Quantité pour repasser au-dessus du seuil (règle partagée). */
+export const recommendedRestockQuantity = thresholdRestock;
 
 export function restockEstimateCents(quantityToOrder: number, purchasePriceCents: number) {
   return Math.max(0, quantityToOrder * purchasePriceCents);

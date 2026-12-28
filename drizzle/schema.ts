@@ -1249,6 +1249,9 @@ export const saleSettings = mysqlTable("saleSettings", {
   attendanceMissingAlertMinutes: int("attendanceMissingAlertMinutes").default(30),
   /** Heure du récapitulatif de présence du soir (HH:MM, fuseau de l'entreprise) ; vide = pas de récapitulatif. */
   attendanceRecapTime: varchar("attendanceRecapTime", { length: 5 }).default("19:00"),
+  /** Quantités conseillées à commander : "threshold" (juste au-dessus du seuil) ou "sales" (couvrir restockCoverDays jours de ventes). */
+  restockMode: varchar("restockMode", { length: 12 }).notNull().default("threshold"),
+  restockCoverDays: int("restockCoverDays").notNull().default(30),
   /** Retenue sur salaire fixe pour les jours d'absence (paie). */
   attendancePayrollDeduction: boolean("attendancePayrollDeduction").notNull().default(false),
   /** Délai de paiement par défaut (jours) d'une vente à crédit. */

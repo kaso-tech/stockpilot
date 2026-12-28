@@ -4,7 +4,8 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, sql, ne } from "d
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { quantitySchema , formatQuantity } from "@shared/quantity";
-import { auditLogs, products, sellerCredentials, sellerWarehouseAssignments, stockLots, stockTransfers, userWarehousePreferences, users, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks, warehouses } from "../../drizzle/schema";
+import { RESTOCK_HISTORY_DAYS, RESTOCK_MODE_LABELS, restockCoverDays, restockMode } from "@shared/restock";
+import { auditLogs, products, saleItems, saleSettings, sales, sellerCredentials, sellerWarehouseAssignments, stockLots, stockTransfers, userWarehousePreferences, users, warehouseReorderThresholds, warehouseStockAlerts, warehouseStocks, warehouses } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { adminProcedure, permissionProcedure, protectedProcedure, router } from "../_core/trpc";
 import { companyScope } from "../companyScope";
@@ -188,6 +189,20 @@ export const warehousesRouter = router({
     return { ok: true };
   }),
 
+  /** Calcul des quantités conseillées à commander (propre à l'entreprise). */
+  restockSettings: protectedProcedure.query(async ({ ctx }) => {
+    const db = await dbOrThrow();
+    const row = (await db.select({ mode: saleSettings.restockMode, coverDays: saleSettings.restockCoverDays }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
+    return { mode: restockMode(row?.mode), coverDays: restockCoverDays(row?.coverDays), historyDays: RESTOCK_HISTORY_DAYS };
+  }),
+  saveRestockSettings: permissionProcedure("purchasing.manage").input(z.object({ mode: z.enum(["threshold", "sales"]), coverDays: z.number().int().min(1).max(180) })).mutation(async ({ ctx, input }) => {
+    const db = await dbOrThrow();
+    const updated = await db.update(saleSettings).set({ restockMode: input.mode, restockCoverDays: input.coverDays }).where(companyScope(saleSettings.companyId, ctx.user.companyId));
+    if (!(updated as any)?.[0]?.affectedRows && ctx.user.companyId) await db.insert(saleSettings).values({ companyId: ctx.user.companyId, restockMode: input.mode, restockCoverDays: input.coverDays } as any);
+    await audit(db, ctx.user.companyId, ctx.user.id, "Quantités conseillées", 0, `Calcul : ${RESTOCK_MODE_LABELS[input.mode]}${input.mode === "sales" ? `, ${input.coverDays} jours de ventes` : ""}.`);
+    return { success: true };
+  }),
+
   thresholds: router({
     list: protectedProcedure.input(z.object({ warehouseId: z.number().int().positive() })).query(async ({ ctx, input }) => {
       const db = await dbOrThrow();
@@ -196,11 +211,16 @@ export const warehousesRouter = router({
         db.select().from(warehouseReorderThresholds).where(and(companyScope(warehouseReorderThresholds.companyId, ctx.user.companyId), eq(warehouseReorderThresholds.warehouseId, warehouse.id))),
         db.select().from(warehouseStockAlerts).where(and(companyScope(warehouseStockAlerts.companyId, ctx.user.companyId), eq(warehouseStockAlerts.warehouseId, warehouse.id), eq(warehouseStockAlerts.status, "active"))),
       ]);
-      const productsWithStock = await db.select({ productId: products.id, name: products.name, reference: products.reference, category: products.category, unit: products.unit, supplierId: products.supplierId, purchasePriceCents: products.purchasePriceCents, quantity: sql<number>`coalesce(${warehouseStocks.quantity}, 0)` }).from(products).leftJoin(warehouseStocks, and(eq(warehouseStocks.productId, products.id), eq(warehouseStocks.warehouseId, warehouse.id), companyScope(warehouseStocks.companyId, ctx.user.companyId))).where(companyScope(products.companyId, ctx.user.companyId)).orderBy(asc(products.name));
+      const productsWithStock = await db.select({ productId: products.id, name: products.name, reference: products.reference, category: products.category, unit: products.unit, supplierId: products.supplierId, purchasePriceCents: products.purchasePriceCents, decimalQuantities: products.decimalQuantities, quantity: sql<number>`coalesce(${warehouseStocks.quantity}, 0)` }).from(products).leftJoin(warehouseStocks, and(eq(warehouseStocks.productId, products.id), eq(warehouseStocks.warehouseId, warehouse.id), companyScope(warehouseStocks.companyId, ctx.user.companyId))).where(companyScope(products.companyId, ctx.user.companyId)).orderBy(asc(products.name));
       const canAcknowledge = ctx.user.role === "admin" || Boolean((await db.select({ id: sellerWarehouseAssignments.id }).from(sellerWarehouseAssignments).where(and(companyScope(sellerWarehouseAssignments.companyId, ctx.user.companyId), eq(sellerWarehouseAssignments.sellerUserId, ctx.user.id), eq(sellerWarehouseAssignments.warehouseId, warehouse.id), eq(sellerWarehouseAssignments.warehouseRole, "manager"))).limit(1))[0]);
       const { low, thresholds: effective } = await warehouseLowStock(db, ctx.user.companyId, warehouse.id);
+      // Ventes des 30 derniers jours dans ce dépôt (retours déduits) : base des quantités conseillées « selon les ventes ».
+      const since = new Date(Date.now() - RESTOCK_HISTORY_DAYS * 86_400_000);
+      const soldRows = await db.select({ productId: saleItems.productId, sold: sql<number>`coalesce(sum(${saleItems.quantity} - ${saleItems.returnedQuantity}), 0)` }).from(saleItems).innerJoin(sales, eq(sales.id, saleItems.saleId))
+        .where(and(companyScope(sales.companyId, ctx.user.companyId), eq(sales.warehouseId, warehouse.id), inArray(sales.status, ["paid", "partial"]), gte(sales.createdAt, since))).groupBy(saleItems.productId);
+      const soldOf = new Map(soldRows.map(row => [row.productId, Math.max(0, Number(row.sold))]));
       // threshold : seuil propre à l'entrepôt (éditable) ; effectiveThreshold : celui réellement appliqué ; low : même règle que l'accueil.
-      return productsWithStock.map(product => ({ ...product, threshold: thresholds.find(item => item.productId === product.productId)?.threshold ?? 0, effectiveThreshold: effective.get(product.productId) ?? 0, low: low.has(product.productId), alert: alerts.find(item => item.productId === product.productId) ?? null, canAcknowledge }));
+      return productsWithStock.map(product => ({ ...product, threshold: thresholds.find(item => item.productId === product.productId)?.threshold ?? 0, effectiveThreshold: effective.get(product.productId) ?? 0, soldQuantity: soldOf.get(product.productId) ?? 0, decimalQuantities: Boolean(product.decimalQuantities), low: low.has(product.productId), alert: alerts.find(item => item.productId === product.productId) ?? null, canAcknowledge }));
     }),
     set: permissionProcedure("stock.adjust").input(z.object({ warehouseId: z.number().int().positive(), productId: z.number().int().positive(), threshold: quantitySchema({ min: "zero" }) })).mutation(async ({ ctx, input }) => {
       const db = await dbOrThrow();
