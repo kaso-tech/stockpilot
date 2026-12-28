@@ -1247,6 +1247,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   attendanceAutoCloseHours: int("attendanceAutoCloseHours").notNull().default(14),
   /** Alerte aux responsables si un agent n'a pas pointé X minutes après le début de son horaire ; vide = pas d'alerte. */
   attendanceMissingAlertMinutes: int("attendanceMissingAlertMinutes").default(30),
+  /** Heure du récapitulatif de présence du soir (HH:MM, fuseau de l'entreprise) ; vide = pas de récapitulatif. */
+  attendanceRecapTime: varchar("attendanceRecapTime", { length: 5 }).default("19:00"),
   /** Retenue sur salaire fixe pour les jours d'absence (paie). */
   attendancePayrollDeduction: boolean("attendancePayrollDeduction").notNull().default(false),
   /** Délai de paiement par défaut (jours) d'une vente à crédit. */

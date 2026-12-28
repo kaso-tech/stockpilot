@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attendanceDays, distanceMeters, kindError, missingArrival, parseSchedule, plannedSlots, presenceState, scheduleLabel, summarizeDays } from "./attendance";
+import { attendanceDays, distanceMeters, kindError, missingArrival, recapCounts, recapText, parseSchedule, plannedSlots, presenceState, scheduleLabel, summarizeDays } from "./attendance";
 
 const tz = "Africa/Ouagadougou"; // UTC+0
 const at = (iso: string) => new Date(iso);
@@ -58,6 +58,23 @@ describe("pointage", () => {
     expect(missingArrival({ ...base, now: at("2026-12-28T12:30:00Z"), punches: [] })).toBeNull(); // entre deux créneaux
     expect(missingArrival({ ...base, now: at("2026-12-28T08:45:00Z"), punches: [], trackedSince: at("2026-12-28T08:30:00Z") })).toBeNull(); // inscrit après le début
     expect(missingArrival({ ...base, now: at("2026-12-29T08:45:00Z"), punches: [] })).toBeNull(); // mardi : pas d'horaire
+  });
+
+  it("prépare le récapitulatif de présence du soir", () => {
+    const rows = [
+      { name: "Awa", status: "present" as const, arrival: "07:58", departure: "17:05", workedMinutes: 487, lateMinutes: 0, planned: true, plannedStart: "08:00" },
+      { name: "Ibrahim", status: "late" as const, arrival: "08:40", departure: "17:00", workedMinutes: 440, lateMinutes: 40, planned: true, plannedStart: "08:00" },
+      { name: "Moussa", status: "absent" as const, arrival: null, departure: null, workedMinutes: 0, lateMinutes: 0, planned: true, plannedStart: "08:00" },
+      { name: "Fatou", status: "incomplete" as const, arrival: "09:00", departure: null, workedMinutes: 480, lateMinutes: 0, planned: true, plannedStart: "09:00" },
+      { name: "Repos", status: "off" as const, arrival: null, departure: null, workedMinutes: 0, lateMinutes: 0, planned: false, plannedStart: null },
+    ];
+    expect(recapCounts(rows)).toEqual({ expected: 4, present: 3, late: 1, absent: 1, incomplete: 1, stillIn: 0 });
+    const text = recapText({ title: "Présence", dayLabel: "lundi 28 décembre", rows });
+    expect(text).toContain("3 présent(s) sur 4 attendu(s) · 1 retard(s) · 1 absent(s) · 1 départ(s) oublié(s)");
+    expect(text).toContain("• Moussa (début prévu à 08:00)");
+    expect(text).toContain("• Ibrahim : arrivée à 08:40 (40 min de retard)");
+    expect(text).toContain("• Awa : 07:58 – 17:05 (8 h 07)");
+    expect(text).not.toContain("Repos");
   });
 
   it("mesure la distance au site", () => {

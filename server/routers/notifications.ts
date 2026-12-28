@@ -159,7 +159,7 @@ export async function collectNotifications(db: any, ctx: Ctx): Promise<AppNotifi
   }));
 
   // Pointage : agents attendus qui n'ont pas pointé (responsables de leur site), rappel à l'agent qui pointe lui-même.
-  push(...await safely<AppNotification>("pointage", async () => (await attendanceNotifications(db, user)).map(item => ({ ...item, kind: "attendance" as const, tone: "rose" as const, path: "/pointage" }))));
+  push(...await safely<AppNotification>("pointage", async () => (await attendanceNotifications(db, user)).map(item => ({ ...item, kind: "attendance" as const }))));
 
   // Une notification n'est montrée que si l'utilisateur peut ouvrir la page où elle mène.
   return sortNotifications(items.filter(item => canOpenRoute(user.role, item.path, user.permissions)));

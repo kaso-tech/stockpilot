@@ -125,7 +125,7 @@ export function SettingsVouchers() {
   </ModuleConfigPage>;
 }
 
-type AttendanceForm = { supervisorEnabled: boolean; managersCanClock: boolean; kioskEnabled: boolean; selfEnabled: boolean; photoMode: "off" | "optional" | "required"; gpsMode: "off" | "record" | "required"; gpsRadiusMeters: number | null; lateToleranceMinutes: number; autoCloseHours: number; payrollDeduction: boolean; missingAlertMinutes: number | null };
+type AttendanceForm = { supervisorEnabled: boolean; managersCanClock: boolean; kioskEnabled: boolean; selfEnabled: boolean; photoMode: "off" | "optional" | "required"; gpsMode: "off" | "record" | "required"; gpsRadiusMeters: number | null; lateToleranceMinutes: number; autoCloseHours: number; payrollDeduction: boolean; missingAlertMinutes: number | null; recapTime: string | null };
 
 /** Pointage : chaque façon de pointer s'active séparément ; photo et position restent facultatives. */
 export function SettingsAttendance() {
@@ -133,7 +133,7 @@ export function SettingsAttendance() {
   const { data } = trpc.attendance.settings.useQuery();
   const { data: sites = [] } = trpc.attendance.sites.useQuery(undefined, { enabled: Boolean(data?.enabled) });
   const [form, setForm] = useState<AttendanceForm | null>(null);
-  useEffect(() => { if (data) setForm({ supervisorEnabled: data.supervisorEnabled, managersCanClock: data.managersCanClock, kioskEnabled: data.kioskEnabled, selfEnabled: data.selfEnabled, photoMode: data.photoMode, gpsMode: data.gpsMode, gpsRadiusMeters: data.gpsRadiusMeters, lateToleranceMinutes: data.lateToleranceMinutes, autoCloseHours: data.autoCloseHours, payrollDeduction: data.payrollDeduction, missingAlertMinutes: data.missingAlertMinutes }); }, [data]);
+  useEffect(() => { if (data) setForm({ supervisorEnabled: data.supervisorEnabled, managersCanClock: data.managersCanClock, kioskEnabled: data.kioskEnabled, selfEnabled: data.selfEnabled, photoMode: data.photoMode, gpsMode: data.gpsMode, gpsRadiusMeters: data.gpsRadiusMeters, lateToleranceMinutes: data.lateToleranceMinutes, autoCloseHours: data.autoCloseHours, payrollDeduction: data.payrollDeduction, missingAlertMinutes: data.missingAlertMinutes, recapTime: data.recapTime }); }, [data]);
   const save = trpc.attendance.saveSettings.useMutation({ onSuccess: async () => { await utils.attendance.invalidate(); toast.success("Pointage enregistré."); }, onError: error => toast.error(error.message) });
   const setSite = trpc.attendance.setSiteLocation.useMutation({ onSuccess: async () => { await utils.attendance.sites.invalidate(); toast.success("Position du site enregistrée."); }, onError: error => toast.error(error.message) });
   const set = <K extends keyof AttendanceForm>(key: K, value: AttendanceForm[K]) => setForm(current => current ? { ...current, [key]: value } : current);
@@ -167,6 +167,9 @@ export function SettingsAttendance() {
         <div className="space-y-1.5"><Label htmlFor="att-autoclose">Départ oublié après (heures)</Label><Input id="att-autoclose" inputMode="numeric" className="w-24" value={form.autoCloseHours} onChange={event => set("autoCloseHours", Math.min(48, Math.max(4, Number(event.target.value.replace(/\D/g, "") || 4))))} /><p className="text-xs text-muted-foreground">La journée est signalée et comptée jusqu’à la fin prévue de l’horaire ; corrigez-la si besoin.</p></div>
       </div>
       <div className="space-y-1.5"><Label htmlFor="att-missing">Alerter si un agent n’a pas pointé après (minutes)</Label><Input id="att-missing" inputMode="numeric" className="w-24" placeholder="Pas d’alerte" value={form.missingAlertMinutes ?? ""} onChange={event => { const value = event.target.value.replace(/\D/g, ""); set("missingAlertMinutes", value ? Math.min(240, Number(value)) : null); }} /><p className="text-xs text-muted-foreground">Compté depuis le début de son horaire. Les responsables de son site sont prévenus (cloche, son et notification de l’appareil) ; l’agent qui pointe lui-même reçoit un rappel. Laissez vide pour ne pas alerter.</p></div>
+      <div className="space-y-1.5"><label className="flex items-center gap-2 text-sm font-medium"><input id="att-recap-on" type="checkbox" className="h-4 w-4 accent-primary" checked={form.recapTime !== null} onChange={event => set("recapTime", event.target.checked ? "19:00" : null)} />Récapitulatif de présence chaque soir</label>
+        {form.recapTime !== null && <div className="flex items-center gap-2 pl-6"><Label htmlFor="att-recap">à partir de</Label><Input id="att-recap" type="time" className="w-32" value={form.recapTime} onChange={event => event.target.value && set("recapTime", event.target.value)} /></div>}
+        <p className="pl-6 text-xs text-muted-foreground">Les responsables reçoivent dans la cloche le bilan du jour (présents, retards, absents, départs non pointés), avec le détail à partager sur WhatsApp, copier ou imprimer.</p></div>
       {check("payrollDeduction", "Retenir les absences sur la paie", "Paie du mois : salaire fixe × jours d’absence ÷ jours prévus (membres avec horaire). La retenue reste visible et modifiable avant validation.", "att-payroll")}
       <div className="flex justify-end"><Button disabled={!dirty || Boolean(noMode) || save.isPending} onClick={() => save.mutate({ enabled: true, ...form })}><Save className="h-4 w-4" />Enregistrer</Button></div>
     </div>}

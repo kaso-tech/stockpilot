@@ -186,3 +186,44 @@ export function missingArrival(input: { schedule: Schedule; now: Date; timezone:
   }
   return null;
 }
+
+/** Ligne du récapitulatif de présence (heures déjà formatées dans le fuseau de l'entreprise). */
+export type RecapRow = { name: string; status: DayStatus; arrival: string | null; departure: string | null; workedMinutes: number; lateMinutes: number; planned: boolean; plannedStart: string | null };
+export type RecapCounts = { expected: number; present: number; late: number; absent: number; incomplete: number; stillIn: number };
+
+/** Membres utiles au récapitulatif : attendus ou venus (les jours de repos sans pointage sont ignorés). */
+export function recapCounts(rows: ReadonlyArray<RecapRow>): RecapCounts {
+  const shown = rows.filter(row => row.planned || row.arrival);
+  return {
+    expected: shown.filter(row => row.planned).length,
+    present: shown.filter(row => row.arrival).length,
+    late: shown.filter(row => row.lateMinutes > 0).length,
+    absent: shown.filter(row => row.status === "absent").length,
+    incomplete: shown.filter(row => row.status === "incomplete").length,
+    stillIn: shown.filter(row => row.status === "open").length,
+  };
+}
+export function recapSummary(counts: RecapCounts) {
+  const parts = [`${counts.present} présent(s)${counts.expected ? ` sur ${counts.expected} attendu(s)` : ""}`];
+  if (counts.late) parts.push(`${counts.late} retard(s)`);
+  if (counts.absent) parts.push(`${counts.absent} absent(s)`);
+  if (counts.incomplete) parts.push(`${counts.incomplete} départ(s) oublié(s)`);
+  if (counts.stillIn) parts.push(`${counts.stillIn} encore sur place`);
+  return parts.join(" · ");
+}
+const minutesLabel = (minutes: number) => minutes < 60 ? `${minutes} min` : hoursLabel(minutes);
+
+/** Texte prêt à partager (WhatsApp, SMS, e-mail). */
+export function recapText(input: { title: string; dayLabel: string; rows: ReadonlyArray<RecapRow> }) {
+  const rows = input.rows.filter(row => row.planned || row.arrival);
+  const counts = recapCounts(rows);
+  const lines = [`*${input.title}* — ${input.dayLabel}`, recapSummary(counts)];
+  const section = (label: string, items: string[]) => { if (items.length) lines.push("", `*${label}*`, ...items.map(item => `• ${item}`)); };
+  section("Absents", rows.filter(row => row.status === "absent").map(row => `${row.name}${row.plannedStart ? ` (début prévu à ${row.plannedStart})` : ""}`));
+  section("Retards", rows.filter(row => row.lateMinutes > 0).map(row => `${row.name} : arrivée à ${row.arrival} (${minutesLabel(row.lateMinutes)} de retard)`));
+  section("Départ non pointé", rows.filter(row => row.status === "incomplete").map(row => `${row.name} : arrivée à ${row.arrival}`));
+  section("Encore sur place", rows.filter(row => row.status === "open").map(row => `${row.name} : arrivée à ${row.arrival}`));
+  section("Présents", rows.filter(row => row.arrival && row.status !== "open" && row.status !== "incomplete").map(row => `${row.name} : ${row.arrival} – ${row.departure ?? "?"} (${hoursLabel(row.workedMinutes)})`));
+  if (!rows.length) lines.push("", "Aucun membre attendu ce jour.");
+  return lines.join("\n");
+}

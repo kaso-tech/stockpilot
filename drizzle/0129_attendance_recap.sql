@@ -1,0 +1,1 @@
+ALTER TABLE `saleSettings` ADD `attendanceRecapTime` varchar(5) DEFAULT '19:00';

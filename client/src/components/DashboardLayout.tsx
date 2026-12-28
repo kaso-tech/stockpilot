@@ -335,7 +335,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     try { seen = JSON.parse(sessionStorage.getItem("attendance-alerted") ?? "[]"); } catch { seen = []; }
     const unseen = fresh.filter(item => !seen.includes(item.key));
     if (!unseen.length) return;
-    playAlert("warning");
+    playAlert(unseen.some(item => !item.key.startsWith("attendance:recap:")) ? "warning" : "info");
     for (const item of unseen) notifyDevice(item.title, item.detail, item.key);
     try { sessionStorage.setItem("attendance-alerted", JSON.stringify([...seen, ...unseen.map(item => item.key)].slice(-50))); } catch { /* stockage indisponible */ }
   }, [notifications]);

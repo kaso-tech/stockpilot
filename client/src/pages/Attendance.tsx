@@ -6,14 +6,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trpc } from "@/lib/trpc";
-import { ATTENDANCE_KIND_LABELS, ATTENDANCE_METHOD_LABELS, WEEKDAY_LABELS, allowedKinds, hoursLabel, type AttendanceDay, type AttendanceKind, type ShiftSlot } from "@shared/attendance";
+import { ATTENDANCE_KIND_LABELS, ATTENDANCE_METHOD_LABELS, WEEKDAY_LABELS, allowedKinds, hoursLabel, recapSummary, recapText, type AttendanceDay, type AttendanceKind, type ShiftSlot } from "@shared/attendance";
 import { whatsappLink } from "@/lib/quoteShare";
-import { Clock3, Download, MessageCircle, MonitorSmartphone, Plus, Settings2, Trash2, UserPlus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { CalendarCheck, Clock3, Copy, Download, MessageCircle, Printer, MonitorSmartphone, Plus, Settings2, Trash2, UserPlus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 
-type Tab = "today" | "report" | "members";
+type Tab = "today" | "recap" | "report" | "members";
 const STATUS_LABELS: Record<AttendanceDay["status"], string> = { present: "Présent", late: "En retard", absent: "Absent", off: "Repos", open: "En cours", incomplete: "Départ oublié" };
 const STATUS_TONES: Record<AttendanceDay["status"], string> = { present: "text-success", late: "text-warning", absent: "text-destructive", off: "text-faint", open: "text-primary", incomplete: "text-warning" };
 
@@ -30,10 +30,14 @@ const todayKey = () => { const now = new Date(); return `${now.getFullYear()}-${
 export default function Attendance() {
   const { user } = useAuth();
   const { data: settings, isLoading } = trpc.attendance.settings.useQuery();
-  const [tab, setTab] = useState<Tab>("today");
+  const search = useSearch();
+  const recapParam = new URLSearchParams(search).get("recap");
+  const [tab, setTab] = useState<Tab>(recapParam ? "recap" : "today");
+  const [recapDay, setRecapDay] = useState(recapParam && /^\d{4}-\d{2}-\d{2}$/.test(recapParam) ? recapParam : todayKey());
+  useEffect(() => { if (recapParam && /^\d{4}-\d{2}-\d{2}$/.test(recapParam)) { setTab("recap"); setRecapDay(recapParam); } }, [recapParam]);
   if (isLoading) return <p className="py-10 text-center text-sm text-faint">Chargement…</p>;
   if (!settings?.enabled) return <Card className="mx-auto max-w-xl gap-0 py-0"><CardContent className="p-6 text-sm text-muted-foreground">Le pointage n’est pas activé. {user?.role === "admin" && <>Activez-le dans <Link href="/parametres/modules" className="font-medium text-primary hover:underline">Paramètres › Modules</Link>.</>}</CardContent></Card>;
-  const tabs: Array<{ id: Tab; label: string }> = settings.canReport ? [{ id: "today", label: "Aujourd’hui" }, { id: "report", label: "Rapport" }, ...(settings.canManage ? [{ id: "members" as const, label: "Membres et horaires" }] : [])] : [];
+  const tabs: Array<{ id: Tab; label: string }> = settings.canReport ? [{ id: "today", label: "Aujourd’hui" }, { id: "recap", label: "Récapitulatif" }, { id: "report", label: "Rapport" }, ...(settings.canManage ? [{ id: "members" as const, label: "Membres et horaires" }] : [])] : [];
   return <div className="space-y-6">
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 max-w-2xl"><h1 className="text-[22px] font-bold tracking-tight">Pointage</h1><p className="mt-1 text-sm text-muted-foreground">Arrivées, pauses et départs de l’équipe, comparés aux horaires prévus.</p></div>
@@ -47,6 +51,7 @@ export default function Attendance() {
       <div className="flex gap-1 border-b border-border">{tabs.map(item => <button key={item.id} type="button" onClick={() => setTab(item.id)} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === item.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{item.label}</button>)}</div>
       {tab === "today" && <TodayTab timezone={settings.timezone} gps={settings.gpsMode !== "off"} />}
       {tab === "report" && <ReportTab timezone={settings.timezone} />}
+      {tab === "recap" && <RecapTab day={recapDay} onDay={setRecapDay} />}
       {tab === "members" && <MembersTab />}
     </>}
     {!tabs.length && !settings.selfEnabled && <Card className="gap-0 py-0"><CardContent className="p-6 text-sm text-muted-foreground">Aucune action de pointage n’est ouverte à votre compte.</CardContent></Card>}
@@ -129,6 +134,47 @@ function TodayTab({ timezone, gps }: { timezone: string; gps: boolean }) {
         </div>)}</div>}
     </CardContent></Card>
     {detail && <EntriesDialog member={detail} from={todayKey()} to={todayKey()} timezone={timezone} onClose={() => setDetail(null)} />}
+  </div>;
+}
+
+const RECAP_STATUS: Record<AttendanceDay["status"], { label: string; tone: string }> = { present: { label: "Présent", tone: "text-success" }, late: { label: "En retard", tone: "text-warning" }, absent: { label: "Absent", tone: "text-destructive" }, off: { label: "Repos", tone: "text-faint" }, open: { label: "Encore sur place", tone: "text-primary" }, incomplete: { label: "Départ non pointé", tone: "text-warning" } };
+const RECAP_ORDER: Record<AttendanceDay["status"], number> = { absent: 0, late: 1, incomplete: 2, open: 3, present: 4, off: 5 };
+
+/** Récapitulatif de présence d'une journée, à partager le soir (WhatsApp, copie, impression). */
+function RecapTab({ day, onDay }: { day: string; onDay: (day: string) => void }) {
+  const [warehouseId, setWarehouseId] = useState<number | null>(null);
+  const { data, error } = trpc.attendance.recap.useQuery({ day, warehouseId }, { enabled: /^\d{4}-\d{2}-\d{2}$/.test(day) });
+  const dayLabel = useMemo(() => new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${day}T12:00:00`)), [day]);
+  const text = data ? recapText({ title: `Présence${data.companyName ? ` · ${data.companyName}` : ""}${data.site ? ` · ${data.site}` : ""}`, dayLabel, rows: data.rows }) : "";
+  const rows = data ? [...data.rows].sort((a, b) => RECAP_ORDER[a.status] - RECAP_ORDER[b.status] || a.name.localeCompare(b.name, "fr")) : [];
+  const copy = async () => { try { await navigator.clipboard.writeText(text); toast.success("Récapitulatif copié."); } catch { toast.error("Copie impossible sur cet appareil."); } };
+  const print = () => {
+    const popup = window.open("", "_blank", "width=720,height=900");
+    if (!popup) return toast.error("Autorisez les fenêtres pour imprimer.");
+    const escape = (value: string) => value.replace(/[&<>]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]!);
+    popup.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Présence ${day}</title><style>body{font:14px/1.5 system-ui,sans-serif;margin:32px;color:#111}pre{white-space:pre-wrap;font:inherit}</style></head><body><pre>${escape(text).replace(/\*([^*\n]+)\*/g, "<strong>$1</strong>")}</pre></body></html>`);
+    popup.document.close(); popup.focus(); popup.print();
+  };
+  const counts = data?.counts;
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-end gap-3">
+      <div className="space-y-1"><Label htmlFor="recap-day">Journée</Label><Input id="recap-day" type="date" value={day} max={todayKey()} onChange={event => event.target.value && onDay(event.target.value)} /></div>
+      <SiteFilter value={warehouseId} onChange={setWarehouseId} />
+      <div className="flex flex-wrap gap-2">
+        <Button asChild disabled={!data}><a href={whatsappLink(null, text)} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4" />Partager sur WhatsApp</a></Button>
+        <Button variant="outline" disabled={!data} onClick={() => void copy()}><Copy className="h-4 w-4" />Copier</Button>
+        <Button variant="outline" disabled={!data} onClick={print}><Printer className="h-4 w-4" />Imprimer</Button>
+      </div>
+    </div>
+    {error && <p className="text-sm text-destructive">{error.message}</p>}
+    <Card className="gap-0 py-0"><CardContent className="p-0">
+      <div className="border-b border-border px-4 py-3"><p className="flex items-center gap-2 font-semibold capitalize"><CalendarCheck className="h-4 w-4 text-primary" />{dayLabel}</p>{counts && <p className="mt-0.5 text-sm text-muted-foreground">{recapSummary(counts)}</p>}</div>
+      {!data ? <p className="px-4 py-8 text-center text-sm text-faint">Chargement…</p> : !rows.length ? <p className="px-4 py-8 text-center text-sm text-muted-foreground">Aucun membre attendu ce jour.</p>
+        : <div className="divide-y divide-border">{rows.map(row => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+          <div className="min-w-0"><p className="font-medium">{row.name}</p><p className={`text-xs font-medium ${RECAP_STATUS[row.status].tone}`}>{row.status === "off" && row.planned ? `Horaire pas encore commencé${row.plannedStart ? ` (${row.plannedStart})` : ""}` : RECAP_STATUS[row.status].label}{row.lateMinutes > 0 ? ` · ${row.lateMinutes < 60 ? `${row.lateMinutes} min` : hoursLabel(row.lateMinutes)} de retard` : ""}{row.status === "absent" && row.plannedStart ? ` · début prévu à ${row.plannedStart}` : ""}</p></div>
+          <div className="text-right"><p className="text-muted-foreground">{row.arrival ? `${row.arrival} – ${row.departure ?? "?"}` : "—"}</p>{row.workedMinutes > 0 && <p className="text-xs font-medium">{hoursLabel(row.workedMinutes)}</p>}</div>
+        </div>)}</div>}
+    </CardContent></Card>
   </div>;
 }
 
