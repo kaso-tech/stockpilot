@@ -1,4 +1,5 @@
 import { AnimatedNumber } from "@/components/AnimatedNumber";
+import { HeroStats } from "@/components/HeroStats";
 import { formatQuantity } from "@shared/quantity";
 import { can } from "@shared/permissions";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -125,37 +126,16 @@ function FinanceKpis({ summary, loading }: { summary: Summary; loading: boolean 
   const todayCount = summary.todaySaleCount ?? 0;
   const average = todayCount > 0 ? Math.round((summary.todayRevenueCents ?? 0) / todayCount) : 0;
   return <div className="space-y-3 sm:space-y-4">
-    <section aria-label="Ventes et encaissements" className="relative overflow-hidden rounded-2xl px-5 py-5 text-[#fff] shadow-sm sm:px-7 sm:py-6" style={{ background: "linear-gradient(120deg, color-mix(in oklab, var(--primary) 78%, black) 0%, color-mix(in oklab, var(--primary) 42%, black) 55%, color-mix(in oklab, var(--primary) 18%, black) 100%)" }}>
-      {/* Décor : cercles concentriques discrets, dans la couleur de l'entreprise. */}
-      <span aria-hidden className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full border-[44px] border-[#fff]/[0.06]" />
-      <span aria-hidden className="pointer-events-none absolute -right-6 -top-14 h-44 w-44 rounded-full border-2 border-[#fff]/10" />
-      <div className="relative flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#fff]/70 sm:text-xs">Ventes · Aujourd’hui</p>
-          {loading ? <Skeleton className="mt-2 h-10 w-44 bg-[#fff]/15" /> : <p className="mt-1.5 truncate text-[34px] font-extrabold leading-none tracking-tight sm:text-[44px]"><AnimatedNumber value={summary.todayRevenueCents ?? 0} format={formatCurrency} /></p>}
-          <p className="mt-2 text-xs text-[#fff]/70 sm:text-sm">{todayCount} vente{todayCount > 1 ? "s" : ""} encaissée{todayCount > 1 ? "s" : ""}{todayCount ? ` · panier moyen ${formatCurrency(average)}` : ""}</p>
-        </div>
-        {!loading && <span title="Ventes du mois comparées aux mêmes jours du mois précédent" className={`inline-flex items-center gap-1.5 rounded-full bg-black/25 px-3 py-1.5 text-xs font-semibold sm:text-sm ${change === null ? "text-[#fff]/80" : change >= 0 ? "text-[#a3e86f]" : "text-[#ffb4a8]"}`}>
-          {change === null ? <CalendarClock className="h-4 w-4" /> : change >= 0 ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownRight className="h-4 w-4" />}
-          {change === null ? "Premier mois à comparer" : `${change >= 0 ? "+" : "−"}${percent(change)} vs mois dernier`}
-        </span>}
-      </div>
-      <div className="relative mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-[#fff]/15 pt-4 sm:mt-6 sm:grid-cols-4 sm:pt-5">
-        <HeroStat label="Ventes du mois" loading={loading} value={formatCurrency(month)} note={`Depuis le 1er ${new Intl.DateTimeFormat("fr-FR", { month: "long" }).format(new Date())}`} />
-        <HeroStat label="Marge du mois" loading={loading} value={formatCurrency(margin)} note={marginRate === null ? "—" : `Taux ${percent(marginRate)}`} />
-        <HeroStat label="Résultat net du mois" loading={loading} value={formatCurrency(summary.monthlyOperatingProfitCents ?? 0)} note="Marge − dépenses" />
-        <HeroStat label="À encaisser" loading={loading} value={formatCurrency(summary.receivableCents ?? 0)} note={receivableCount ? `${receivableCount} facture${receivableCount > 1 ? "s" : ""}${overdue ? ` · ${overdue} de + 30 j` : ""}` : "Aucune facture en attente"} warn={overdue > 0} />
-      </div>
-    </section>
+    <HeroStats ariaLabel="Ventes et encaissements" eyebrow="Ventes · Aujourd’hui" loading={loading} amountCents={summary.todayRevenueCents ?? 0}
+      subline={`${todayCount} vente${todayCount > 1 ? "s" : ""} encaissée${todayCount > 1 ? "s" : ""}${todayCount ? ` · panier moyen ${formatCurrency(average)}` : ""}`}
+      badge={change === null ? { label: "Premier mois à comparer", tone: "neutral", icon: "calendar" } : { label: `${change >= 0 ? "+" : "−"}${percent(change)} vs mois dernier`, tone: change >= 0 ? "up" : "down", title: "Ventes du mois comparées aux mêmes jours du mois précédent" }}
+      stats={[
+        { label: "Ventes du mois", value: formatCurrency(month), note: `Depuis le 1er ${new Intl.DateTimeFormat("fr-FR", { month: "long" }).format(new Date())}` },
+        { label: "Marge du mois", value: formatCurrency(margin), note: marginRate === null ? "—" : `Taux ${percent(marginRate)}` },
+        { label: "Résultat net du mois", value: formatCurrency(summary.monthlyOperatingProfitCents ?? 0), note: "Marge − dépenses" },
+        { label: "À encaisser", value: formatCurrency(summary.receivableCents ?? 0), note: receivableCount ? `${receivableCount} facture${receivableCount > 1 ? "s" : ""}${overdue ? ` · ${overdue} de + 30 j` : ""}` : "Aucune facture en attente", warn: overdue > 0 },
+      ]} />
     <StockValueKpi summary={summary} loading={loading} stockValue={stockValue} potentialMargin={potentialMargin} multiWarehouse={multiWarehouse} />
-  </div>;
-}
-
-function HeroStat({ label, value, note, loading, warn }: { label: string; value: string; note: string; loading: boolean; warn?: boolean }) {
-  return <div className="min-w-0">
-    <p className="truncate text-xs font-medium text-[#fff]/65 sm:text-[13px]">{label}</p>
-    {loading ? <Skeleton className="mt-1 h-6 w-24 bg-[#fff]/15" /> : <p className="mt-0.5 truncate text-base font-bold leading-tight sm:text-lg">{value}</p>}
-    <p className={`mt-0.5 truncate text-[11px] sm:text-xs ${warn ? "font-semibold text-[#ffd27a]" : "text-[#fff]/60"}`}>{note}</p>
   </div>;
 }
 

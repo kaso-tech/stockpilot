@@ -1,4 +1,4 @@
-import { StatCard } from "@/components/page";
+import { HeroStats } from "@/components/HeroStats";
 import { formatQuantity } from "@shared/quantity";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,12 +32,15 @@ export default function DepotSpace() {
       <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">{managed.length > 1 && <select aria-label="Dépôt" value={warehouseId} onChange={event => setActiveWarehouseId(Number(event.target.value))} className="col-span-2 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm sm:h-10 sm:w-auto">{managed.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}<Button onClick={() => setLocation("/pos")} className="col-span-2 h-11 w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:h-10 sm:w-auto"><ShoppingCart className="h-4 w-4" />Vente rapide</Button><Button variant="outline" onClick={() => setLocation("/factures/nouvelle")} className="h-10 w-full sm:w-auto"><FilePlus2 className="h-4 w-4" />Nouvelle facture</Button><Button variant="outline" onClick={() => setLocation("/clients?nouveau=1")} className="h-10 w-full sm:w-auto"><UserPlus className="h-4 w-4" />Nouveau client</Button></div>
     </header>
 
-    <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <StatCard label="Ventes du jour" value={formatCurrency(sales.todayRevenueCents)} tone="primary" note={`${sales.todayCount} vente(s)`} />
-      <StatCard label="Ventes du mois" value={formatCurrency(sales.monthRevenueCents)} note={`${sales.monthCount} vente(s) · panier moyen ${formatCurrency(sales.averageBasketCents)}`} />
-      <StatCard label="Encaissé aujourd’hui" value={formatCurrency(cash.totalCents)} tone="success" note={cash.closure ? "Caisse clôturée" : "Caisse ouverte"} noteTone={cash.closure ? "success" : "default"} />
-      <StatCard label="Stock sous le seuil" value={stock.lowCount} tone={stock.lowCount ? "warning" : "success"} note={`${stock.references} référence(s) · ${stock.units} unité(s)`} />
-    </section>
+    <HeroStats ariaLabel="Activité du dépôt" eyebrow="Ventes · Aujourd’hui" loading={false} amountCents={sales.todayRevenueCents}
+      subline={`${sales.todayCount} vente${sales.todayCount > 1 ? "s" : ""}${sales.todayCount ? ` · panier moyen ${formatCurrency(Math.round(sales.todayRevenueCents / sales.todayCount))}` : ""}`}
+      badge={cash.closure ? { label: "Caisse clôturée", tone: "ok", icon: "lock" } : { label: "Caisse ouverte", tone: "neutral", icon: "check" }}
+      stats={[
+        { label: "Ventes du mois", value: formatCurrency(sales.monthRevenueCents), note: `${sales.monthCount} vente${sales.monthCount > 1 ? "s" : ""} · panier ${formatCurrency(sales.averageBasketCents)}` },
+        { label: "Encaissé aujourd’hui", value: formatCurrency(cash.totalCents), note: cash.closure ? "Caisse clôturée" : "Toutes caisses du dépôt" },
+        { label: "À encaisser", value: formatCurrency(pending.ticketBalanceCents + pending.invoiceBalanceCents), note: `${pending.ticketCount} ticket${pending.ticketCount > 1 ? "s" : ""} · ${pending.invoiceCount} facture${pending.invoiceCount > 1 ? "s" : ""}`, warn: pending.ticketCount + pending.invoiceCount > 0 },
+        { label: "Stock sous le seuil", value: `${stock.lowCount} produit${stock.lowCount > 1 ? "s" : ""}`, note: `${stock.references} référence${stock.references > 1 ? "s" : ""} · ${formatQuantity(stock.units)} unité${stock.units >= 2 ? "s" : ""}`, warn: stock.lowCount > 0 },
+      ]} />
 
     <Panel title="À traiter" icon={TriangleAlert}>
       <div className="divide-y divide-border">
