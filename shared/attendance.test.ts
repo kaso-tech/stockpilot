@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attendanceDays, distanceMeters, kindError, parseSchedule, plannedSlots, presenceState, scheduleLabel, summarizeDays } from "./attendance";
+import { attendanceDays, distanceMeters, kindError, missingArrival, parseSchedule, plannedSlots, presenceState, scheduleLabel, summarizeDays } from "./attendance";
 
 const tz = "Africa/Ouagadougou"; // UTC+0
 const at = (iso: string) => new Date(iso);
@@ -44,6 +44,20 @@ describe("pointage", () => {
     expect(late.map(day => day.status)).toEqual(["off", "off", "off", "off", "absent", "absent"]);
     const summary = summarizeDays(days);
     expect(summary).toMatchObject({ presentDays: 4, absentDays: 2, plannedDays: 6, incompleteDays: 1, lateDays: 2 });
+  });
+
+  it("signale une arrivée manquante après le délai, pendant le créneau", () => {
+    const schedule = parseSchedule(JSON.stringify([{ days: [1], start: "08:00", end: "12:00" }, { days: [1], start: "15:00", end: "19:00" }]));
+    const base = { schedule, timezone: tz, delayMinutes: 30 };
+    expect(missingArrival({ ...base, now: at("2026-12-28T08:20:00Z"), punches: [] })).toBeNull(); // délai pas atteint
+    expect(missingArrival({ ...base, now: at("2026-12-28T08:45:00Z"), punches: [] })).toMatchObject({ startLabel: "08:00", lateMinutes: 45 });
+    expect(missingArrival({ ...base, now: at("2026-12-28T08:45:00Z"), punches: [{ kind: "in", at: at("2026-12-28T07:55:00Z") }] })).toBeNull();
+    // Parti à midi, pas revenu pour le créneau de l'après-midi.
+    const morning = [{ kind: "in" as const, at: at("2026-12-28T08:00:00Z") }, { kind: "out" as const, at: at("2026-12-28T12:00:00Z") }];
+    expect(missingArrival({ ...base, now: at("2026-12-28T15:40:00Z"), punches: morning })).toMatchObject({ startLabel: "15:00" });
+    expect(missingArrival({ ...base, now: at("2026-12-28T12:30:00Z"), punches: [] })).toBeNull(); // entre deux créneaux
+    expect(missingArrival({ ...base, now: at("2026-12-28T08:45:00Z"), punches: [], trackedSince: at("2026-12-28T08:30:00Z") })).toBeNull(); // inscrit après le début
+    expect(missingArrival({ ...base, now: at("2026-12-29T08:45:00Z"), punches: [] })).toBeNull(); // mardi : pas d'horaire
   });
 
   it("mesure la distance au site", () => {

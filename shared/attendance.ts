@@ -166,3 +166,23 @@ export function distanceMeters(a: { latitude: number; longitude: number }, b: { 
 }
 
 export const PIN_PATTERN = /^\d{4,6}$/;
+
+/**
+ * Arrivée manquante : un créneau prévu aujourd'hui a commencé depuis plus de `delayMinutes`, n'est pas terminé,
+ * et le membre n'a pointé aucune arrivée depuis (2 h avant le début du créneau). Retourne le créneau concerné.
+ * `trackedSince` : date d'inscription au pointage (pas d'alerte pour un créneau commencé avant).
+ */
+export function missingArrival(input: { schedule: Schedule; now: Date; timezone: string; delayMinutes: number; punches: ReadonlyArray<Punch>; trackedSince?: Date | null }) {
+  const local = localParts(input.now, input.timezone);
+  const state = presenceState([...input.punches].sort((a, b) => a.at.getTime() - b.at.getTime()));
+  if (state !== "out") return null;
+  for (const slot of plannedSlots(input.schedule, local.day)) {
+    if (local.minutes < slot.start + Math.max(0, input.delayMinutes) || local.minutes >= slot.end) continue;
+    const slotStart = new Date(input.now.getTime() - (local.minutes - slot.start) * 60_000);
+    if (input.trackedSince && input.trackedSince.getTime() > slotStart.getTime()) continue;
+    const since = slotStart.getTime() - 120 * 60_000;
+    if (input.punches.some(punch => punch.kind === "in" && punch.at.getTime() >= since)) continue;
+    return { start: slot.start, startLabel: timeLabel(slot.start), lateMinutes: local.minutes - slot.start };
+  }
+  return null;
+}

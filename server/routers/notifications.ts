@@ -19,6 +19,7 @@ import { expiryRouter } from "./expiry";
 import { paymentDueNotifications } from "./paymentDues";
 import { loadPayrollOverview } from "./payroll";
 import { stockAlertNotifications } from "./warehouses";
+import { attendanceNotifications } from "./attendance";
 
 type Ctx = { user: { id: number; companyId: number | null; role: string; permissions?: any; name?: string | null } } & Record<string, any>;
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -156,6 +157,9 @@ export async function collectNotifications(db: any, ctx: Ctx): Promise<AppNotifi
     const rows = await db.select({ id: promotions.id, name: promotions.name, endDate: promotions.endDate }).from(promotions).where(and(companyScope(promotions.companyId, user.companyId), eq(promotions.active, true), lte(promotions.startDate, today), sql`${promotions.endDate} is not null`, sql`${promotions.endDate} >= ${today}`, lte(promotions.endDate, limit)));
     return rows.map((row: any) => ({ key: `promotion:ending:${row.id}:${row.endDate}`, kind: "promotion" as const, title: "Promotion bientôt terminée", detail: `« ${row.name} » s’arrête ${row.endDate === today ? "ce soir" : `le ${frDay(row.endDate)}`}. Prolongez-la si besoin.`, tone: "violet" as const, path: "/promotions", at: `${today}T00:00:00.000Z` }));
   }));
+
+  // Pointage : agents attendus qui n'ont pas pointé (responsables de leur site), rappel à l'agent qui pointe lui-même.
+  push(...await safely<AppNotification>("pointage", async () => (await attendanceNotifications(db, user)).map(item => ({ ...item, kind: "attendance" as const, tone: "rose" as const, path: "/pointage" }))));
 
   // Une notification n'est montrée que si l'utilisateur peut ouvrir la page où elle mène.
   return sortNotifications(items.filter(item => canOpenRoute(user.role, item.path, user.permissions)));

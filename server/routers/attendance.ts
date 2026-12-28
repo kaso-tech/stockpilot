@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
 import { agents, attendanceEntries, attendanceMembers, attendanceSupervisors, auditLogs, saleSettings, users, warehouses } from "../../drizzle/schema";
-import { ATTENDANCE_KIND_LABELS, PIN_PATTERN, attendanceDays, distanceMeters, kindError, localParts, parseSchedule, presenceState, scheduleLabel, summarizeDays, type AttendanceKind, type AttendanceMethod, type Punch } from "@shared/attendance";
+import { ATTENDANCE_KIND_LABELS, PIN_PATTERN, attendanceDays, distanceMeters, kindError, localParts, missingArrival, parseSchedule, presenceState, scheduleLabel, summarizeDays, type AttendanceKind, type AttendanceMethod, type Punch } from "@shared/attendance";
 import { can } from "@shared/permissions";
 import { companyScope } from "../companyScope";
 import { getDb } from "../db";
@@ -21,19 +21,20 @@ async function requireDb() { const db = await getDb(); if (!db) throw new TRPCEr
 export type AttendanceSettings = {
   enabled: boolean; supervisorEnabled: boolean; managersCanClock: boolean; kioskEnabled: boolean; selfEnabled: boolean;
   photoMode: "off" | "optional" | "required"; gpsMode: "off" | "record" | "required"; gpsRadiusMeters: number | null;
-  lateToleranceMinutes: number; autoCloseHours: number; payrollDeduction: boolean; timezone: string;
+  lateToleranceMinutes: number; autoCloseHours: number; payrollDeduction: boolean; timezone: string; missingAlertMinutes: number | null;
 };
 export async function attendanceSettings(db: Db, companyId: number | null): Promise<AttendanceSettings> {
   const row = (await db.select({
     enabled: saleSettings.attendanceEnabled, supervisorEnabled: saleSettings.attendanceSupervisorEnabled, managersCanClock: saleSettings.attendanceManagersCanClock,
     kioskEnabled: saleSettings.attendanceKioskEnabled, selfEnabled: saleSettings.attendanceSelfEnabled, photoMode: saleSettings.attendancePhotoMode, gpsMode: saleSettings.attendanceGpsMode,
     gpsRadiusMeters: saleSettings.attendanceGpsRadiusMeters, lateToleranceMinutes: saleSettings.attendanceLateToleranceMinutes, autoCloseHours: saleSettings.attendanceAutoCloseHours,
-    payrollDeduction: saleSettings.attendancePayrollDeduction, timezone: saleSettings.timezone,
+    payrollDeduction: saleSettings.attendancePayrollDeduction, timezone: saleSettings.timezone, missingAlertMinutes: saleSettings.attendanceMissingAlertMinutes,
   }).from(saleSettings).where(companyScope(saleSettings.companyId, companyId)).limit(1))[0];
   return {
     enabled: Boolean(row?.enabled), supervisorEnabled: row?.supervisorEnabled ?? true, managersCanClock: row?.managersCanClock ?? true, kioskEnabled: Boolean(row?.kioskEnabled), selfEnabled: Boolean(row?.selfEnabled),
     photoMode: row?.photoMode ?? "off", gpsMode: row?.gpsMode ?? "off", gpsRadiusMeters: row?.gpsRadiusMeters ?? null, lateToleranceMinutes: row?.lateToleranceMinutes ?? 10,
     autoCloseHours: row?.autoCloseHours ?? 14, payrollDeduction: Boolean(row?.payrollDeduction), timezone: row?.timezone || "Africa/Abidjan",
+    missingAlertMinutes: row ? row.missingAlertMinutes ?? null : 30,
   };
 }
 
@@ -76,6 +77,38 @@ async function activeEntries(db: Db, companyId: number | null, memberIds: number
 async function currentState(db: Db, companyId: number | null, memberId: number, settings: AttendanceSettings) {
   const entries = await activeEntries(db, companyId, [memberId], new Date(Date.now() - settings.autoCloseHours * 3_600_000));
   return presenceState(entries);
+}
+
+/** Membres attendus qui n'ont pas pointé leur arrivée (délai d'alerte dépassé, créneau en cours). */
+export async function missingArrivals(db: Db, companyId: number | null, settings: AttendanceSettings, members: Array<typeof attendanceMembers.$inferSelect>, now = new Date()) {
+  if (!settings.enabled || settings.missingAlertMinutes == null || !members.length) return [];
+  const entries = await activeEntries(db, companyId, members.map(member => member.id), new Date(now.getTime() - 36 * 3_600_000));
+  return members.flatMap(member => {
+    const missing = missingArrival({ schedule: parseSchedule(member.scheduleJson), now, timezone: settings.timezone, delayMinutes: settings.missingAlertMinutes!, punches: entries.filter(entry => entry.attendanceMemberId === member.id), trackedSince: member.createdAt });
+    return missing ? [{ member, ...missing }] : [];
+  });
+}
+
+/** Notifications de la cloche : agents non pointés (responsables de leur site) et rappel à l'agent lui-même. */
+export async function attendanceNotifications(db: Db, user: User) {
+  const settings = await attendanceSettings(db, user.companyId);
+  if (!settings.enabled || settings.missingAlertMinutes == null) return [];
+  const scope = await supervisorScope(db, user, settings);
+  const wide = user.role === "admin" || can(user.role, "team.view", user.permissions);
+  const all = await db.select().from(attendanceMembers).where(and(companyScope(attendanceMembers.companyId, user.companyId), eq(attendanceMembers.active, true))) as Array<typeof attendanceMembers.$inferSelect>;
+  const self = settings.selfEnabled ? await selfMember(db, user) : null;
+  const watched = all.filter(member => member.id !== self?.id && (wide || (scope !== null && inScope(scope, member.warehouseId))));
+  const missing = await missingArrivals(db, user.companyId, settings, self ? [...watched, self] : watched);
+  const day = localParts(new Date(), settings.timezone).day;
+  const items: Array<{ key: string; title: string; detail: string; at: string }> = [];
+  const others = missing.filter(row => row.member.id !== self?.id);
+  if (others.length) {
+    const names = others.slice(0, 4).map(row => `${row.member.name} (${row.startLabel})`).join(", ");
+    items.push({ key: `attendance:missing:${day}:${others.map(row => `${row.member.id}@${row.start}`).sort().join("-")}`, title: others.length > 1 ? `${others.length} agents n’ont pas pointé` : "Agent non pointé", detail: `${names}${others.length > 4 ? ` et ${others.length - 4} autre(s)` : ""} : arrivée non pointée.`, at: new Date().toISOString() });
+  }
+  const mine = missing.find(row => row.member.id === self?.id);
+  if (mine) items.push({ key: `attendance:self:${day}:${mine.start}`, title: "Pointez votre arrivée", detail: `Votre horaire a commencé à ${mine.startLabel}.`, at: new Date().toISOString() });
+  return items;
 }
 
 /** Tentatives de code PIN : 5 erreurs bloquent la fiche 5 minutes. */
@@ -152,6 +185,7 @@ const settingsInput = z.object({
   enabled: z.boolean(), supervisorEnabled: z.boolean(), managersCanClock: z.boolean(), kioskEnabled: z.boolean(), selfEnabled: z.boolean(),
   photoMode: z.enum(["off", "optional", "required"]), gpsMode: z.enum(["off", "record", "required"]), gpsRadiusMeters: z.number().int().min(20).max(50_000).nullable(),
   lateToleranceMinutes: z.number().int().min(0).max(240), autoCloseHours: z.number().int().min(4).max(48), payrollDeduction: z.boolean(),
+  missingAlertMinutes: z.number().int().min(0).max(240).nullable().optional(),
 });
 
 async function audit(db: Db, user: User, action: string, entityId: string | null, detail: string) {
@@ -177,6 +211,7 @@ export const attendanceRouter = router({
       attendanceEnabled: input.enabled, attendanceSupervisorEnabled: input.supervisorEnabled, attendanceManagersCanClock: input.managersCanClock, attendanceKioskEnabled: input.kioskEnabled, attendanceSelfEnabled: input.selfEnabled,
       attendancePhotoMode: input.photoMode, attendanceGpsMode: input.gpsMode, attendanceGpsRadiusMeters: input.gpsRadiusMeters, attendanceLateToleranceMinutes: input.lateToleranceMinutes,
       attendanceAutoCloseHours: input.autoCloseHours, attendancePayrollDeduction: input.payrollDeduction, updatedByUserId: ctx.user.id,
+      ...(input.missingAlertMinutes !== undefined ? { attendanceMissingAlertMinutes: input.missingAlertMinutes } : {}),
     };
     const row = (await db.select({ id: saleSettings.id }).from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
     if (row) await db.update(saleSettings).set(values).where(eq(saleSettings.id, row.id));
@@ -274,12 +309,19 @@ export const attendanceRouter = router({
     const today = localParts(new Date(), settings.timezone).day;
     const report = await computeReport(db, ctx.user.companyId, settings, members, today, today);
     const recent = await activeEntries(db, ctx.user.companyId, members.map(member => member.id), new Date(Date.now() - settings.autoCloseHours * 3_600_000));
+    const missing = await missingArrivals(db, ctx.user.companyId, settings, members);
+    const [agentPhones, userPhones] = await Promise.all([
+      db.select({ id: agents.id, phone: agents.phone }).from(agents).where(companyScope(agents.companyId, ctx.user.companyId)),
+      db.select({ id: users.id, phone: users.phone }).from(users).where(companyScope(users.companyId, ctx.user.companyId)),
+    ]);
+    const phoneOf = (member: typeof attendanceMembers.$inferSelect) => ((member.memberType === "agent" ? agentPhones : userPhones) as Array<{ id: number; phone: string | null }>).find(row => row.id === member.memberId)?.phone || null;
     const rows = report.map(row => {
       const own = recent.filter(entry => entry.attendanceMemberId === row.member.id);
+      const absentNow = missing.find(item => item.member.id === row.member.id);
       const day = row.days[0]!;
-      return { id: row.member.id, name: row.member.name, warehouseId: row.member.warehouseId, scheduleLabel: scheduleLabel(row.schedule), state: presenceState(own), lastEntry: own.length ? { kind: own[own.length - 1]!.kind, at: own[own.length - 1]!.at, method: own[own.length - 1]!.method } : null, day, canClock: settings.supervisorEnabled && inScope(scope, row.member.warehouseId) };
+      return { id: row.member.id, name: row.member.name, warehouseId: row.member.warehouseId, scheduleLabel: scheduleLabel(row.schedule), state: presenceState(own), lastEntry: own.length ? { kind: own[own.length - 1]!.kind, at: own[own.length - 1]!.at, method: own[own.length - 1]!.method } : null, day, canClock: settings.supervisorEnabled && inScope(scope, row.member.warehouseId), missing: absentNow ? { startLabel: absentNow.startLabel, lateMinutes: absentNow.lateMinutes } : null, phone: phoneOf(row.member) };
     });
-    const counts = { present: rows.filter(row => row.state === "in").length, onBreak: rows.filter(row => row.state === "break").length, late: rows.filter(row => row.day.lateMinutes > 0).length, absent: rows.filter(row => row.day.status === "absent").length, expected: rows.filter(row => row.day.planned).length };
+    const counts = { missing: rows.filter(row => row.missing).length, present: rows.filter(row => row.state === "in").length, onBreak: rows.filter(row => row.state === "break").length, late: rows.filter(row => row.day.lateMinutes > 0).length, absent: rows.filter(row => row.day.status === "absent").length, expected: rows.filter(row => row.day.planned).length };
     return { day: today, rows, counts };
   }),
 

@@ -1,0 +1,1 @@
+ALTER TABLE `saleSettings` ADD `attendanceMissingAlertMinutes` int DEFAULT 30;

@@ -1245,6 +1245,8 @@ export const saleSettings = mysqlTable("saleSettings", {
   attendanceLateToleranceMinutes: int("attendanceLateToleranceMinutes").notNull().default(10),
   /** Au-delà de ce délai sans départ, la journée est marquée « départ oublié ». */
   attendanceAutoCloseHours: int("attendanceAutoCloseHours").notNull().default(14),
+  /** Alerte aux responsables si un agent n'a pas pointé X minutes après le début de son horaire ; vide = pas d'alerte. */
+  attendanceMissingAlertMinutes: int("attendanceMissingAlertMinutes").default(30),
   /** Retenue sur salaire fixe pour les jours d'absence (paie). */
   attendancePayrollDeduction: boolean("attendancePayrollDeduction").notNull().default(false),
   /** Délai de paiement par défaut (jours) d'une vente à crédit. */

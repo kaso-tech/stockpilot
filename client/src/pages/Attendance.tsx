@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trpc } from "@/lib/trpc";
 import { ATTENDANCE_KIND_LABELS, ATTENDANCE_METHOD_LABELS, WEEKDAY_LABELS, allowedKinds, hoursLabel, type AttendanceDay, type AttendanceKind, type ShiftSlot } from "@shared/attendance";
-import { Clock3, Download, MonitorSmartphone, Plus, Settings2, Trash2, UserPlus } from "lucide-react";
+import { whatsappLink } from "@/lib/quoteShare";
+import { Clock3, Download, MessageCircle, MonitorSmartphone, Plus, Settings2, Trash2, UserPlus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
@@ -113,18 +114,18 @@ function TodayTab({ timezone, gps }: { timezone: string; gps: boolean }) {
   };
   const counts = data?.counts;
   return <div className="space-y-4">
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {[{ label: "Présents", value: counts?.present, tone: "text-success" }, { label: "En pause", value: counts?.onBreak, tone: "text-warning" }, { label: "En retard", value: counts?.late, tone: "text-warning" }, { label: "Absents", value: counts ? `${counts.absent} / ${counts.expected}` : undefined, tone: "text-destructive" }].map(tile => <Card key={tile.label} className="gap-0 py-0"><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tile.label}</p><p className={`mt-1 text-2xl font-bold ${tile.tone}`}>{tile.value ?? "–"}</p></CardContent></Card>)}
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      {[{ label: "Présents", value: counts?.present, tone: "text-success" }, { label: "En pause", value: counts?.onBreak, tone: "text-warning" }, { label: "En retard", value: counts?.late, tone: "text-warning" }, { label: "Non pointés", value: counts?.missing, tone: "text-destructive" }, { label: "Absents", value: counts ? `${counts.absent} / ${counts.expected}` : undefined, tone: "text-destructive" }].map(tile => <Card key={tile.label} className="gap-0 py-0"><CardContent className="p-4"><p className="text-xs text-muted-foreground">{tile.label}</p><p className={`mt-1 text-2xl font-bold ${tile.tone}`}>{tile.value ?? "–"}</p></CardContent></Card>)}
     </div>
     <Card className="gap-0 py-0"><CardContent className="p-0">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"><p className="text-sm font-semibold capitalize">{data ? format.date(`${data.day}T12:00:00`) : ""}</p><SiteFilter value={warehouseId} onChange={setWarehouseId} /></div>
       {!data ? <p className="px-4 py-8 text-center text-sm text-faint">Chargement…</p> : !data.rows.length ? <p className="px-4 py-8 text-center text-sm text-muted-foreground">Aucun membre suivi. Ajoutez l’équipe dans l’onglet « Membres et horaires ».</p>
         : <div className="divide-y divide-border">{data.rows.map(row => <div key={row.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <button type="button" className="min-w-0 text-left" onClick={() => setDetail({ id: row.id, name: row.name })}>
-            <p className="flex flex-wrap items-center gap-2 font-medium">{row.name}<span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATE_TONES[row.state]}`}>{STATE_LABELS[row.state]}</span>{row.day.lateMinutes > 0 && <span className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">retard {row.day.lateMinutes} min</span>}{row.day.status === "absent" && row.state === "out" && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">absent</span>}</p>
+            <p className="flex flex-wrap items-center gap-2 font-medium">{row.name}{!row.missing && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATE_TONES[row.state]}`}>{STATE_LABELS[row.state]}</span>}{row.day.lateMinutes > 0 && <span className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">retard {row.day.lateMinutes < 60 ? `${row.day.lateMinutes} min` : hoursLabel(row.day.lateMinutes)}</span>}{row.missing ? <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">non pointé · prévu à {row.missing.startLabel} (+{row.missing.lateMinutes < 60 ? `${row.missing.lateMinutes} min` : hoursLabel(row.missing.lateMinutes)})</span> : row.day.status === "absent" && row.state === "out" && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">absent</span>}</p>
             <p className="text-xs text-muted-foreground">{row.scheduleLabel}{row.day.firstIn ? ` · arrivé à ${format.time(row.day.firstIn)}` : ""}{row.day.workedMinutes > 0 ? ` · ${hoursLabel(row.day.workedMinutes)}` : ""}{row.lastEntry ? ` · ${ATTENDANCE_METHOD_LABELS[row.lastEntry.method].toLowerCase()}` : ""}</p>
           </button>
-          {row.canClock && <div className="flex flex-wrap gap-2">{allowedKinds(row.state).map(kind => { const Icon = KIND_ICONS[kind]; return <Button key={kind} size="sm" className={KIND_TONES[kind]} disabled={pending === row.id} aria-label={`${KIND_BUTTON_LABELS[kind]} de ${row.name}`} onClick={() => void submit(row.id, row.name, kind)}><Icon className="h-4 w-4" />{KIND_BUTTON_LABELS[kind]}</Button>; })}</div>}
+          {(row.canClock || (row.missing && row.phone)) && <div className="flex flex-wrap gap-2">{row.missing && row.phone && <Button asChild size="sm" variant="outline"><a href={whatsappLink(row.phone, `Bonjour ${row.name}, vous n’avez pas encore pointé votre arrivée (prévue à ${row.missing.startLabel}). Tout va bien ?`)} target="_blank" rel="noreferrer" aria-label={`Écrire à ${row.name} sur WhatsApp`}><MessageCircle className="h-4 w-4" />WhatsApp</a></Button>}{row.canClock && allowedKinds(row.state).map(kind => { const Icon = KIND_ICONS[kind]; return <Button key={kind} size="sm" className={KIND_TONES[kind]} disabled={pending === row.id} aria-label={`${KIND_BUTTON_LABELS[kind]} de ${row.name}`} onClick={() => void submit(row.id, row.name, kind)}><Icon className="h-4 w-4" />{KIND_BUTTON_LABELS[kind]}</Button>; })}</div>}
         </div>)}</div>}
     </CardContent></Card>
     {detail && <EntriesDialog member={detail} from={todayKey()} to={todayKey()} timezone={timezone} onClose={() => setDetail(null)} />}

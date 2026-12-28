@@ -114,6 +114,7 @@ import {
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useEffect, useState } from "react";
+import { notifyDevice, playAlert } from "@/lib/notifySound";
 import { toast } from "sonner";
 import { DashboardLayoutSkeleton } from "./DashboardLayoutSkeleton";
 import { DashboardHeaderTitle } from "./DashboardHeaderTitle";
@@ -326,6 +327,18 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const utils = trpc.useUtils();
   const { data: notificationData } = trpc.notifications.list.useQuery(undefined, { enabled: Boolean(user) && isOnline, refetchInterval: 60_000, refetchOnWindowFocus: true, staleTime: 30_000, retry: false });
   const notifications = notificationData?.items ?? [];
+  // Agent non pointé : son et notification de l'appareil une seule fois par alerte (la clé change si un autre agent s'ajoute).
+  useEffect(() => {
+    const fresh = notifications.filter(item => item.kind === "attendance" && !item.read);
+    if (!fresh.length) return;
+    let seen: string[] = [];
+    try { seen = JSON.parse(sessionStorage.getItem("attendance-alerted") ?? "[]"); } catch { seen = []; }
+    const unseen = fresh.filter(item => !seen.includes(item.key));
+    if (!unseen.length) return;
+    playAlert("warning");
+    for (const item of unseen) notifyDevice(item.title, item.detail, item.key);
+    try { sessionStorage.setItem("attendance-alerted", JSON.stringify([...seen, ...unseen.map(item => item.key)].slice(-50))); } catch { /* stockage indisponible */ }
+  }, [notifications]);
   const markRead = trpc.notifications.markRead.useMutation({
     onMutate: async ({ keys }) => { await utils.notifications.list.cancel(); utils.notifications.list.setData(undefined, current => current ? { items: current.items.map(item => keys.includes(item.key) ? { ...item, read: true } : item), unreadCount: current.items.filter(item => !item.read && !keys.includes(item.key)).length } : current); },
     onSettled: () => { void utils.notifications.list.invalidate(); },
