@@ -201,80 +201,7 @@ export const transactionsRouter = router({
   })).mutation(async ({ ctx, input }) => {
     if (ctx.user.companyId == null) throw new TRPCError({ code: "FORBIDDEN", message: "Une entreprise active est requise pour enregistrer un retour." });
     const db = await dbOrThrow();
-    const method = input.method ?? "cash";
-    const reason = input.reason?.trim() || null;
-    const fingerprint = requestFingerprint(input.lines, method, reason);
-    return db.transaction(async tx => {
-      const sale = (await tx.select().from(sales).where(and(eq(sales.id, input.saleId), companyScope(sales.companyId, ctx.user.companyId))).limit(1).for("update"))[0];
-      if (!sale) throw new TRPCError({ code: "NOT_FOUND", message: "Facture introuvable." });
-      if (!sale.warehouseId) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "La facture n’est pas rattachée à un entrepôt valide." });
-      const warehouse = await assertSellerWarehouseAccess(tx, ctx.user, sale.warehouseId, { requireActive: true });
-      const existing = (await tx.select().from(saleReturns).where(and(companyScope(saleReturns.companyId, ctx.user.companyId), eq(saleReturns.requestKey, input.requestKey))).limit(1))[0];
-      if (existing) {
-        if (existing.saleId !== sale.id || existing.requestFingerprint !== fingerprint) throw new TRPCError({ code: "CONFLICT", message: "Cette clé de requête a déjà été utilisée pour un retour différent." });
-        const replayedVoucher = (await tx.select({ code: changeVouchers.code, amountCents: changeVouchers.initialCents, expiresAt: changeVouchers.expiresAt }).from(changeVouchers).where(and(companyScope(changeVouchers.companyId, ctx.user.companyId), eq(changeVouchers.saleReturnId, existing.id))).limit(1))[0] ?? null;
-        return { creditNoteNumber: existing.creditNoteNumber, refundCents: existing.refundCents, fullyReturned: sale.status === "void", replayed: true, voucher: replayedVoucher };
-      }
-      if (sale.status !== "paid" || sale.channel === "quote") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Seule une vente intégralement encaissée peut faire l’objet d’un retour partiel." });
-      if (ctx.user.role === "seller") {
-        const settings = (await tx.select().from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
-        try { assertSellerSensitiveAction(settings, "refund"); } catch (error) { throw new TRPCError({ code: "FORBIDDEN", message: error instanceof Error ? error.message : "Retour non autorisé." }); }
-      }
-      const items = await tx.select().from(saleItems).where(eq(saleItems.saleId, sale.id));
-      const returnedProducts = await tx.select({ id: products.id, name: products.name, decimalQuantities: products.decimalQuantities }).from(products).where(and(inArray(products.id, Array.from(new Set(items.map(item => item.productId)))), companyScope(products.companyId, ctx.user.companyId)));
-      for (const line of input.lines) {
-        const item = items.find(row => row.id === line.saleItemId);
-        const product = item ? returnedProducts.find(row => row.id === item.productId) : null;
-        // Une ligne vendue au poids (2,5 kg) peut être rendue en partie, même si le réglage a changé depuis.
-        const invalid = item && !Number.isInteger(item.quantity) ? null : quantityError({ decimalQuantities: product?.decimalQuantities, name: item?.productName }, line.quantity);
-        if (invalid) throw new TRPCError({ code: "BAD_REQUEST", message: invalid });
-      }
-      let calculation: ReturnType<typeof calculatePartialReturn>;
-      try { calculation = calculatePartialReturn(sale, items, input.lines); } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Retour invalide." }); }
-      const priorReturned = sale.returnedCents ?? 0;
-      const refundableRemaining = Math.max(0, sale.totalCents - sale.deliveryFeeCents - priorReturned);
-      const refundCents = Math.min(calculation.refundCents, sale.amountPaidCents, refundableRemaining);
-      const sequence = await nextCreditNoteSequence(tx, ctx.user.companyId!, new Date().getUTCFullYear());
-      const creditNoteNumber = formatCreditNoteNumber(new Date().getUTCFullYear(), sequence);
-      const lock = await tx.update(sales).set({ amountPaidCents: sale.amountPaidCents - refundCents, returnedCents: priorReturned + refundCents, returnedCostCents: (sale.returnedCostCents ?? 0) + calculation.costCents, ...(calculation.fullyReturned ? { status: "void" as const, refundedAt: new Date(), voidedAt: new Date() } : {}) }).where(and(eq(sales.id, sale.id), companyScope(sales.companyId, ctx.user.companyId), eq(sales.status, sale.status), eq(sales.amountPaidCents, sale.amountPaidCents), eq(sales.returnedCents, priorReturned)));
-      if (!didApplyExactlyOneStateTransition(lock)) throw new TRPCError({ code: "CONFLICT", message: "Cette facture a été modifiée. Actualisez avant de recommencer." });
-      const returnResult = await tx.insert(saleReturns).values({ companyId: ctx.user.companyId!, warehouseId: warehouse.id, saleId: sale.id, requestKey: input.requestKey, requestFingerprint: fingerprint, creditNoteNumber, refundCents, costCents: calculation.costCents, method, reason, createdByUserId: ctx.user.id });
-      const returnId = Number(returnResult[0].insertId);
-      const stockless = await stocklessProductIds(tx, ctx.user.companyId, calculation.returned.map(line => line.item.productId));
-      for (const line of calculation.returned) {
-        await tx.insert(saleReturnItems).values({ returnId, saleItemId: line.item.id, productId: line.item.productId, quantity: line.quantity, restocked: line.restock, refundCents: line.refundCents });
-        await tx.update(saleItems).set({ returnedQuantity: roundQty((line.item.returnedQuantity ?? 0) + line.quantity) }).where(and(eq(saleItems.id, line.item.id), eq(saleItems.saleId, sale.id)));
-        // Numéros de série rapportés : remis en stock, ou retirés si l'article n'est pas remis en vente.
-        if (!stockless.has(line.item.productId) && parseSerialsJson(line.item.serialsJson).length) await returnSoldSerials(tx, { companyId: ctx.user.companyId!, saleItemId: line.item.id, quantity: line.quantity, warehouseId: warehouse.id, restock: line.restock, preferred: input.lines.find(entry => entry.saleItemId === line.item.id)?.serialNumbers, detail: `Retour ${creditNoteNumber} sur ${sale.invoiceNumber}`, saleId: sale.id, userId: ctx.user.id });
-        if (line.restock && stockless.has(line.item.productId)) await restoreRecipeIngredients(tx, ctx.user, { saleItemId: line.item.id, itemQuantity: toQtyNumber(line.item.quantity), previouslyReturned: toQtyNumber(line.item.returnedQuantity), returnedNow: line.quantity, warehouseId: warehouse.id, reason: `Retour ${creditNoteNumber} (${sale.invoiceNumber}) : ingrédients de « ${line.item.productName} »` });
-        if (line.restock && !stockless.has(line.item.productId)) {
-          const localStock = await creditWarehouseStock(tx, ctx.user.companyId, warehouse.id, line.item.productId, line.quantity);
-          for (const lot of restockLots(parseSoldLots(line.item.lotsJson), line.item.returnedQuantity ?? 0, line.quantity)) await creditLot(tx, ctx.user.companyId, warehouse.id, line.item.productId, lot);
-          await tx.update(products).set({ quantity: sql`${products.quantity} + ${line.quantity}` }).where(and(eq(products.id, line.item.productId), companyScope(products.companyId, ctx.user.companyId)));
-          await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: line.item.productId, warehouseId: warehouse.id, type: "entry", quantity: signedMovementQuantity("entry", line.quantity), previousQuantity: localStock.previousQuantity, resultingQuantity: localStock.resultingQuantity, reason: `Retour ${creditNoteNumber} (${sale.invoiceNumber})`, createdByUserId: ctx.user.id });
-        }
-      }
-      await recordSaleReturnContainers(tx, ctx.user, { saleId: sale.id, saleReturnId: returnId, customerId: sale.customerId ?? null, warehouseId: warehouse.id, lines: calculation.returned.map(line => ({ productId: line.item.productId, quantity: line.quantity })) });
-      if (refundCents > 0) await tx.insert(salePayments).values({ saleId: sale.id, method, amountCents: -refundCents, createdByUserId: ctx.user.id });
-      const voucher = method === "voucher" && refundCents > 0 ? await issueVoucher(tx, ctx.user, { source: "return", amountCents: refundCents, customerId: sale.customerId ?? null, warehouseId: warehouse.id, saleId: sale.id, saleReturnId: returnId }) : null;
-      const commissionRows = await tx.select().from(saleCommissions).where(eq(saleCommissions.saleId, sale.id));
-      const commissionsByBeneficiary = new Map<string, { row: typeof commissionRows[number]; earned: number; reversed: number }>();
-      for (const row of commissionRows) {
-        const key = `${row.beneficiaryType}:${row.beneficiaryId}`;
-        const current = commissionsByBeneficiary.get(key) ?? { row, earned: 0, reversed: 0 };
-        if (row.commissionCents > 0) current.earned += row.commissionCents;
-        else current.reversed += -row.commissionCents;
-        commissionsByBeneficiary.set(key, current);
-      }
-      for (const { row, earned, reversed } of Array.from(commissionsByBeneficiary.values())) {
-        const targetReversal = Math.min(earned, Math.round(earned * Math.min(1, (priorReturned + refundCents) / Math.max(1, sale.totalCents))));
-        const additionalReversal = Math.max(0, targetReversal - reversed);
-        if (additionalReversal > 0) await tx.insert(saleCommissions).values({ saleId: sale.id, beneficiaryType: row.beneficiaryType, beneficiaryId: row.beneficiaryId, commissionBasis: row.commissionBasis, rateBasisPoints: row.rateBasisPoints, commissionCents: -additionalReversal });
-      }
-      await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Retour", entityType: "Facture", entityId: String(sale.id), detail: `Retour ${creditNoteNumber} sur ${sale.invoiceNumber} : ${calculation.returned.reduce((sum, line) => sum + line.quantity, 0)} article(s), ${moneyLabel(refundCents)} remboursés.` });
-      await syncLoyalty(tx, ctx.user.companyId, sale.id, ctx.user.id);
-      return { creditNoteNumber, refundCents, fullyReturned: calculation.fullyReturned, replayed: false, voucher: voucher ? { code: voucher.code, amountCents: voucher.amountCents, expiresAt: voucher.expiresAt } : null };
-    });
+    return db.transaction(async tx => recordSaleReturn(tx, ctx.user, input));
   }),
   createDraft: protectedProcedure.input(z.object({ /** Points de fidélité du client utilisés en remise. */ loyaltyPoints: z.number().int().min(0).max(100_000_000).optional(), /** Livraison d’une commande client : la facture reprend ses lignes au prix convenu. */ customerOrderId: z.number().int().positive().optional(), /** Documents présentés pour des produits réglementés (rangés dans la fiche du client). */ authorizationDocuments: z.array(authorizationDocumentInput).max(10).optional(), channel: z.enum(["pos", "invoice", "quote"]), customerId: z.number().int().positive().nullable(), warehouseId: z.number().int().positive().optional(), note: z.string().trim().max(1000).nullable(), deliveryAddress: z.string().trim().max(1500).nullable().optional(), deliveryFeeCents: z.number().int().min(0).max(MAX_CENTS).default(0), applyVat: z.boolean().optional(), vatRateBasisPoints: z.number().int().min(0).max(MAX_DISCOUNT_BASIS_POINTS).optional(), items: z.array(itemInput).min(1).max(MAX_LINE_ITEMS), invoiceDiscount: discountInput.default({ type: "none", value: 0 }), replacesSaleId: z.number().int().positive().optional(), offlineOperationId: z.string().trim().min(8).max(80).optional(), posStage: z.enum(["parked", "queued"]).optional(), holdLabel: z.string().trim().max(80).nullable().optional() }).merge(agentSelection)).mutation(async ({ ctx, input }) => {
     // Agent commercial : uniquement des devis, attribués à sa fiche, avec les limites de prix et de remise des vendeurs.
@@ -505,3 +432,91 @@ export const transactionsRouter = router({
     return result!;
   }),
 });
+
+type ReturnInput = { saleId: number; requestKey: string; lines: Array<{ saleItemId: number; quantity: number; restock: boolean; serialNumbers?: string[] }>; method?: z.infer<typeof paymentMethod>; reason?: string | null };
+/** Montants imposés pour l'abandon d'une mise de côté (vente pas forcément soldée). */
+export type LayawayReturn = { refundCents: number; valueCents: number; amountPaidAfterCents: number; keepActive: boolean };
+
+/** Retour d'articles (avoir, remise en stock, remboursement, commissions, fidélité), dans une transaction. */
+type ReturnTx = Parameters<Parameters<Awaited<ReturnType<typeof dbOrThrow>>["transaction"]>[0]>[0];
+type ReturnUser = Parameters<typeof issueVoucher>[1] & Parameters<typeof assertSellerWarehouseAccess>[1] & { id: number; companyId: number | null; role: string; permissions?: readonly string[] | null };
+export async function recordSaleReturn(tx: ReturnTx, actor: ReturnUser, input: ReturnInput, layaway?: LayawayReturn) {
+  const companyId = actor.companyId;
+  if (companyId == null) throw new TRPCError({ code: "FORBIDDEN", message: "Une entreprise active est requise pour enregistrer un retour." });
+  const ctx = { user: { ...actor, companyId } };
+  const method = input.method ?? "cash";
+  const reason = input.reason?.trim() || null;
+  const fingerprint = requestFingerprint(input.lines, method, reason);
+      const sale = (await tx.select().from(sales).where(and(eq(sales.id, input.saleId), companyScope(sales.companyId, ctx.user.companyId))).limit(1).for("update"))[0];
+      if (!sale) throw new TRPCError({ code: "NOT_FOUND", message: "Facture introuvable." });
+      if (!sale.warehouseId) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "La facture n’est pas rattachée à un entrepôt valide." });
+      const warehouse = await assertSellerWarehouseAccess(tx, ctx.user, sale.warehouseId, { requireActive: true });
+      const existing = (await tx.select().from(saleReturns).where(and(companyScope(saleReturns.companyId, ctx.user.companyId), eq(saleReturns.requestKey, input.requestKey))).limit(1))[0];
+      if (existing) {
+        if (existing.saleId !== sale.id || existing.requestFingerprint !== fingerprint) throw new TRPCError({ code: "CONFLICT", message: "Cette clé de requête a déjà été utilisée pour un retour différent." });
+        const replayedVoucher = (await tx.select({ code: changeVouchers.code, amountCents: changeVouchers.initialCents, expiresAt: changeVouchers.expiresAt }).from(changeVouchers).where(and(companyScope(changeVouchers.companyId, ctx.user.companyId), eq(changeVouchers.saleReturnId, existing.id))).limit(1))[0] ?? null;
+        return { saleReturnId: existing.id, creditNoteNumber: existing.creditNoteNumber, refundCents: existing.refundCents, fullyReturned: sale.status === "void", replayed: true, voucher: replayedVoucher };
+      }
+      if (sale.channel === "quote" || (!layaway && sale.status !== "paid")) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Seule une vente intégralement encaissée peut faire l’objet d’un retour partiel." });
+      if (ctx.user.role === "seller") {
+        const settings = (await tx.select().from(saleSettings).where(companyScope(saleSettings.companyId, ctx.user.companyId)).limit(1))[0];
+        try { assertSellerSensitiveAction(settings, "refund"); } catch (error) { throw new TRPCError({ code: "FORBIDDEN", message: error instanceof Error ? error.message : "Retour non autorisé." }); }
+      }
+      const items = await tx.select().from(saleItems).where(eq(saleItems.saleId, sale.id));
+      const returnedProducts = await tx.select({ id: products.id, name: products.name, decimalQuantities: products.decimalQuantities }).from(products).where(and(inArray(products.id, Array.from(new Set(items.map(item => item.productId)))), companyScope(products.companyId, ctx.user.companyId)));
+      for (const line of input.lines) {
+        const item = items.find(row => row.id === line.saleItemId);
+        const product = item ? returnedProducts.find(row => row.id === item.productId) : null;
+        // Une ligne vendue au poids (2,5 kg) peut être rendue en partie, même si le réglage a changé depuis.
+        const invalid = item && !Number.isInteger(item.quantity) ? null : quantityError({ decimalQuantities: product?.decimalQuantities, name: item?.productName }, line.quantity);
+        if (invalid) throw new TRPCError({ code: "BAD_REQUEST", message: invalid });
+      }
+      let calculation: ReturnType<typeof calculatePartialReturn>;
+      try { calculation = calculatePartialReturn(sale, items, input.lines); } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Retour invalide." }); }
+      const priorReturned = sale.returnedCents ?? 0;
+      const refundableRemaining = Math.max(0, sale.totalCents - sale.deliveryFeeCents - priorReturned);
+      // Abandon d'une mise de côté : remboursé = versé − retenue ; valeur annulée = facture − retenue.
+      const refundCents = layaway ? layaway.refundCents : Math.min(calculation.refundCents, sale.amountPaidCents, refundableRemaining);
+      const valueCents = layaway ? layaway.valueCents : refundCents;
+      const keepActive = Boolean(layaway?.keepActive);
+      const sequence = await nextCreditNoteSequence(tx, ctx.user.companyId!, new Date().getUTCFullYear());
+      const creditNoteNumber = formatCreditNoteNumber(new Date().getUTCFullYear(), sequence);
+      const lock = await tx.update(sales).set({ amountPaidCents: layaway ? layaway.amountPaidAfterCents : sale.amountPaidCents - refundCents, returnedCents: priorReturned + valueCents, returnedCostCents: (sale.returnedCostCents ?? 0) + calculation.costCents, ...(calculation.fullyReturned && !keepActive ? { status: "void" as const, refundedAt: new Date(), voidedAt: new Date() } : keepActive ? { status: "paid" as const } : {}) }).where(and(eq(sales.id, sale.id), companyScope(sales.companyId, ctx.user.companyId), eq(sales.status, sale.status), eq(sales.amountPaidCents, sale.amountPaidCents), eq(sales.returnedCents, priorReturned)));
+      if (!didApplyExactlyOneStateTransition(lock)) throw new TRPCError({ code: "CONFLICT", message: "Cette facture a été modifiée. Actualisez avant de recommencer." });
+      const returnResult = await tx.insert(saleReturns).values({ companyId: ctx.user.companyId!, warehouseId: warehouse.id, saleId: sale.id, requestKey: input.requestKey, requestFingerprint: fingerprint, creditNoteNumber, refundCents: valueCents, costCents: calculation.costCents, method, reason, createdByUserId: ctx.user.id });
+      const returnId = Number(returnResult[0].insertId);
+      const stockless = await stocklessProductIds(tx, ctx.user.companyId, calculation.returned.map(line => line.item.productId));
+      for (const line of calculation.returned) {
+        await tx.insert(saleReturnItems).values({ returnId, saleItemId: line.item.id, productId: line.item.productId, quantity: line.quantity, restocked: line.restock, refundCents: line.refundCents });
+        await tx.update(saleItems).set({ returnedQuantity: roundQty((line.item.returnedQuantity ?? 0) + line.quantity) }).where(and(eq(saleItems.id, line.item.id), eq(saleItems.saleId, sale.id)));
+        // Numéros de série rapportés : remis en stock, ou retirés si l'article n'est pas remis en vente.
+        if (!stockless.has(line.item.productId) && parseSerialsJson(line.item.serialsJson).length) await returnSoldSerials(tx, { companyId: ctx.user.companyId!, saleItemId: line.item.id, quantity: line.quantity, warehouseId: warehouse.id, restock: line.restock, preferred: input.lines.find(entry => entry.saleItemId === line.item.id)?.serialNumbers, detail: `Retour ${creditNoteNumber} sur ${sale.invoiceNumber}`, saleId: sale.id, userId: ctx.user.id });
+        if (line.restock && stockless.has(line.item.productId)) await restoreRecipeIngredients(tx, ctx.user, { saleItemId: line.item.id, itemQuantity: toQtyNumber(line.item.quantity), previouslyReturned: toQtyNumber(line.item.returnedQuantity), returnedNow: line.quantity, warehouseId: warehouse.id, reason: `Retour ${creditNoteNumber} (${sale.invoiceNumber}) : ingrédients de « ${line.item.productName} »` });
+        if (line.restock && !stockless.has(line.item.productId)) {
+          const localStock = await creditWarehouseStock(tx, ctx.user.companyId, warehouse.id, line.item.productId, line.quantity);
+          for (const lot of restockLots(parseSoldLots(line.item.lotsJson), line.item.returnedQuantity ?? 0, line.quantity)) await creditLot(tx, ctx.user.companyId, warehouse.id, line.item.productId, lot);
+          await tx.update(products).set({ quantity: sql`${products.quantity} + ${line.quantity}` }).where(and(eq(products.id, line.item.productId), companyScope(products.companyId, ctx.user.companyId)));
+          await tx.insert(stockMovements).values({ companyId: ctx.user.companyId, productId: line.item.productId, warehouseId: warehouse.id, type: "entry", quantity: signedMovementQuantity("entry", line.quantity), previousQuantity: localStock.previousQuantity, resultingQuantity: localStock.resultingQuantity, reason: `Retour ${creditNoteNumber} (${sale.invoiceNumber})`, createdByUserId: ctx.user.id });
+        }
+      }
+      await recordSaleReturnContainers(tx, ctx.user, { saleId: sale.id, saleReturnId: returnId, customerId: sale.customerId ?? null, warehouseId: warehouse.id, lines: calculation.returned.map(line => ({ productId: line.item.productId, quantity: line.quantity })) });
+      if (refundCents > 0) await tx.insert(salePayments).values({ saleId: sale.id, method, amountCents: -refundCents, createdByUserId: ctx.user.id });
+      const voucher = method === "voucher" && refundCents > 0 ? await issueVoucher(tx, ctx.user, { source: "return", amountCents: refundCents, customerId: sale.customerId ?? null, warehouseId: warehouse.id, saleId: sale.id, saleReturnId: returnId }) : null;
+      const commissionRows = await tx.select().from(saleCommissions).where(eq(saleCommissions.saleId, sale.id));
+      const commissionsByBeneficiary = new Map<string, { row: typeof commissionRows[number]; earned: number; reversed: number }>();
+      for (const row of commissionRows) {
+        const key = `${row.beneficiaryType}:${row.beneficiaryId}`;
+        const current = commissionsByBeneficiary.get(key) ?? { row, earned: 0, reversed: 0 };
+        if (row.commissionCents > 0) current.earned += row.commissionCents;
+        else current.reversed += -row.commissionCents;
+        commissionsByBeneficiary.set(key, current);
+      }
+      for (const { row, earned, reversed } of Array.from(commissionsByBeneficiary.values())) {
+        const targetReversal = Math.min(earned, Math.round(earned * Math.min(1, (priorReturned + valueCents) / Math.max(1, sale.totalCents))));
+        const additionalReversal = Math.max(0, targetReversal - reversed);
+        if (additionalReversal > 0) await tx.insert(saleCommissions).values({ saleId: sale.id, beneficiaryType: row.beneficiaryType, beneficiaryId: row.beneficiaryId, commissionBasis: row.commissionBasis, rateBasisPoints: row.rateBasisPoints, commissionCents: -additionalReversal });
+      }
+      await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Retour", entityType: "Facture", entityId: String(sale.id), detail: `Retour ${creditNoteNumber} sur ${sale.invoiceNumber} : ${calculation.returned.reduce((sum, line) => sum + line.quantity, 0)} article(s), ${moneyLabel(refundCents)} remboursés.` });
+      await syncLoyalty(tx, ctx.user.companyId, sale.id, ctx.user.id);
+      return { saleReturnId: returnId, creditNoteNumber, refundCents, fullyReturned: calculation.fullyReturned, replayed: false, voucher: voucher ? { code: voucher.code, amountCents: voucher.amountCents, expiresAt: voucher.expiresAt } : null };
+}

@@ -18,8 +18,9 @@ export default function Receivables() {
   const { data, isLoading } = trpc.customerCredit.overview.useQuery();
   const search_ = useSearch(); const [, setLocation] = useLocation();
   const { data: installmentSettings } = trpc.installments.settings.useQuery();
-  const { data: plans = [] } = trpc.installments.list.useQuery(undefined, { enabled: Boolean(installmentSettings?.enabled) });
-  const showPlans = Boolean(installmentSettings?.enabled) || plans.length > 0;
+  const { data: plans = [] } = trpc.installments.list.useQuery(undefined, { enabled: Boolean(installmentSettings?.enabled || installmentSettings?.layaway.enabled) });
+  const showPlans = Boolean(installmentSettings?.enabled || installmentSettings?.layaway.enabled) || plans.length > 0;
+  const plansLabel = installmentSettings?.layaway.enabled && !installmentSettings.enabled ? "Mises de côté" : installmentSettings?.layaway.enabled ? "Plusieurs fois et mises de côté" : "Paiements en plusieurs fois";
   const tab = showPlans && new URLSearchParams(search_).get("onglet") === "echeanciers" ? "plans" : "customers";
   const setTab = (next: "plans" | "customers") => setLocation(next === "plans" ? "/creances?onglet=echeanciers" : "/creances", { replace: true });
   const [search, setSearch] = useState("");
@@ -43,7 +44,7 @@ export default function Receivables() {
     <div className="grid gap-3 sm:grid-cols-3">
       {[["Encours total", formatCurrency(totals?.outstandingCents ?? 0), "text-foreground"], ["Échu impayé", formatCurrency(totals?.overdueCents ?? 0), totals?.overdueCents ? "text-destructive" : "text-foreground"], ["Clients débiteurs", String(totals?.customerCount ?? 0), "text-foreground"]].map(([label, value, tone]) => <Card key={label} className="gap-0 border-border bg-card py-0 shadow-none"><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className={`mt-1 text-xl font-bold ${tone}`}>{value}</p></CardContent></Card>)}
     </div>
-    {showPlans && <div className="flex gap-1 rounded-xl border border-border bg-card p-1" role="tablist">{([["customers", "Par client"], ["plans", `Paiements en plusieurs fois${plans.length ? ` (${plans.length})` : ""}`]] as const).map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition ${tab === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"}`}>{label}</button>)}</div>}
+    {showPlans && <div className="flex gap-1 rounded-xl border border-border bg-card p-1" role="tablist">{([["customers", "Par client"], ["plans", `${plansLabel}${plans.length ? ` (${plans.length})` : ""}`]] as const).map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition ${tab === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"}`}>{label}</button>)}</div>}
     {tab === "plans" ? <InstallmentList plans={plans} /> : <>
     {aging && (totals?.outstandingCents ?? 0) > 0 && <Card className="gap-0 border-border bg-card py-0 shadow-none"><CardContent className="space-y-2 p-4">
       <p className="text-sm font-semibold text-foreground">Ancienneté</p>
@@ -70,7 +71,7 @@ export default function Receivables() {
   </div>;
 }
 
-type PlanRow = { saleId: number; invoiceNumber: string; customerId: number; customerName: string; owedCents: number; financedCents: number; paidCents: number; mode: string; count: number; paidCount: number; lateCents: number; next: { dueDate: string; amountCents: number } | null; finalDueDate: string | null };
+type PlanRow = { saleId: number; invoiceNumber: string; customerId: number; customerName: string; owedCents: number; financedCents: number; paidCents: number; mode: string; count: number; paidCount: number; lateCents: number; next: { dueDate: string; amountCents: number } | null; finalDueDate: string | null; hold: boolean; ready: boolean; daysWithoutPayment: number };
 
 /** Ventes à tempérament en cours : retards d'abord, puis prochaine échéance. */
 function InstallmentList({ plans }: { plans: PlanRow[] }) {
@@ -85,11 +86,11 @@ function InstallmentList({ plans }: { plans: PlanRow[] }) {
       {plans.length ? <div className="divide-y divide-border">{plans.map(plan => {
         const share = plan.financedCents ? Math.round((plan.paidCents / plan.financedCents) * 100) : 0;
         return <Link key={plan.saleId} href={`/factures/${plan.saleId}`} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm hover:bg-accent/40">
-          <div className="min-w-[180px] flex-1"><p className="font-medium text-foreground">{plan.customerName}</p><p className="text-xs text-muted-foreground">{plan.invoiceNumber} · {plan.mode === "free" ? `paiement libre${plan.finalDueDate ? ` jusqu’au ${dayLabel(plan.finalDueDate)}` : ""}` : `${plan.paidCount}/${plan.count} échéances réglées`}</p></div>
+          <div className="min-w-[180px] flex-1"><p className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">{plan.customerName}{plan.hold && <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${plan.ready ? "bg-violet-500/15 text-violet-700 dark:text-violet-300" : "bg-muted text-muted-foreground"}`}>{plan.ready ? "Prêt à remettre" : "Mis de côté"}</span>}</p><p className="text-xs text-muted-foreground">{plan.invoiceNumber} · {plan.ready ? "tout est payé" : plan.mode === "free" ? `paiement libre${plan.finalDueDate ? ` jusqu’au ${dayLabel(plan.finalDueDate)}` : ""}` : `${plan.paidCount}/${plan.count} échéances réglées`}</p></div>
           <div className="w-36"><div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{ width: `${share}%` }} /></div><p className="mt-1 text-xs text-muted-foreground">{formatCurrency(plan.paidCents)} versés</p></div>
-          <div className="w-44 text-right">{plan.lateCents > 0 ? <p className="font-semibold text-destructive">{formatCurrency(plan.lateCents)} en retard</p> : plan.next ? <p className="font-semibold text-foreground">{formatCurrency(plan.next.amountCents)}</p> : <p className="font-semibold text-foreground">{formatCurrency(plan.owedCents)}</p>}<p className="text-xs text-muted-foreground">{plan.next ? `${plan.next.dueDate === today ? "Aujourd’hui" : dayLabel(plan.next.dueDate)}` : "Sans date limite"} · reste {formatCurrency(plan.owedCents)}</p></div>
+          <div className="w-44 text-right">{plan.ready ? <p className="font-semibold text-violet-700 dark:text-violet-300">Produit à remettre</p> : plan.lateCents > 0 ? <p className="font-semibold text-destructive">{formatCurrency(plan.lateCents)} en retard</p> : plan.next ? <p className="font-semibold text-foreground">{formatCurrency(plan.next.amountCents)}</p> : <p className="font-semibold text-foreground">{formatCurrency(plan.owedCents)}</p>}{!plan.ready && <p className="text-xs text-muted-foreground">{plan.next ? `${plan.next.dueDate === today ? "Aujourd’hui" : dayLabel(plan.next.dueDate)}` : plan.hold ? `Dernier versement il y a ${plan.daysWithoutPayment} j` : "Sans date limite"} · reste {formatCurrency(plan.owedCents)}</p>}</div>
         </Link>;
-      })}</div> : <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground"><CalendarClock className="h-6 w-6 text-primary" /><p>Aucun paiement en plusieurs fois en cours.</p><p className="text-xs">Ouvrez une facture non soldée et choisissez « Échelonner le paiement ».</p></div>}
+      })}</div> : <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground"><CalendarClock className="h-6 w-6 text-primary" /><p>Aucun paiement en plusieurs fois ni mise de côté en cours.</p><p className="text-xs">Ouvrez une facture non soldée et choisissez « Échelonner le paiement » ou « Mettre de côté ».</p></div>}
     </CardContent></Card>
   </div>;
 }

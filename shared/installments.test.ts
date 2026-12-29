@@ -28,3 +28,19 @@ describe("tempérament", () => {
     expect(scheduleError(items, 100, "2027-02-01")).toMatch(/passé/);
   });
 });
+
+import { daysWithoutPayment, layawayRetention, parseLayawayModes } from "./installments";
+describe("mise de côté", () => {
+  it("options d'abandon permises, dans l'ordre, rembourser par défaut", () => {
+    expect(parseLayawayModes("voucher,refund")).toEqual(["refund", "voucher"]);
+    expect(parseLayawayModes("")).toEqual(["refund"]);
+  });
+  it("retenue sur ce qui a été versé", () => {
+    expect(layawayRetention(300_000, 1000)).toBe(30_000);
+    expect(layawayRetention(300_000, 20_000)).toBe(300_000);
+    expect(layawayRetention(0, 1000)).toBe(0);
+  });
+  it("jours sans versement", () => {
+    expect(daysWithoutPayment("2027-01-01T10:00:00Z", new Date("2027-01-31T09:00:00Z"))).toBe(29);
+  });
+});

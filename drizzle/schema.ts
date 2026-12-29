@@ -1024,6 +1024,13 @@ export const installmentPlans = mysqlTable("installmentPlans", {
   finalDueDate: varchar("finalDueDate", { length: 10 }),
   status: varchar("status", { length: 10 }).notNull().default("active"),
   note: varchar("note", { length: 300 }),
+  /** Mise de côté : le produit reste en magasin jusqu'au solde, puis est remis au client. */
+  holdUntilPaid: boolean("holdUntilPaid").notNull().default(false),
+  collectedAt: timestamp("collectedAt"),
+  collectedByUserId: int("collectedByUserId"),
+  /** Abandon d'une mise de côté : remboursé (refund), remboursé avec retenue (retain) ou converti en avoir (voucher). */
+  cancelOutcome: varchar("cancelOutcome", { length: 10 }),
+  retainedCents: int("retainedCents").notNull().default(0),
   createdByUserId: int("createdByUserId").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -1292,6 +1299,11 @@ export const saleSettings = mysqlTable("saleSettings", {
   installmentsEnabled: boolean("installmentsEnabled").notNull().default(false),
   installmentFeeMode: varchar("installmentFeeMode", { length: 8 }).notNull().default("none"),
   installmentFeeValue: int("installmentFeeValue").notNull().default(0),
+  /** Mise de côté (le client paie à son rythme, retire le produit au solde) : alerte sans versement, règles d'abandon permises et taux de retenue. */
+  layawayEnabled: boolean("layawayEnabled").notNull().default(false),
+  layawayInactivityDays: int("layawayInactivityDays").notNull().default(30),
+  layawayCancelModes: varchar("layawayCancelModes", { length: 40 }).notNull().default("refund,retain,voucher"),
+  layawayRetentionBasisPoints: int("layawayRetentionBasisPoints").notNull().default(1000),
   vatEnabled: boolean("vatEnabled").notNull().default(false),
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   defaultDeliveryFeeCents: int("defaultDeliveryFeeCents").notNull().default(0),

@@ -38,7 +38,7 @@ function canSetTerms(actor: Actor) {
 
 export type OpenSale = { saleId: number; customerId: number; invoiceNumber: string; createdAt: Date; dueDate: string | null; totalCents: number; owedCents: number; creditPaidCents: number; balanceCents: number; status: string; /** Vente à tempérament : avancement de l’échéancier. */ installment?: InstallmentInfo };
 
-export type InstallmentInfo = { planId: number; mode: string; count: number; paidCount: number; lateCents: number; lateCount: number; next: { seq: number; dueDate: string; amountCents: number } | null; finalDueDate: string | null };
+export type InstallmentInfo = { /** Mise de côté : pas une dette (le client peut abandonner), exclue des créances. */ hold: boolean; planId: number; mode: string; count: number; paidCount: number; lateCents: number; lateCount: number; next: { seq: number; dueDate: string; amountCents: number } | null; finalDueDate: string | null };
 
 /** Échéanciers actifs des ventes données, avec leur avancement (ce qui a été versé = montant financé − reste dû). */
 export async function installmentInfo(db: Tx, companyId: number | null, open: Array<Pick<OpenSale, "saleId" | "owedCents">>): Promise<Map<number, InstallmentInfo>> {
@@ -54,19 +54,19 @@ export async function installmentInfo(db: Tx, companyId: number | null, open: Ar
     const paid = Math.max(0, plan.financedCents - sale.owedCents);
     if (plan.mode === "free") {
       const late = plan.finalDueDate && plan.finalDueDate < day ? sale.owedCents : 0;
-      result.set(plan.saleId, { planId: plan.id, mode: "free", count: 0, paidCount: 0, lateCents: late, lateCount: late ? 1 : 0, next: plan.finalDueDate ? { seq: 1, dueDate: plan.finalDueDate, amountCents: sale.owedCents } : null, finalDueDate: plan.finalDueDate });
+      result.set(plan.saleId, { hold: Boolean(plan.holdUntilPaid), planId: plan.id, mode: "free", count: 0, paidCount: 0, lateCents: late, lateCount: late ? 1 : 0, next: plan.finalDueDate ? { seq: 1, dueDate: plan.finalDueDate, amountCents: sale.owedCents } : null, finalDueDate: plan.finalDueDate });
       continue;
     }
     const own: DueItem[] = items.filter((item: any) => item.planId === plan.id).map((item: any) => ({ dueDate: item.dueDate, amountCents: item.amountCents }));
     const progress = scheduleProgress(own, paid, day);
-    result.set(plan.saleId, { planId: plan.id, mode: "scheduled", count: own.length, paidCount: progress.paidCount, lateCents: progress.lateCents, lateCount: progress.lateCount, next: progress.next, finalDueDate: null });
+    result.set(plan.saleId, { hold: Boolean(plan.holdUntilPaid), planId: plan.id, mode: "scheduled", count: own.length, paidCount: progress.paidCount, lateCents: progress.lateCents, lateCount: progress.lateCount, next: progress.next, finalDueDate: null });
   }
   return result;
 }
 
 
 /** Ventes encore dues (solde non encaissé ou réglé « à crédit ») des clients donnés, ou de tous les clients. */
-export async function openSales(db: Tx, companyId: number | null, customerIds?: number[]): Promise<OpenSale[]> {
+export async function openSales(db: Tx, companyId: number | null, customerIds?: number[], options: { includeLayaway?: boolean } = {}): Promise<OpenSale[]> {
   if (customerIds && !customerIds.length) return [];
   const customerFilter = customerIds ? inArray(sales.customerId, customerIds) : sql`${sales.customerId} is not null`;
   const creditRows = await db.select({ saleId: salePayments.saleId, creditCents: sql<number>`coalesce(sum(${salePayments.amountCents}), 0)` }).from(salePayments).innerJoin(sales, eq(sales.id, salePayments.saleId))
@@ -85,7 +85,8 @@ export async function openSales(db: Tx, companyId: number | null, customerIds?: 
     const info = plans.get(item.saleId);
     if (info) { item.installment = info; item.dueDate = info.next?.dueDate ?? info.finalDueDate ?? null; }
   }
-  return list;
+  // Mises de côté : versements encaissables, mais pas des créances (encours, plafond, relances, retards).
+  return options.includeLayaway ? list : list.filter(item => !item.installment?.hold);
 }
 
 /** Échéanciers dont la vente est soldée (ou annulée) : marqués terminés. */
@@ -94,7 +95,7 @@ export async function closeSettledPlans(db: Tx, companyId: number | null, saleId
   if (saleIds) { if (!saleIds.length) return; where.push(inArray(installmentPlans.saleId, saleIds)); }
   const plans = await db.select({ id: installmentPlans.id, saleId: installmentPlans.saleId, customerId: installmentPlans.customerId }).from(installmentPlans).where(and(...where));
   if (!plans.length) return;
-  const open = new Set((await openSales(db, companyId, Array.from(new Set(plans.map((plan: any) => plan.customerId))))).map(item => item.saleId));
+  const open = new Set((await openSales(db, companyId, Array.from(new Set(plans.map((plan: any) => plan.customerId))), { includeLayaway: true })).map(item => item.saleId));
   const done = plans.filter((plan: any) => !open.has(plan.saleId)).map((plan: any) => plan.id);
   if (done.length) await db.update(installmentPlans).set({ status: "completed" }).where(inArray(installmentPlans.id, done));
 }
@@ -217,7 +218,8 @@ export const customerCreditRouter = router({
       const customer = (await tx.select({ id: customers.id, name: customers.name }).from(customers).where(and(eq(customers.id, input.customerId), companyScope(customers.companyId, ctx.user.companyId))).limit(1).for("update"))[0];
       if (!customer) throw new TRPCError({ code: "NOT_FOUND", message: "Client introuvable." });
       if (input.warehouseId) await assertSellerWarehouseAccess(tx, ctx.user as never, input.warehouseId, { permission: "checkout" });
-      const open = await openSales(tx, ctx.user.companyId, [customer.id]);
+      // Une mise de côté ne se règle que si elle est choisie (versement depuis sa facture).
+      const open = await openSales(tx, ctx.user.companyId, [customer.id], { includeLayaway: Boolean(input.saleIds?.length) });
       const total = open.reduce((sum, item) => sum + item.owedCents, 0);
       if (!total) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `${customer.name} n’a rien à régler.` });
       const { allocations, unallocatedCents } = allocatePayment(open, input.amountCents, input.saleIds);

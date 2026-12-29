@@ -1,4 +1,5 @@
 import { useAuth } from "@/_core/hooks/useAuth";
+import { LAYAWAY_OUTCOME_LABELS, LAYAWAY_OUTCOMES, type LayawayOutcome } from "@shared/installments";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -63,6 +64,7 @@ export function SettingsCredit() {
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={block} onChange={event => setBlock(event.target.checked)} /><span>Refuser un nouveau crédit au client qui a une facture échue impayée</span></label>
       <div className="flex justify-end"><Button disabled={!dirty || !term || save.isPending} onClick={() => save.mutate({ enabled: true, defaultPaymentTermDays: termValue, blockCreditWhenOverdue: block })}><Save className="h-4 w-4" />Enregistrer</Button></div>
       <InstallmentSettingsForm />
+      <LayawaySettingsForm />
     </div>
   </ModuleConfigPage>;
 }
@@ -86,6 +88,36 @@ function InstallmentSettingsForm() {
       {feeMode !== "none" && <p className="text-xs text-muted-foreground sm:col-span-2">Proposés à chaque échéancier, le vendeur peut les retirer. Ils s’ajoutent à la facture et ne sont pas remboursés en cas de retour.</p>}
     </div>}
     <div className="flex justify-end"><Button variant="outline" disabled={!dirty || save.isPending || (feeMode !== "none" && !(value > 0))} onClick={() => save.mutate({ enabled, feeMode, feeValue: feeMode === "none" ? 0 : value })}><Save className="h-4 w-4" />Enregistrer</Button></div>
+  </div>;
+}
+
+/** Mise de côté : le client verse à son rythme, le produit reste en magasin jusqu'au solde. Éteinte par défaut. */
+function LayawaySettingsForm() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.installments.settings.useQuery();
+  const [enabled, setEnabled] = useState(false);
+  const [days, setDays] = useState("30");
+  const [modes, setModes] = useState<LayawayOutcome[]>(["refund", "retain", "voucher"]);
+  const [rate, setRate] = useState("10");
+  useEffect(() => { if (data) { setEnabled(data.layaway.configured); setDays(String(data.layaway.inactivityDays)); setModes(data.layaway.configuredModes); setRate(String(data.layaway.retentionBasisPoints / 100)); } }, [data]);
+  const save = trpc.installments.saveLayawaySettings.useMutation({ onSuccess: async () => { await utils.installments.invalidate(); toast.success("Mise de côté enregistrée."); }, onError: error => toast.error(error.message) });
+  const daysValue = Math.min(365, Math.max(1, Number(days) || 0));
+  const rateValue = Math.round(Number((rate || "0").replace(",", ".")) * 100);
+  const sameModes = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(item => b.includes(item));
+  const dirty = Boolean(data) && (enabled !== data!.layaway.configured || daysValue !== data!.layaway.inactivityDays || !sameModes(modes, data!.layaway.configuredModes) || (modes.includes("retain") && rateValue !== data!.layaway.retentionBasisPoints));
+  const valid = Boolean(days) && modes.length > 0 && rateValue >= 0 && rateValue <= 10_000;
+  const toggle = (mode: LayawayOutcome) => setModes(current => current.includes(mode) ? current.filter(item => item !== mode) : LAYAWAY_OUTCOMES.filter(item => item === mode || current.includes(item)));
+  return <div className="space-y-3 border-t border-border pt-4">
+    <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={enabled} onChange={event => setEnabled(event.target.checked)} /><span><span className="font-medium">Mise de côté (payer d’abord, retirer à la fin)</span><span className="block text-xs text-muted-foreground">Le produit reste en magasin, réservé au prix du jour. Le client verse à son rythme, reçoit un reçu à chaque versement et retire le produit au dernier.</span></span></label>
+    {enabled && <div className="space-y-3 pl-6">
+      <div className="space-y-1.5"><Label htmlFor="layaway-days">Alerte si aucun versement pendant (jours)</Label><Input id="layaway-days" inputMode="numeric" className="w-28" value={days} onChange={event => setDays(event.target.value.replace(/\D/g, "").slice(0, 3))} /></div>
+      <fieldset className="space-y-1.5"><legend className="text-sm font-medium">Si le client abandonne, proposer :</legend>
+        {LAYAWAY_OUTCOMES.map(mode => <label key={mode} className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={modes.includes(mode)} onChange={() => toggle(mode)} /><span>{LAYAWAY_OUTCOME_LABELS[mode].label}<span className="block text-xs text-muted-foreground">{LAYAWAY_OUTCOME_LABELS[mode].detail}{mode === "voucher" && data && !data.layaway.vouchersEnabled ? " Activez le module Avoirs pour le proposer." : ""}</span></span></label>)}
+        {!modes.length && <p className="text-xs font-medium text-destructive">Gardez au moins une option.</p>}
+      </fieldset>
+      {modes.includes("retain") && <div className="space-y-1.5"><Label htmlFor="layaway-rate">Retenue (% des versements)</Label><Input id="layaway-rate" inputMode="decimal" className="w-28" value={rate} onChange={event => setRate(event.target.value.replace(/[^\d.,]/g, ""))} /></div>}
+    </div>}
+    <div className="flex justify-end"><Button variant="outline" disabled={!dirty || !valid || save.isPending} onClick={() => save.mutate({ enabled, inactivityDays: daysValue, modes, retentionBasisPoints: rateValue })}><Save className="h-4 w-4" />Enregistrer</Button></div>
   </div>;
 }
 

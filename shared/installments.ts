@@ -89,3 +89,30 @@ export function scheduleError(items: DueItem[], expectedCents: number, today: st
   if (total !== expectedCents) return `Les échéances totalisent ${total / 100} au lieu de ${expectedCents / 100}.`;
   return null;
 }
+
+/** Mise de côté : options proposées quand le client abandonne. */
+export type LayawayOutcome = "refund" | "retain" | "voucher";
+export const LAYAWAY_OUTCOMES: LayawayOutcome[] = ["refund", "retain", "voucher"];
+export const LAYAWAY_OUTCOME_LABELS: Record<LayawayOutcome, { label: string; detail: string }> = {
+  refund: { label: "Rembourser", detail: "Le client récupère tout ce qu’il a versé." },
+  retain: { label: "Rembourser avec retenue", detail: "Une part des versements est gardée par l’entreprise." },
+  voucher: { label: "Transformer en avoir", detail: "Les versements deviennent un avoir à utiliser plus tard." },
+};
+
+/** Options permises par l'entreprise (liste séparée par des virgules), dans l'ordre d'affichage. */
+export function parseLayawayModes(value: string | null | undefined): LayawayOutcome[] {
+  const chosen = new Set(String(value ?? "").split(",").map(item => item.trim()));
+  const modes = LAYAWAY_OUTCOMES.filter(mode => chosen.has(mode));
+  return modes.length ? modes : ["refund"];
+}
+
+/** Retenue sur abandon : part des versements réellement reçus (points de base), jamais plus que le versé. */
+export function layawayRetention(paidCents: number, basisPoints: number) {
+  return Math.min(Math.max(0, paidCents), Math.round((Math.max(0, paidCents) * Math.max(0, Math.min(10_000, basisPoints))) / 10_000));
+}
+
+/** Jours sans versement (depuis le dernier versement, ou la mise de côté). */
+export function daysWithoutPayment(lastActivity: Date | string, today: Date = new Date()) {
+  const from = new Date(lastActivity);
+  return Math.max(0, Math.floor((today.getTime() - from.getTime()) / 86_400_000));
+}
