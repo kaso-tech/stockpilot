@@ -75,6 +75,7 @@ import { assertPurchaseAuthorizations, authorizationsRouter } from "./routers/au
 import { containersRouter, recordPurchaseContainers } from "./routers/containers";
 import { productionRouter } from "./routers/production";
 import { customerCreditRouter } from "./routers/customerCredit";
+import { installmentsRouter } from "./routers/installments";
 import { customerOrdersRouter } from "./routers/customerOrders";
 import { deliveryRunsRouter } from "./routers/deliveryRuns";
 import { profitabilityRouter } from "./routers/profitability";
@@ -377,6 +378,7 @@ export const appRouter = router({
   containers: containersRouter,
   production: productionRouter,
   customerCredit: customerCreditRouter,
+  installments: installmentsRouter,
   customerOrders: customerOrdersRouter,
   deliveryRuns: deliveryRunsRouter,
   profitability: profitabilityRouter,

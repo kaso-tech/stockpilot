@@ -4,7 +4,7 @@ import { computeVatBreakdown } from "../shared/pricing";
 import { hasAtMostThreeDecimals, roundQty } from "../shared/quantity";
 
 type ReturnSale = {
-  totalCents: number; deliveryFeeCents: number; amountPaidCents: number;
+  totalCents: number; deliveryFeeCents: number; amountPaidCents: number; installmentFeeCents?: number;
   returnedCents?: number; invoiceDiscountCents?: number; vatRateBasisPoints?: number;
 };
 type ReturnItem = {
@@ -41,7 +41,8 @@ export function calculatePartialReturn(sale: ReturnSale, items: ReturnItem[], li
   }
   const selected = items.filter(item => requested.has(item.id));
   if (selected.length !== requested.size) throw new Error("Une ligne sélectionnée n’appartient pas à cette vente.");
-  const refundableBase = Math.max(0, sale.totalCents - sale.deliveryFeeCents);
+  // Frais de livraison et frais de paiement échelonné ne se remboursent pas avec la marchandise.
+  const refundableBase = Math.max(0, sale.totalCents - sale.deliveryFeeCents - (sale.installmentFeeCents ?? 0));
   const hasLineVat = items.some(item => (item.vatCents ?? 0) > 0 || (item.vatRateBasisPoints ?? 0) > 0);
   const weights = hasLineVat
     ? computeVatBreakdown(items.map(item => ({ netCents: item.lineTotalCents, vatRateBasisPoints: item.vatRateBasisPoints ?? sale.vatRateBasisPoints ?? 0 })), sale.invoiceDiscountCents ?? 0).perLine.map(line => line.taxableCents + line.vatCents)

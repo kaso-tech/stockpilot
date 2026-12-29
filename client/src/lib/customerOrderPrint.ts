@@ -9,7 +9,7 @@ const day = (value: string | Date | null | undefined) => (value ? new Date(typeo
 type Identity = { companyName?: string | null; companyLogoUrl?: string | null; companyAddress?: string | null; companyPhone?: string | null; companyEmail?: string | null; [key: string]: unknown } | null | undefined;
 type Party = { name: string; phone?: string | null; address?: string | null } | null | undefined;
 
-function page(title: string, identity: Identity, body: string) {
+export function page(title: string, identity: Identity, body: string) {
   const logo = storedFileUrl(identity?.companyLogoUrl as string | null);
   const contact = companyContactLine(identity as never);
   const legal = companyLegalLine(identity as never);
@@ -25,7 +25,7 @@ function page(title: string, identity: Identity, body: string) {
   </style></head><body><header><div class="co">${logo ? `<img src="${escape(logo)}" alt="">` : ""}<div><b>${escape(identity?.companyName || "StockPilot")}</b>${contact ? `<div class="muted">${escape(contact)}</div>` : ""}${legal ? `<div class="muted">${escape(legal)}</div>` : ""}</div></div>${body}</body></html>`;
 }
 
-function open(html: string) {
+export function open(html: string) {
   const popup = window.open("", "stockpilot-print", "width=900,height=700");
   if (!popup) return false;
   popup.document.open();

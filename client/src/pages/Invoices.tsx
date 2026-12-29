@@ -714,6 +714,12 @@ export function InvoiceDocument({
             <span>{formatCurrency(deliveryFeeCents)}</span>
           </div>
         )}
+        {(detail.sale.installmentFeeCents ?? 0) > 0 && (
+          <div className="inv-total-row">
+            <span>Frais de paiement échelonné</span>
+            <span>{formatCurrency(detail.sale.installmentFeeCents)}</span>
+          </div>
+        )}
         <div className="inv-total-row inv-grand">
           <span>Total TTC</span>
           <span>{formatCurrency(detail.sale.totalCents)}</span>
@@ -839,6 +845,10 @@ export function createInvoicePdf(
       y,
       { align: "right" }
     );
+    y += 14;
+  }
+  if ((detail.sale.installmentFeeCents ?? 0) > 0) {
+    doc.text(`Frais de paiement échelonné : ${formatCurrency(detail.sale.installmentFeeCents)}`, 552, y, { align: "right" });
     y += 14;
   }
   doc.setFontSize(12);

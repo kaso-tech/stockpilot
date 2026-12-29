@@ -925,6 +925,13 @@
       "when": 1798442437099,
       "tag": "0131_hero_style",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "5",
+      "when": 1798443037099,
+      "tag": "0132_installments",
+      "breakpoints": true
     }
   ]
 }

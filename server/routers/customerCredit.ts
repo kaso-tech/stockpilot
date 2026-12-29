@@ -2,7 +2,8 @@ import { TRPCError } from "@trpc/server";
 import { assertModuleAllowed } from "../subscriptionPlan";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { auditLogs, customerPayments, customerPrices, customers, products, salePayments, saleSettings, sales, users } from "../../drizzle/schema";
+import { auditLogs, customerPayments, customerPrices, customers, installmentDueItems, installmentPlans, products, salePayments, saleSettings, sales, users } from "../../drizzle/schema";
+import { scheduleProgress, type DueItem } from "@shared/installments";
 import { agingBuckets, allocatePayment, creditRefusal, dueDateFrom, overdueDays, saleOwedCents, settlementOrder } from "@shared/customerCredit";
 import { can } from "@shared/permissions";
 import { companyScope } from "../companyScope";
@@ -35,7 +36,34 @@ function canSetTerms(actor: Actor) {
   return actor.role === "custom" && can(actor.role, "customers.manage", actor.permissions) && can(actor.role, "catalog.price", actor.permissions);
 }
 
-export type OpenSale = { saleId: number; customerId: number; invoiceNumber: string; createdAt: Date; dueDate: string | null; totalCents: number; owedCents: number; creditPaidCents: number; balanceCents: number; status: string };
+export type OpenSale = { saleId: number; customerId: number; invoiceNumber: string; createdAt: Date; dueDate: string | null; totalCents: number; owedCents: number; creditPaidCents: number; balanceCents: number; status: string; /** Vente à tempérament : avancement de l’échéancier. */ installment?: InstallmentInfo };
+
+export type InstallmentInfo = { planId: number; mode: string; count: number; paidCount: number; lateCents: number; lateCount: number; next: { seq: number; dueDate: string; amountCents: number } | null; finalDueDate: string | null };
+
+/** Échéanciers actifs des ventes données, avec leur avancement (ce qui a été versé = montant financé − reste dû). */
+export async function installmentInfo(db: Tx, companyId: number | null, open: Array<Pick<OpenSale, "saleId" | "owedCents">>): Promise<Map<number, InstallmentInfo>> {
+  const result = new Map<number, InstallmentInfo>();
+  if (!open.length) return result;
+  const plans = await db.select().from(installmentPlans).where(and(companyScope(installmentPlans.companyId, companyId), eq(installmentPlans.status, "active"), inArray(installmentPlans.saleId, open.map(item => item.saleId))));
+  if (!plans.length) return result;
+  const items = await db.select().from(installmentDueItems).where(inArray(installmentDueItems.planId, plans.map((plan: any) => plan.id)));
+  const day = today();
+  for (const plan of plans) {
+    const sale = open.find(item => item.saleId === plan.saleId);
+    if (!sale) continue;
+    const paid = Math.max(0, plan.financedCents - sale.owedCents);
+    if (plan.mode === "free") {
+      const late = plan.finalDueDate && plan.finalDueDate < day ? sale.owedCents : 0;
+      result.set(plan.saleId, { planId: plan.id, mode: "free", count: 0, paidCount: 0, lateCents: late, lateCount: late ? 1 : 0, next: plan.finalDueDate ? { seq: 1, dueDate: plan.finalDueDate, amountCents: sale.owedCents } : null, finalDueDate: plan.finalDueDate });
+      continue;
+    }
+    const own: DueItem[] = items.filter((item: any) => item.planId === plan.id).map((item: any) => ({ dueDate: item.dueDate, amountCents: item.amountCents }));
+    const progress = scheduleProgress(own, paid, day);
+    result.set(plan.saleId, { planId: plan.id, mode: "scheduled", count: own.length, paidCount: progress.paidCount, lateCents: progress.lateCents, lateCount: progress.lateCount, next: progress.next, finalDueDate: null });
+  }
+  return result;
+}
+
 
 /** Ventes encore dues (solde non encaissé ou réglé « à crédit ») des clients donnés, ou de tous les clients. */
 export async function openSales(db: Tx, companyId: number | null, customerIds?: number[]): Promise<OpenSale[]> {
@@ -46,17 +74,35 @@ export async function openSales(db: Tx, companyId: number | null, customerIds?: 
   const credit = new Map<number, number>(creditRows.map((row: any) => [row.saleId, Number(row.creditCents)]).filter(([, cents]: [number, number]) => cents > 0) as Array<[number, number]>);
   const rows = await db.select({ id: sales.id, customerId: sales.customerId, invoiceNumber: sales.invoiceNumber, createdAt: sales.createdAt, dueDate: sales.dueDate, totalCents: sales.totalCents, returnedCents: sales.returnedCents, amountPaidCents: sales.amountPaidCents, status: sales.status })
     .from(sales).where(and(companyScope(sales.companyId, companyId), customerFilter, ne(sales.channel, "quote"), credit.size ? sql`(${sales.status} = 'partial' or ${inArray(sales.id, Array.from(credit.keys()))})` : eq(sales.status, "partial")));
-  return rows.map((row: any) => {
+  const list: OpenSale[] = rows.map((row: any) => {
     const creditPaidCents = credit.get(row.id) ?? 0;
     const owedCents = saleOwedCents(row, creditPaidCents);
     return { saleId: row.id, customerId: row.customerId, invoiceNumber: row.invoiceNumber, createdAt: row.createdAt, dueDate: row.dueDate, totalCents: row.totalCents - (row.returnedCents ?? 0), owedCents, creditPaidCents, balanceCents: Math.max(0, row.totalCents - (row.returnedCents ?? 0) - row.amountPaidCents), status: row.status };
   }).filter((row: OpenSale) => row.owedCents > 0);
+  // Vente à tempérament : l'échéance retenue est la prochaine échéance impayée, et seul ce qui est échu compte en retard.
+  const plans = await installmentInfo(db, companyId, list);
+  for (const item of list) {
+    const info = plans.get(item.saleId);
+    if (info) { item.installment = info; item.dueDate = info.next?.dueDate ?? info.finalDueDate ?? null; }
+  }
+  return list;
+}
+
+/** Échéanciers dont la vente est soldée (ou annulée) : marqués terminés. */
+export async function closeSettledPlans(db: Tx, companyId: number | null, saleIds?: number[]) {
+  const where = [companyScope(installmentPlans.companyId, companyId), eq(installmentPlans.status, "active")];
+  if (saleIds) { if (!saleIds.length) return; where.push(inArray(installmentPlans.saleId, saleIds)); }
+  const plans = await db.select({ id: installmentPlans.id, saleId: installmentPlans.saleId, customerId: installmentPlans.customerId }).from(installmentPlans).where(and(...where));
+  if (!plans.length) return;
+  const open = new Set((await openSales(db, companyId, Array.from(new Set(plans.map((plan: any) => plan.customerId))))).map(item => item.saleId));
+  const done = plans.filter((plan: any) => !open.has(plan.saleId)).map((plan: any) => plan.id);
+  if (done.length) await db.update(installmentPlans).set({ status: "completed" }).where(inArray(installmentPlans.id, done));
 }
 
 function summarize(items: OpenSale[]) {
   const day = today();
   const outstandingCents = items.reduce((sum, item) => sum + item.owedCents, 0);
-  const overdueCents = items.filter(item => overdueDays(item.dueDate, day) > 0).reduce((sum, item) => sum + item.owedCents, 0);
+  const overdueCents = items.filter(item => overdueDays(item.dueDate, day) > 0).reduce((sum, item) => sum + (item.installment ? item.installment.lateCents : item.owedCents), 0);
   const oldestDue = items.map(item => item.dueDate).filter((value): value is string => Boolean(value)).sort()[0] ?? null;
   return { outstandingCents, overdueCents, oldestDue, maxOverdueDays: overdueDays(oldestDue, day), openCount: items.length };
 }
@@ -122,7 +168,7 @@ export const customerCreditRouter = router({
     const rows = ids.length ? await db.select({ id: customers.id, name: customers.name, phone: customers.phone, type: customers.type, creditLimitCents: customers.creditLimitCents, paymentTermDays: customers.paymentTermDays, creditBlocked: customers.creditBlocked }).from(customers).where(and(companyScope(customers.companyId, ctx.user.companyId), inArray(customers.id, ids))) : [];
     const list = rows.map((customer: any) => ({ ...customer, ...summarize(open.filter(item => item.customerId === customer.id)) }))
       .sort((a: any, b: any) => b.overdueCents - a.overdueCents || b.outstandingCents - a.outstandingCents);
-    return { customers: list, totals: { ...summarize(open), customerCount: new Set(open.map(item => item.customerId)).size, aging: agingBuckets(open, today()) } };
+    return { customers: list, totals: { ...summarize(open), customerCount: new Set(open.map(item => item.customerId)).size, aging: agingBuckets(open.flatMap(item => item.installment ? [{ owedCents: item.installment.lateCents, dueDate: item.dueDate }, { owedCents: item.owedCents - item.installment.lateCents, dueDate: null }] : [item]), today()) } };
   }),
 
   /** Compte d'un client : conditions, encours, factures ouvertes et derniers règlements. */
@@ -197,6 +243,7 @@ export const customerCreditRouter = router({
         }
         await syncLoyalty(tx, ctx.user.companyId, sale.id, ctx.user.id);
       }
+      await closeSettledPlans(tx, ctx.user.companyId, allocations.map(item => item.saleId));
       await tx.insert(auditLogs).values({ companyId: ctx.user.companyId!, actorUserId: ctx.user.id, action: "Règlement client", entityType: "Client", entityId: String(customer.id), detail: `${customer.name} : ${moneyLabel(input.amountCents)} sur ${allocations.map(item => item.invoiceNumber).join(", ")}` });
       return { id: paymentId, allocations, replayed: false };
     });

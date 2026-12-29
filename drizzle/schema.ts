@@ -1009,6 +1009,34 @@ export const customerPayments = mysqlTable("customerPayments", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => [uniqueIndex("customer_payments_company_operation_unique").on(table.companyId, table.operationId), index("customer_payments_company_customer_idx").on(table.companyId, table.customerId)]);
 
+/** Échéancier d'une vente à tempérament : programmé (échéances datées) ou libre (date limite facultative). */
+export const installmentPlans = mysqlTable("installmentPlans", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  saleId: int("saleId").notNull(),
+  customerId: int("customerId").notNull(),
+  mode: varchar("mode", { length: 10 }).notNull(),
+  frequency: varchar("frequency", { length: 10 }),
+  /** Reste à payer au moment de l'échéancier, frais compris : sert à mesurer ce qui a été versé depuis. */
+  financedCents: int("financedCents").notNull(),
+  feeCents: int("feeCents").notNull().default(0),
+  /** Échéancier libre : date limite facultative (AAAA-MM-JJ). */
+  finalDueDate: varchar("finalDueDate", { length: 10 }),
+  status: varchar("status", { length: 10 }).notNull().default("active"),
+  note: varchar("note", { length: 300 }),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [index("installment_plans_company_status_idx").on(table.companyId, table.status), index("installment_plans_sale_idx").on(table.saleId)]);
+
+export const installmentDueItems = mysqlTable("installmentDueItems", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  planId: int("planId").notNull(),
+  dueDate: varchar("dueDate", { length: 10 }).notNull(),
+  amountCents: int("amountCents").notNull(),
+}, table => [index("installment_due_items_plan_idx").on(table.planId)]);
+
 /** Commande client : ce que le client a demandé, au prix convenu, livrée en une ou plusieurs fois (chaque livraison = une facture). */
 export const customerOrders = mysqlTable("customerOrders", {
   id: int("id").autoincrement().primaryKey(),
@@ -1260,6 +1288,10 @@ export const saleSettings = mysqlTable("saleSettings", {
   defaultPaymentTermDays: int("defaultPaymentTermDays").notNull().default(30),
   /** Refuser un nouveau crédit tant que le client a une facture échue impayée. */
   blockCreditWhenOverdue: boolean("blockCreditWhenOverdue").notNull().default(false),
+  /** Vente à tempérament (paiement en plusieurs fois) et frais éventuels : aucun, pourcentage (points de base) ou montant fixe. */
+  installmentsEnabled: boolean("installmentsEnabled").notNull().default(false),
+  installmentFeeMode: varchar("installmentFeeMode", { length: 8 }).notNull().default("none"),
+  installmentFeeValue: int("installmentFeeValue").notNull().default(0),
   vatEnabled: boolean("vatEnabled").notNull().default(false),
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   defaultDeliveryFeeCents: int("defaultDeliveryFeeCents").notNull().default(0),
@@ -1303,6 +1335,8 @@ export const sales = mysqlTable("sales", {
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   vatCents: int("vatCents").notNull().default(0),
   deliveryFeeCents: int("deliveryFeeCents").notNull().default(0),
+  /** Frais de paiement échelonné ajoutés à la vente (compris dans totalCents, hors base remboursable). */
+  installmentFeeCents: int("installmentFeeCents").notNull().default(0),
   invoiceDiscountType: mysqlEnum("invoiceDiscountType", ["none", "percent", "fixed"]).notNull().default("none"),
   invoiceDiscountValue: int("invoiceDiscountValue").notNull().default(0),
   invoiceDiscountCents: int("invoiceDiscountCents").notNull().default(0),

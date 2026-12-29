@@ -62,8 +62,31 @@ export function SettingsCredit() {
       <div className="space-y-1.5"><Label htmlFor="credit-term">Délai de paiement par défaut (jours)</Label><Input id="credit-term" inputMode="numeric" className="w-28" value={term} onChange={event => setTerm(event.target.value.replace(/\D/g, ""))} /></div>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={block} onChange={event => setBlock(event.target.checked)} /><span>Refuser un nouveau crédit au client qui a une facture échue impayée</span></label>
       <div className="flex justify-end"><Button disabled={!dirty || !term || save.isPending} onClick={() => save.mutate({ enabled: true, defaultPaymentTermDays: termValue, blockCreditWhenOverdue: block })}><Save className="h-4 w-4" />Enregistrer</Button></div>
+      <InstallmentSettingsForm />
     </div>
   </ModuleConfigPage>;
+}
+
+/** Option du crédit clients : paiement en plusieurs fois (échéancier sur une facture) et frais éventuels. Éteinte par défaut. */
+function InstallmentSettingsForm() {
+  const utils = trpc.useUtils();
+  const { data } = trpc.installments.settings.useQuery();
+  const [enabled, setEnabled] = useState(false);
+  const [feeMode, setFeeMode] = useState<"none" | "percent" | "fixed">("none");
+  const [feeValue, setFeeValue] = useState("");
+  useEffect(() => { if (data) { setEnabled(data.configured); setFeeMode(data.feeMode); setFeeValue(data.feeMode === "percent" ? String(data.feeValue / 100) : data.feeMode === "fixed" ? String(data.feeValue / 100) : ""); } }, [data]);
+  const save = trpc.installments.saveSettings.useMutation({ onSuccess: async () => { await utils.installments.invalidate(); toast.success("Paiement en plusieurs fois enregistré."); }, onError: error => toast.error(error.message) });
+  const value = Math.round(Number((feeValue || "0").replace(",", ".")) * 100);
+  const dirty = Boolean(data) && (enabled !== data!.configured || feeMode !== data!.feeMode || (feeMode !== "none" && value !== data!.feeValue));
+  return <div className="space-y-3 border-t border-border pt-4">
+    <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={enabled} onChange={event => setEnabled(event.target.checked)} /><span><span className="font-medium">Paiement en plusieurs fois</span><span className="block text-xs text-muted-foreground">Sur une facture non soldée : échéances datées ou paiement libre, rappels dans la cloche et sur WhatsApp, échéancier imprimable.</span></span></label>
+    {enabled && <div className="grid gap-3 pl-6 sm:grid-cols-[200px_160px]">
+      <div className="space-y-1.5"><Label htmlFor="inst-fee-mode">Frais de paiement échelonné</Label><select id="inst-fee-mode" value={feeMode} onChange={event => setFeeMode(event.target.value as typeof feeMode)} className="h-9 w-full rounded-md border border-border bg-card px-2 text-sm"><option value="none">Aucun frais</option><option value="percent">Pourcentage du reste</option><option value="fixed">Montant fixe</option></select></div>
+      {feeMode !== "none" && <div className="space-y-1.5"><Label htmlFor="inst-fee-value">{feeMode === "percent" ? "Taux (%)" : "Montant"}</Label><Input id="inst-fee-value" inputMode="decimal" value={feeValue} onChange={event => setFeeValue(event.target.value.replace(/[^\d.,]/g, ""))} /></div>}
+      {feeMode !== "none" && <p className="text-xs text-muted-foreground sm:col-span-2">Proposés à chaque échéancier, le vendeur peut les retirer. Ils s’ajoutent à la facture et ne sont pas remboursés en cas de retour.</p>}
+    </div>}
+    <div className="flex justify-end"><Button variant="outline" disabled={!dirty || save.isPending || (feeMode !== "none" && !(value > 0))} onClick={() => save.mutate({ enabled, feeMode, feeValue: feeMode === "none" ? 0 : value })}><Save className="h-4 w-4" />Enregistrer</Button></div>
+  </div>;
 }
 
 /** Relances de paiement : calendrier, messages, minimum et e-mails automatiques. */
