@@ -5,6 +5,10 @@ describe("paie du mois", () => {
   it("compte les jours d’indemnité du mois selon les jours retenus", () => {
     expect(allowanceDaysInMonth("2026-11", 7)).toBe(30);
     expect(allowanceDaysInMonth("2026-11", 6)).toBe(25); // novembre 2026 : 5 dimanches
+    // Contrat : l'indemnité s'arrête au dernier jour prévu.
+    expect(allowanceDaysInMonth("2026-11", 7, "2026-11-10")).toBe(10);
+    expect(allowanceDaysInMonth("2026-11", 7, "2026-10-31")).toBe(0);
+    expect(allowanceDaysInMonth("2026-11", 7, "2026-12-15")).toBe(30);
     expect(allowanceDaysInMonth("2026-02", 7)).toBe(28);
   });
   it("calcule fixe, commissions et indemnités cumulées au mois", () => {

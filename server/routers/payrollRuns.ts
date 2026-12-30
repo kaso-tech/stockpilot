@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { and, eq, gte, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
-import { agentPayments, agents, auditLogs, paymentDueOccurrences, paymentDueSchedules, payrollLines, payrollRuns, remunerationProfiles, saleCommissions, sales, users } from "../../drizzle/schema";
+import { agentPayments, agents, auditLogs, paymentDueOccurrences, paymentDueSchedules, payrollLines, payrollRuns, remunerationProfiles, saleCommissions, saleSettings, sales, staffContracts, users } from "../../drizzle/schema";
 import { companyScope } from "../companyScope";
 import { getDb } from "../db";
 import { moneyLabel } from "../moneyLabel";
@@ -9,6 +9,8 @@ import { initialRecurringDueAt } from "../paymentDueRules";
 import { absenceDeductionCents, computedPayrollAmounts, payrollLineNet } from "../payrollRules";
 import { attendanceAbsences } from "./attendance";
 import { normalizeDailyDueDay } from "@shared/dailyWeekdays";
+import { allowanceEndDate, type AllowanceLimit } from "@shared/staffContracts";
+import { applyContractAllowanceLimit } from "../staffContractAllowance";
 import { getDefaultWarehouse } from "../warehouseStock";
 import { permissionProcedure, router } from "../_core/trpc";
 import { assertPaymentAllowed } from "./finance";
@@ -18,6 +20,33 @@ async function dbOrThrow() { const db = await getDb(); if (!db) throw new TRPCEr
 type Db = Awaited<ReturnType<typeof dbOrThrow>>;
 const period = z.string().regex(/^\d{4}-\d{2}$/);
 const key = (type: string, id: number) => `${type}:${id}`;
+
+const CONTRACT_BONUS_NOTE = "Indemnité de fin de contrat";
+
+/**
+ * Contrats (module activé) qui touchent la paie du mois : date de fin de l'indemnité journalière et indemnité de fin
+ * de contrat d'un contrat terminé dans le mois.
+ */
+async function contractPayrollTerms(db: Db, companyId: number | null, periodLabel: string) {
+  const map = new Map<string, { beneficiaryType: "user" | "agent"; beneficiaryId: number; name: string; allowanceUntil: string | null; indemnityCents: number }>();
+  const enabled = (await db.select({ on: saleSettings.staffContractsEnabled }).from(saleSettings).where(companyScope(saleSettings.companyId, companyId)).limit(1))[0]?.on;
+  if (!enabled) return map;
+  const rows = await db.select().from(staffContracts).where(and(companyScope(staffContracts.companyId, companyId), inArray(staffContracts.status, ["active", "ended"])));
+  for (const row of rows.sort((a, b) => a.id - b.id)) {
+    const k = key(row.beneficiaryType, row.beneficiaryId);
+    const endedThisMonth = row.status === "ended" && row.endedOn?.slice(0, 7) === periodLabel;
+    if (row.status === "ended" && !endedThisMonth) continue;
+    const until = allowanceEndDate({ allowanceLimit: row.allowanceLimit as AllowanceLimit, allowanceDays: row.allowanceDays, startDate: row.startDate, endDate: row.status === "ended" ? row.endedOn : row.endDate });
+    const current = map.get(k);
+    map.set(k, { beneficiaryType: row.beneficiaryType, beneficiaryId: row.beneficiaryId, name: current?.name ?? "", allowanceUntil: row.status === "ended" ? (until && row.endedOn && until > row.endedOn ? row.endedOn : until ?? row.endedOn) : until, indemnityCents: (current?.indemnityCents ?? 0) + (endedThisMonth ? row.indemnityDueCents : 0) });
+  }
+  const needNames = Array.from(map.values()).filter(item => item.indemnityCents > 0);
+  for (const item of needNames) {
+    const named = item.beneficiaryType === "agent" ? (await db.select({ name: agents.name }).from(agents).where(eq(agents.id, item.beneficiaryId)).limit(1))[0]?.name : (await db.select({ name: users.name }).from(users).where(eq(users.id, item.beneficiaryId)).limit(1))[0]?.name;
+    item.name = named || "Membre";
+  }
+  return map;
+}
 
 /** Membres actifs à payer : vendeurs actifs et fiches d’équipe actives, avec leur profil et leurs commissions du mois. */
 export async function computedLines(db: Db, companyId: number | null, periodLabel: string) {
@@ -29,14 +58,18 @@ export async function computedLines(db: Db, companyId: number | null, periodLabe
   ]);
   const members = [...sellerRows.map(row => ({ beneficiaryType: "user" as const, beneficiaryId: row.id, name: row.name || row.email || "Vendeur" })), ...agentRows.map(row => ({ beneficiaryType: "agent" as const, beneficiaryId: row.id, name: row.name }))];
   const absences = await attendanceAbsences(db, companyId, periodLabel);
+  // Contrats : fin de l'indemnité journalière, et indemnité de fin de contrat ajoutée en prime au mois de fin.
+  const contracts = await contractPayrollTerms(db, companyId, periodLabel);
+  for (const item of contracts.values()) if (item.indemnityCents > 0 && !members.some(member => key(member.beneficiaryType, member.beneficiaryId) === key(item.beneficiaryType, item.beneficiaryId))) members.push({ beneficiaryType: item.beneficiaryType, beneficiaryId: item.beneficiaryId, name: item.name });
   return members.map(member => {
+    const contract = contracts.get(key(member.beneficiaryType, member.beneficiaryId));
     const profile = profiles.find(item => item.beneficiaryType === member.beneficiaryType && item.beneficiaryId === member.beneficiaryId);
     const commission = commissions.filter(item => item.beneficiaryType === member.beneficiaryType && item.beneficiaryId === member.beneficiaryId && item.createdAt.toISOString().slice(0, 7) === periodLabel).reduce((sum, item) => sum + item.commissionCents, 0);
-    const amounts = computedPayrollAmounts(profile as any, commission, periodLabel);
+    const amounts = computedPayrollAmounts(profile as any, commission, periodLabel, contract?.allowanceUntil);
     const absence = absences.get(key(member.beneficiaryType, member.beneficiaryId));
     const absenceDays = absence?.absentDays ?? 0;
-    return { ...member, ...amounts, absenceDays, absenceDeductionCents: absence ? absenceDeductionCents(amounts.fixedCents, absence.absentDays, absence.plannedDays) : 0 };
-  }).filter(line => line.fixedCents + line.commissionCents + line.allowanceCents > 0);
+    return { ...member, ...amounts, bonusCents: contract?.indemnityCents ?? 0, note: contract?.indemnityCents ? CONTRACT_BONUS_NOTE : null, absenceDays, absenceDeductionCents: absence ? absenceDeductionCents(amounts.fixedCents, absence.absentDays, absence.plannedDays) : 0 };
+  }).filter(line => line.fixedCents + line.commissionCents + line.allowanceCents + line.bonusCents > 0);
 }
 
 /** Paiements de paie de la période par membre (les indemnités versées chaque jour ne réduisent pas la paie du mois). */
@@ -87,12 +120,15 @@ export async function syncDailyAllowanceSchedule(db: any, companyId: number, act
     await db.update(paymentDueSchedules).set({ amountCents, dueDay, startsAt, status: "active" }).where(eq(paymentDueSchedules.id, current.id));
     await removeFutureUnpaidOccurrences(db, current.id);
     await materializePaymentDueOccurrences(db, { ...current, amountCents, dueDay, startsAt, status: "active" });
+    await applyContractAllowanceLimit(db, companyId, beneficiary);
     return;
   }
   const warehouse = await getDefaultWarehouse(db, companyId);
   const result = await db.insert(paymentDueSchedules).values({ companyId, warehouseId: warehouse.id, scheduleType: "food_allowance", title: "Indemnité journalière", expenseCategory: null, beneficiaryType: beneficiary.type, beneficiaryId: beneficiary.id, amountCents, recurrence: "daily", dueDay, startsAt, reminderDaysJson: "[0]", createdByUserId: actorUserId });
   const schedule = (await db.select().from(paymentDueSchedules).where(eq(paymentDueSchedules.id, Number(result[0].insertId))).limit(1))[0];
   if (schedule) await materializePaymentDueOccurrences(db, schedule);
+  // Contrat : l'indemnité journalière s'arrête à la date prévue.
+  await applyContractAllowanceLimit(db, companyId, beneficiary);
 }
 
 export const payrollRunsRouter = router({
@@ -116,7 +152,7 @@ export const payrollRunsRouter = router({
     const id = await db.transaction(async tx => {
       const result = await tx.insert(payrollRuns).values({ companyId: ctx.user.companyId!, periodLabel: input.periodLabel, createdByUserId: ctx.user.id });
       const runId = Number(result[0].insertId);
-      if (lines.length) await tx.insert(payrollLines).values(lines.map(line => ({ runId, companyId: ctx.user.companyId!, beneficiaryType: line.beneficiaryType, beneficiaryId: line.beneficiaryId, name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents, absenceDays: line.absenceDays, absenceDeductionCents: line.absenceDeductionCents })));
+      if (lines.length) await tx.insert(payrollLines).values(lines.map(line => ({ runId, companyId: ctx.user.companyId!, beneficiaryType: line.beneficiaryType, beneficiaryId: line.beneficiaryId, name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents, bonusCents: line.bonusCents, note: line.note, absenceDays: line.absenceDays, absenceDeductionCents: line.absenceDeductionCents })));
       await tx.insert(auditLogs).values({ companyId: ctx.user.companyId, actorUserId: ctx.user.id, action: "Paie préparée", entityType: "Paie", entityId: String(runId), detail: `Paie ${input.periodLabel} préparée : ${lines.length} membre(s).` });
       return runId;
     });
@@ -131,8 +167,10 @@ export const payrollRunsRouter = router({
     const [computed, current] = await Promise.all([computedLines(db, ctx.user.companyId, run.periodLabel), db.select().from(payrollLines).where(eq(payrollLines.runId, run.id))]);
     for (const line of computed) {
       const found = current.find(row => row.beneficiaryType === line.beneficiaryType && row.beneficiaryId === line.beneficiaryId);
-      if (found) await db.update(payrollLines).set({ name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents, absenceDays: line.absenceDays, absenceDeductionCents: line.absenceDeductionCents }).where(eq(payrollLines.id, found.id));
-      else await db.insert(payrollLines).values({ runId: run.id, companyId: ctx.user.companyId!, beneficiaryType: line.beneficiaryType, beneficiaryId: line.beneficiaryId, name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents, absenceDays: line.absenceDays, absenceDeductionCents: line.absenceDeductionCents });
+      // Prime saisie à la main : gardée. Indemnité de fin de contrat : reprise (ou retirée si la fin a été annulée).
+      const contractBonus = found && ((found.note === CONTRACT_BONUS_NOTE) || (!found.bonusCents && !found.note && line.bonusCents)) ? { bonusCents: line.bonusCents, note: line.note } : {};
+      if (found) await db.update(payrollLines).set({ name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents, absenceDays: line.absenceDays, absenceDeductionCents: line.absenceDeductionCents, ...contractBonus }).where(eq(payrollLines.id, found.id));
+      else await db.insert(payrollLines).values({ runId: run.id, companyId: ctx.user.companyId!, beneficiaryType: line.beneficiaryType, beneficiaryId: line.beneficiaryId, name: line.name, fixedCents: line.fixedCents, commissionCents: line.commissionCents, allowanceCents: line.allowanceCents, bonusCents: line.bonusCents, note: line.note, absenceDays: line.absenceDays, absenceDeductionCents: line.absenceDeductionCents });
     }
     return { success: true };
   }),

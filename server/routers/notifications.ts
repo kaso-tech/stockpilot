@@ -21,6 +21,7 @@ import { loadPayrollOverview } from "./payroll";
 import { stockAlertNotifications } from "./warehouses";
 import { attendanceNotifications } from "./attendance";
 import { installmentNotifications } from "./installments";
+import { staffContractNotifications } from "./staffContracts";
 
 type Ctx = { user: { id: number; companyId: number | null; role: string; permissions?: any; name?: string | null } } & Record<string, any>;
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -161,6 +162,7 @@ export async function collectNotifications(db: any, ctx: Ctx): Promise<AppNotifi
 
   // Pointage : agents attendus qui n'ont pas pointé (responsables de leur site), rappel à l'agent qui pointe lui-même.
   if (can(user.role, "customers.view", user.permissions) && canOpenRoute(user.role, "/creances", user.permissions)) push(...await safely<AppNotification>("tempérament", async () => (await installmentNotifications(db, user.companyId)).map(item => ({ ...item, kind: "installments" as const }))));
+  push(...await safely<AppNotification>("contrats", async () => (await staffContractNotifications(db, user)).map(item => ({ ...item, kind: "contracts" as const }))));
   push(...await safely<AppNotification>("pointage", async () => (await attendanceNotifications(db, user)).map(item => ({ ...item, kind: "attendance" as const }))));
 
   // Une notification n'est montrée que si l'utilisateur peut ouvrir la page où elle mène.

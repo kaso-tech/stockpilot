@@ -81,7 +81,7 @@ export async function syncPlanModules(db: any, companyId: number | null) {
     const types = parseEnabledProductTypes(settings.enabledProductTypes);
     const kept = types.filter(type => !off(type as PlanModuleId));
     if (kept.length !== types.length) patch.enabledProductTypes = serializeEnabledProductTypes(kept);
-    const flags: Array<[PlanModuleId, string]> = [["variants", "variantsEnabled"], ["regulated", "regulatedProductsEnabled"], ["containers", "returnableContainersEnabled"], ["production", "productionEnabled"], ["orders", "customerOrdersEnabled"], ["runs", "deliveryRunsEnabled"], ["credit", "customerCreditEnabled"], ["portal", "customerPortalEnabled"], ["promotions", "promotionsEnabled"], ["loyalty", "loyaltyEnabled"], ["vouchers", "changeVouchersEnabled"], ["attendance", "attendanceEnabled"]];
+    const flags: Array<[PlanModuleId, string]> = [["variants", "variantsEnabled"], ["regulated", "regulatedProductsEnabled"], ["containers", "returnableContainersEnabled"], ["production", "productionEnabled"], ["orders", "customerOrdersEnabled"], ["runs", "deliveryRunsEnabled"], ["credit", "customerCreditEnabled"], ["portal", "customerPortalEnabled"], ["promotions", "promotionsEnabled"], ["loyalty", "loyaltyEnabled"], ["vouchers", "changeVouchersEnabled"], ["attendance", "attendanceEnabled"], ["contracts", "staffContractsEnabled"]];
     for (const [module, column] of flags) if (off(module)) patch[column] = false;
     if (Object.keys(patch).length) await db.update(saleSettings).set(patch).where(companyScope(saleSettings.companyId, companyId));
   }

@@ -16,8 +16,9 @@ export function useModuleStates(enabled = true) {
   const portal = trpc.customerPortal.settings.useQuery(undefined, opts);
   const vouchers = trpc.changeVouchers.settings.useQuery(undefined, opts);
   const attendance = trpc.attendance.settings.useQuery(undefined, opts);
+  const contracts = trpc.staffContracts.settings.useQuery(undefined, opts);
   const type = (value: OptionalProductType) => Boolean(productTypes.data?.enabled.includes(value));
-  const ready = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions, portal, vouchers, attendance].every(query => query.data !== undefined);
+  const ready = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions, portal, vouchers, attendance, contracts].every(query => query.data !== undefined);
   return {
     ready,
     states: {
@@ -25,9 +26,9 @@ export function useModuleStates(enabled = true) {
       regulated: Boolean(regulated.data?.enabled), containers: Boolean(containers.data?.enabled), production: Boolean(production.data?.enabled),
       orders: Boolean(orders.data?.enabled), runs: Boolean(runs.data?.enabled),
       credit: Boolean(credit.data?.enabled), reminders: Boolean(reminders.data?.enabled), portal: Boolean(portal.data?.enabled),
-      promotions: Boolean(promotions.data?.promotionsEnabled), loyalty: Boolean(promotions.data?.loyalty.enabled), vouchers: Boolean(vouchers.data?.enabled), attendance: Boolean(attendance.data?.enabled),
+      promotions: Boolean(promotions.data?.promotionsEnabled), loyalty: Boolean(promotions.data?.loyalty.enabled), vouchers: Boolean(vouchers.data?.enabled), attendance: Boolean(attendance.data?.enabled), contracts: Boolean(contracts.data?.enabled),
     },
-    data: { productTypes: productTypes.data, credit: credit.data, promotions: promotions.data, vouchers: vouchers.data, attendance: attendance.data },
+    data: { productTypes: productTypes.data, credit: credit.data, promotions: promotions.data, vouchers: vouchers.data, attendance: attendance.data, contracts: contracts.data },
   };
 }
 export type ModuleId = keyof ReturnType<typeof useModuleStates>["states"];

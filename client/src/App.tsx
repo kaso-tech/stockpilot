@@ -73,6 +73,7 @@ const SettingsCredit = lazy(() => import("./pages/SettingsModuleConfig").then(mo
 const SettingsReminders = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsReminders })));
 const SettingsLoyalty = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsLoyalty })));
 const SettingsAttendance = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsAttendance })));
+const SettingsContracts = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsContracts })));
 const Attendance = lazy(() => import("./pages/Attendance"));
 const AttendanceKiosk = lazy(() => import("./pages/AttendanceKiosk"));
 const SettingsVouchers = lazy(() => import("./pages/SettingsModuleConfig").then(module => ({ default: module.SettingsVouchers })));
@@ -170,6 +171,7 @@ function DashboardRouter() {
         <Route path={"/parametres/modules/fidelite"} component={SettingsLoyalty} />
         <Route path={"/parametres/modules/avoirs"} component={SettingsVouchers} />
         <Route path={"/parametres/modules/pointage"} component={SettingsAttendance} />
+        <Route path={"/parametres/modules/contrats"} component={SettingsContracts} />
         {/* Anciennes adresses des réglages, conservées pour les favoris. */}
         <Route path={"/parametres/types-produits"}><Redirect to="/parametres/modules" /></Route>
         <Route path={"/parametres/catalogue-stock"}><Redirect to="/parametres/modules" /></Route>

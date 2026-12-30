@@ -1136,6 +1136,42 @@ export const agents = mysqlTable("agents", {
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
+/**
+ * Contrat d'un membre de l'équipe (fiche agent ou vendeur) : type, début, fin éventuelle, essai, préavis, indemnité de fin
+ * et durée de l'indemnité journalière. Un renouvellement crée un nouveau contrat lié à l'ancien.
+ */
+export const staffContracts = mysqlTable("staffContracts", {
+  id: int("id").autoincrement().primaryKey(),
+  companyId: int("companyId").notNull(),
+  beneficiaryType: mysqlEnum("beneficiaryType", ["user", "agent"]).notNull(),
+  beneficiaryId: int("beneficiaryId").notNull(),
+  contractType: varchar("contractType", { length: 12 }).notNull(),
+  startDate: varchar("startDate", { length: 10 }).notNull(),
+  endDate: varchar("endDate", { length: 10 }),
+  trialEndDate: varchar("trialEndDate", { length: 10 }),
+  noticeDays: int("noticeDays").notNull().default(0),
+  indemnityMode: varchar("indemnityMode", { length: 24 }).notNull().default("none"),
+  indemnityValue: int("indemnityValue").notNull().default(0),
+  allowanceLimit: varchar("allowanceLimit", { length: 10 }).notNull().default("none"),
+  allowanceDays: int("allowanceDays"),
+  /** active, renewed (remplacé par un renouvellement) ou ended. */
+  status: varchar("status", { length: 10 }).notNull().default("active"),
+  endKind: varchar("endKind", { length: 12 }),
+  noticeGivenOn: varchar("noticeGivenOn", { length: 10 }),
+  endedOn: varchar("endedOn", { length: 10 }),
+  endReason: varchar("endReason", { length: 300 }),
+  indemnityDueCents: int("indemnityDueCents").notNull().default(0),
+  indemnityScheduleId: int("indemnityScheduleId"),
+  renewedFromId: int("renewedFromId"),
+  note: varchar("note", { length: 500 }),
+  createdByUserId: int("createdByUserId").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [
+  index("staff_contracts_member_idx").on(table.companyId, table.beneficiaryType, table.beneficiaryId),
+  index("staff_contracts_company_status_idx").on(table.companyId, table.status),
+]);
+
 /** Dépôts retenus lorsqu’un agent commercial est limité à une sélection. */
 export const salesAgentWarehouseAssignments = mysqlTable("salesAgentWarehouseAssignments", {
   id: int("id").autoincrement().primaryKey(),
@@ -1304,6 +1340,12 @@ export const saleSettings = mysqlTable("saleSettings", {
   layawayInactivityDays: int("layawayInactivityDays").notNull().default(30),
   layawayCancelModes: varchar("layawayCancelModes", { length: 40 }).notNull().default("refund,retain,voucher"),
   layawayRetentionBasisPoints: int("layawayRetentionBasisPoints").notNull().default(1000),
+  /** Contrats de l'équipe : alerte avant la fin, préavis et indemnité de fin proposés par défaut. */
+  staffContractsEnabled: boolean("staffContractsEnabled").notNull().default(false),
+  staffContractAlertDays: int("staffContractAlertDays").notNull().default(30),
+  staffContractNoticeDays: int("staffContractNoticeDays").notNull().default(15),
+  staffContractIndemnityMode: varchar("staffContractIndemnityMode", { length: 24 }).notNull().default("none"),
+  staffContractIndemnityValue: int("staffContractIndemnityValue").notNull().default(0),
   vatEnabled: boolean("vatEnabled").notNull().default(false),
   vatRateBasisPoints: int("vatRateBasisPoints").notNull().default(0),
   defaultDeliveryFeeCents: int("defaultDeliveryFeeCents").notNull().default(0),

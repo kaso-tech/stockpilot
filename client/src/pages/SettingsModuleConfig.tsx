@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { Link } from "wouter";
 import { Restricted } from "./AuditLog";
 import { currencyLabel } from "@/lib/format";
+import { ContractSettingsForm } from "@/components/StaffContract";
 
 /**
  * Pages de réglage, une par module : uniquement la configuration du module.
@@ -228,5 +229,13 @@ export function SettingsAttendance() {
       {check("payrollDeduction", "Retenir les absences sur la paie", "Paie du mois : salaire fixe × jours d’absence ÷ jours prévus (membres avec horaire). La retenue reste visible et modifiable avant validation.", "att-payroll")}
       <div className="flex justify-end"><Button disabled={!dirty || Boolean(noMode) || save.isPending} onClick={() => save.mutate({ enabled: true, ...form })}><Save className="h-4 w-4" />Enregistrer</Button></div>
     </div>}
+  </ModuleConfigPage>;
+}
+
+/** Contrats de l'équipe : alerte avant la fin, préavis et indemnité proposés par défaut. */
+export function SettingsContracts() {
+  const { data } = trpc.staffContracts.settings.useQuery();
+  return <ModuleConfigPage title="Contrats de l’équipe" description="Le contrat de chaque membre se saisit à sa création ou depuis sa fiche : type, durée, essai, préavis, indemnité de fin et durée de l’indemnité journalière." enabled={data?.enabled} workLink={{ href: "/agents", label: "Voir l’équipe" }}>
+    <ContractSettingsForm />
   </ModuleConfigPage>;
 }

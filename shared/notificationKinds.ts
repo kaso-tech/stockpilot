@@ -10,6 +10,7 @@ export const NOTIFICATION_KINDS = [
   { kind: "runs", label: "Tournées de livraison", description: "Tournée à faire pour le livreur, tournée non clôturée pour les responsables.", roles: ["admin", "manager", "seller", "cashier", "custom"] },
   { kind: "reminders", label: "Relances et promesses de paiement", description: "Clients à relancer aujourd’hui, promesses non tenues.", roles: ["admin", "manager", "seller", "custom"] },
   { kind: "attendance", label: "Pointage des agents", description: "Agent attendu qui n’a pas pointé son arrivée ; récapitulatif de présence du soir ; rappel à l’agent qui pointe lui-même.", roles: ["admin", "manager", "seller", "cashier", "accountant", "storekeeper", "purchaser", "agent", "custom"] },
+  { kind: "contracts", label: "Contrats de l’équipe", description: "Contrat qui se termine bientôt ou arrivé à son terme, fin de période d’essai, départ à enregistrer.", roles: ["admin", "manager", "accountant", "custom"] },
   { kind: "installments", label: "Paiements en plusieurs fois", description: "Échéances de clients à encaisser aujourd’hui ou en retard.", roles: ["admin", "manager", "seller", "cashier", "accountant", "custom"] },
   { kind: "promotion", label: "Promotions qui se terminent", description: "Promotion qui s’arrête dans les 3 jours.", roles: ["admin", "manager", "custom"] },
   { kind: "due", label: "Échéances à payer", description: "Loyer, factures fournisseurs et autres paiements à venir ou en retard.", roles: ["admin", "manager", "accountant", "custom"] },

@@ -3,7 +3,7 @@
  * Une nouvelle entreprise commence en essai Pro ; à la fin de l'essai ou d'un abonnement non renouvelé elle redescend
  * en Gratuit, sans perte de données.
  */
-export const PLAN_MODULE_IDS = ["lot", "serial", "service", "variants", "regulated", "containers", "production", "orders", "runs", "credit", "reminders", "portal", "promotions", "loyalty", "vouchers", "attendance"] as const;
+export const PLAN_MODULE_IDS = ["lot", "serial", "service", "variants", "regulated", "containers", "production", "orders", "runs", "credit", "reminders", "portal", "promotions", "loyalty", "vouchers", "attendance", "contracts"] as const;
 export type PlanModuleId = (typeof PLAN_MODULE_IDS)[number];
 export type PlanCode = "gratuit" | "essentiel" | "pro" | "entreprise" | "pharmacie";
 export type PlanLimits = { users?: number; products?: number; warehouses?: number; creditCustomers?: number };
@@ -23,7 +23,7 @@ export type PlanDefinition = {
 };
 
 const BASIC: PlanModuleId[] = ["service", "variants", "credit", "vouchers"];
-const ESSENTIAL: PlanModuleId[] = [...BASIC, "lot", "serial", "reminders", "attendance"];
+const ESSENTIAL: PlanModuleId[] = [...BASIC, "lot", "serial", "reminders", "attendance", "contracts"];
 const PRO: PlanModuleId[] = [...ESSENTIAL, "orders", "portal", "promotions", "loyalty"];
 
 export const PLAN_CATALOG: PlanDefinition[] = [
@@ -54,7 +54,7 @@ export function cheapestPlanFor(module: PlanModuleId) {
 export const PLAN_MODULE_LABELS: Record<PlanModuleId, string> = {
   lot: "Lots et péremption", serial: "Numéros de série", service: "Services", variants: "Produits à variantes", regulated: "Produits réglementés",
   containers: "Emballages consignés", production: "Recettes et production", orders: "Commandes clients", runs: "Tournées de livraison",
-  credit: "Crédit clients", reminders: "Relances de paiement", portal: "Portail client", promotions: "Promotions", loyalty: "Fidélité", vouchers: "Avoirs de monnaie", attendance: "Pointage des agents",
+  credit: "Crédit clients", reminders: "Relances de paiement", portal: "Portail client", promotions: "Promotions", loyalty: "Fidélité", vouchers: "Avoirs de monnaie", attendance: "Pointage des agents", contracts: "Contrats de l’équipe",
 };
 
 export type PlanState = "legacy" | "trial" | "active" | "grace" | "free" | "manual";

@@ -7,7 +7,7 @@ import { useModuleStates, type ModuleId } from "@/hooks/useModuleStates";
 import { usePlan } from "@/hooks/usePlan";
 import { cheapestPlanFor } from "@shared/plans";
 import { trpc } from "@/lib/trpc";
-import { Lock, BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, Globe, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Ticket, Truck, Clock, Wrench, type LucideIcon } from "lucide-react";
+import { Lock, BellRing, CalendarClock, ChevronRight, ClipboardList, Factory, Gift, Globe, HandCoins, Layers, Package, ScanBarcode, Settings2, ShieldCheck, Tags, Ticket, Truck, Clock, FileSignature, Wrench, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { Restricted } from "./AuditLog";
@@ -42,6 +42,7 @@ export const MODULE_FAMILIES: { label: string; modules: ModuleInfo[] }[] = [
   ] },
   { label: "Équipe", modules: [
     { id: "attendance", icon: Clock, label: "Pointage des agents", description: "Arrivées et départs pointés par un responsable, sur une borne avec code PIN ou depuis son téléphone ; retards, absences, heures et lien avec la paie.", configure: "/parametres/modules/pointage", open: { href: "/pointage", label: "Pointage" } },
+    { id: "contracts", icon: FileSignature, label: "Contrats de l’équipe", description: "Type et durée du contrat de chaque membre dès sa création, période d’essai, préavis, indemnité de fin de contrat et durée de l’indemnité journalière ; alerte avant la fin, renouvellement.", configure: "/parametres/modules/contrats", open: { href: "/agents", label: "Équipe" } },
   ] },
 ];
 
@@ -66,7 +67,8 @@ export default function SettingsModules() {
   const promotions = trpc.promotions.saveSettings.useMutation({ onSuccess: () => void utils.promotions.invalidate(), onError: fail });
   const vouchers = trpc.changeVouchers.saveSettings.useMutation({ onSuccess: () => { void utils.changeVouchers.invalidate(); void utils.commerce.settings.invalidate(); }, onError: fail });
   const attendance = trpc.attendance.saveSettings.useMutation({ onSuccess: () => { void utils.attendance.invalidate(); }, onError: fail });
-  const pending = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions, portal, vouchers, attendance].some(mutation => mutation.isPending);
+  const contracts = trpc.staffContracts.saveSettings.useMutation({ onSuccess: () => { void utils.staffContracts.invalidate(); }, onError: fail });
+  const pending = [productTypes, regulated, containers, production, orders, runs, credit, reminders, promotions, portal, vouchers, attendance, contracts].some(mutation => mutation.isPending);
   if (!isAdmin) return <Restricted title="Modules" description="L’activation des modules est réservée aux administrateurs." />;
 
   const toggle = (module: ModuleInfo, on: boolean) => {
@@ -89,6 +91,7 @@ export default function SettingsModules() {
       case "loyalty": return promoCurrent && promotions.mutate({ ...promoCurrent, loyaltyEnabled: on }, ok);
       case "vouchers": { const current = data.vouchers; return vouchers.mutate({ enabled: on, customerMode: current?.customerMode ?? "optional", expiryDays: current?.expiryDays ?? null, onReturns: current?.onReturns ?? true }, ok); }
       case "attendance": { const current = data.attendance; return attendance.mutate({ enabled: on, supervisorEnabled: current?.supervisorEnabled ?? true, managersCanClock: current?.managersCanClock ?? true, kioskEnabled: current?.kioskEnabled ?? false, selfEnabled: current?.selfEnabled ?? false, photoMode: current?.photoMode ?? "off", gpsMode: current?.gpsMode ?? "off", gpsRadiusMeters: current?.gpsRadiusMeters ?? null, lateToleranceMinutes: current?.lateToleranceMinutes ?? 10, autoCloseHours: current?.autoCloseHours ?? 14, payrollDeduction: current?.payrollDeduction ?? false }, ok); }
+      case "contracts": { const current = data.contracts; return contracts.mutate({ enabled: on, alertDays: current?.alertDays ?? 30, noticeDays: current?.noticeDays ?? 15, indemnityMode: current?.indemnityMode ?? "none", indemnityValue: current?.indemnityValue ?? 0 }, ok); }
     }
   };
   const activeCount = Object.values(states).filter(Boolean).length;
