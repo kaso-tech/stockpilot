@@ -116,3 +116,6 @@ client/public/__manus__/version.json
 # Recettes navigateur et traces temporaires
 playwright-report/
 test-results/
+
+# Tutoriels vidéo : rendus générés (voir tutorials/README.md)
+tutorials/out/

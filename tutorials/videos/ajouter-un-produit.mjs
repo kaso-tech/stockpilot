@@ -1,0 +1,31 @@
+import { dialog, field } from "./helpers.mjs";
+
+export default {
+  id: "ajouter-un-produit",
+  title: "Ajouter un produit",
+  demo: { products: true, customers: false },
+  steps: [
+    { kind: "card", card: { kicker: "Tutoriel · Démarrer", title: "Ajouter un produit", subtitle: "Créez une fiche produit avec ses prix et son stock, en moins d’une minute." },
+      say: "Bonjour ! Dans cette vidéo, je vous montre comment ajouter un nouveau produit dans KasoCaisse.", then: "/produits" },
+    { caption: "Ouvrez « Produits », puis touchez « Ajouter un produit »",
+      say: "Ouvrez la page Produits. Vous y voyez tout votre catalogue et la valeur de votre stock. Touchez Ajouter un produit.",
+      run: async t => { await t.point(t.page.getByText("Valeur du stock").first(), 700); await t.tap(t.page.getByRole("button", { name: "Ajouter un produit" })); } },
+    { caption: "Donnez une référence courte et le nom du produit",
+      say: "Donnez d’abord une référence courte, par exemple T-O-M-1, puis le nom du produit tel que vos clients le demandent.",
+      run: async t => { const d = dialog(t.page); await t.type(field(d, "Référence"), "TOM-1"); await t.type(field(d, "Nom"), "Tomate concentrée 400 g"); } },
+    { caption: "Choisissez la catégorie et l’unité de vente",
+      say: "Indiquez la catégorie, pour bien ranger vos produits, et l’unité de vente : ici, la boîte.",
+      run: async t => { const d = dialog(t.page); await t.type(field(d, "Catégorie"), "Alimentation"); await t.type(field(d, "Unité"), "boîte"); } },
+    { caption: "Saisissez le prix d’achat et le prix de vente",
+      say: "Saisissez le prix d’achat, puis le prix de vente au détail. KasoCaisse calcule votre marge automatiquement.",
+      run: async t => { const d = dialog(t.page); await t.type(field(d, "Prix d’achat"), "450"); await t.type(field(d, "Prix détail"), "600"); } },
+    { caption: "Indiquez la quantité en stock",
+      say: "Indiquez la quantité que vous avez en stock aujourd’hui. Elle baissera toute seule à chaque vente.",
+      run: async t => { const d = dialog(t.page); await t.type(field(d, "Stock initial"), "48"); } },
+    { caption: "Touchez « Créer » : le produit est prêt à être vendu",
+      say: "Touchez Créer. Votre produit apparaît dans la liste et vous pouvez déjà le vendre en caisse.",
+      run: async t => { await t.tap(dialog(t.page).getByRole("button", { name: "Créer", exact: true })); await t.wait(900); await t.hideFinger(); const card = t.page.getByText("Tomate concentrée 400 g").first(); await t.scrollTo(card); await t.point(card, 1200); } },
+    { kind: "card", card: { kicker: "C’est fait !", title: "Votre produit est en vente", subtitle: "Prochaine vidéo : faire sa première vente.", footer: "Tutoriels KasoCaisse" },
+      say: "Et voilà ! Dans la prochaine vidéo, nous ferons votre première vente." },
+  ],
+};

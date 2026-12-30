@@ -1,0 +1,31 @@
+import { dialog } from "./helpers.mjs";
+
+export default {
+  id: "premiere-vente",
+  title: "Faire sa première vente",
+  demo: { products: true, customers: false },
+  steps: [
+    { kind: "card", card: { kicker: "Tutoriel · Démarrer", title: "Faire sa première vente", subtitle: "Encaissez un client en quelques touches et remettez-lui son reçu." },
+      say: "Bonjour ! Voyons ensemble comment faire une vente en caisse avec KasoCaisse.", then: "/" },
+    { caption: "Touchez le bouton panier en bas : c’est la caisse",
+      say: "Le bouton rond, en bas de l’écran, ouvre la caisse. Tous vos produits y sont affichés avec leur prix.",
+      run: async t => { await t.tap(t.page.getByRole("navigation", { name: "Navigation principale" }).getByRole("button", { name: /vente/i })); await t.wait(900); await t.point(t.page.getByRole("button", { name: /Riz parfumé/ }), 700); } },
+    { caption: "Touchez un produit pour l’ajouter au panier",
+      say: "Touchez un produit pour l’ajouter au panier. Touchez-le encore pour en vendre plusieurs : ici, deux paquets de sucre.",
+      run: async t => { await t.tap(t.page.getByRole("button", { name: /Riz parfumé/ }).first()); await t.tap(t.page.getByRole("button", { name: /Sucre en poudre/ }).first()); await t.tap(t.page.getByRole("button", { name: /Sucre en poudre/ }).first()); } },
+    { caption: "Vérifiez le panier et le total",
+      say: "Le total s’affiche en bas. Touchez Voir le panier pour vérifier les articles avant d’encaisser.",
+      run: async t => { await t.tap(t.page.getByText("Voir le panier")); await t.wait(600); await t.point(dialog(t.page).getByText("Total TTC"), 900); } },
+    { caption: "Touchez « Encaisser », puis choisissez « Espèces »",
+      say: "Touchez Encaisser, puis choisissez le moyen de paiement : espèces, mobile money ou carte. Ici, le client paie en espèces.",
+      run: async t => { await t.tap(dialog(t.page).getByRole("button", { name: /^Encaisser/ })); await t.wait(500); await t.tap(dialog(t.page).getByText("Espèces", { exact: true })); } },
+    { caption: "Validez : le stock se met à jour tout seul",
+      say: "Validez l’encaissement. La vente est enregistrée et le stock diminue automatiquement.",
+      run: async t => { await t.tap(dialog(t.page).getByRole("button", { name: "Valider l’encaissement" })); await t.wait(900); } },
+    { caption: "Imprimez le reçu ou envoyez-le par WhatsApp",
+      say: "Vous pouvez imprimer le reçu, ou l’envoyer au client par WhatsApp. Touchez Terminer pour servir le client suivant.",
+      run: async t => { const d = dialog(t.page); await t.point(d.getByRole("button", { name: "Imprimer le reçu" }), 700); await t.point(d.getByRole("button", { name: "Envoyer par WhatsApp" }), 700); await t.tap(d.getByRole("button", { name: "Terminer" })); await t.hideFinger(); } },
+    { kind: "card", card: { kicker: "Bravo !", title: "Votre première vente est faite", subtitle: "Prochaine vidéo : vendre à crédit à un client.", footer: "Tutoriels KasoCaisse" },
+      say: "Bravo, votre première vente est faite ! Dans la prochaine vidéo, nous verrons comment vendre à crédit." },
+  ],
+};
