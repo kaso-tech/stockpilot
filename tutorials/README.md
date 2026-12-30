@@ -1,7 +1,9 @@
 # Tutoriels vidéo KasoCaisse
 
 Vidéos courtes au format vertical (1080 × 1920, pour WhatsApp, TikTok, Facebook, Reels), tournées automatiquement dans
-l'application : un doigt animé montre où toucher, un sous-titre explique chaque étape, une carte ouvre et ferme la vidéo.
+l'application : un doigt animé montre où toucher, votre voix explique, une carte ouvre et ferme la vidéo.
+Pas de sous-titres par défaut (lire et suivre le doigt en même temps est trop chargé) ; `--sous-titres` les affiche,
+par exemple pour une version à regarder sans le son.
 
 Chaque tournage crée une **entreprise de démonstration neuve** (« Boutique Exemple », produits et clients fictifs) :
 aucune donnée réelle n'apparaît à l'écran. Quand l'interface change, on relance le tournage : la vidéo est à jour.
@@ -15,6 +17,7 @@ node tutorials/render.mjs                      # tous les tutoriels
 node tutorials/render.mjs premiere-vente       # un seul
 node tutorials/render.mjs --base http://127.0.0.1:3000 vente-a-credit
 node tutorials/render.mjs --textes             # seulement les textes à enregistrer
+node tutorials/render.mjs --sous-titres        # avec le texte des étapes à l'écran
 ```
 
 Les vidéos sortent dans `tutorials/out/<id>.mp4` (non versionné). Il faut `ffmpeg` et Playwright (Chromium).

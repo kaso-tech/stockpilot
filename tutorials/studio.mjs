@@ -194,7 +194,7 @@ class Director {
 }
 
 /** Joue un tutoriel et produit la vidéo. Renvoie le chemin du MP4 et le minutage. */
-export async function renderTutorial(tutorial, { base, outDir }) {
+export async function renderTutorial(tutorial, { base, outDir, captions = false }) {
   const workDir = path.join(outDir, tutorial.id);
   const framesDir = path.join(workDir, "frames");
   fs.rmSync(workDir, { recursive: true, force: true });
@@ -245,7 +245,8 @@ export async function renderTutorial(tutorial, { base, outDir }) {
       if (step.then) await director.goto(step.then);
     } else {
       stepNumber += 1;
-      await page.evaluate(([k, t, p]) => window.__tuto.caption(k, t, p), [`Étape ${stepNumber} / ${total}`, step.caption, director.place]);
+      // Sous-titres désactivés par défaut : lire et suivre le doigt en même temps est trop chargé ; la voix explique.
+      if (captions) await page.evaluate(([k, t, p]) => window.__tuto.caption(k, t, p), [`Étape ${stepNumber} / ${total}`, step.caption, director.place]);
       await page.waitForTimeout((step.lead ?? 0.5) * 1000);
       if (step.run) {
         try { await step.run(director); }
