@@ -1179,7 +1179,7 @@ export const saleSettings = mysqlTable("saleSettings", {
   primaryColor: varchar("primaryColor", { length: 7 }).notNull().default("#0B6E76"),
   /** Couleur des grands blocs d'indicateurs (voir shared/heroStyles.ts). */
   heroStyle: varchar("heroStyle", { length: 12 }).notNull().default("brand"),
-  companyName: varchar("companyName", { length: 200 }).notNull().default("StockPilot"),
+  companyName: varchar("companyName", { length: 200 }).notNull().default("KasoCaisse"),
   companyLogoUrl: text("companyLogoUrl"),
   companySignatureUrl: text("companySignatureUrl"),
   companySignatureLabel: varchar("companySignatureLabel", { length: 120 }).notNull().default("Signature & cachet"),

@@ -29,7 +29,7 @@ export default function Labels() {
   const { data: settings } = trpc.commerce.settings.get.useQuery();
   const products = useMemo(() => catalog.filter(product => product.productType !== "service"), [catalog]);
   const [items, setItems] = useState<LabelItem[]>([]);
-  const [formatId, setFormatId] = useState(() => localStorage.getItem("stockpilot-label-format") ?? "a4-3x8");
+  const [formatId, setFormatId] = useState(() => localStorage.getItem("kasocaisse-label-format") ?? "a4-3x8");
   const [content, setContent] = useState({ name: true, price: true, codeText: true, company: false });
   const [skip, setSkip] = useState("0");
   const format = LABEL_FORMATS.find(item => item.id === formatId) ?? LABEL_FORMATS[0]!;
@@ -72,7 +72,7 @@ export default function Labels() {
   const contentOptions = { name: content.name, price: content.price, codeText: content.codeText, companyName: content.company ? settings?.companyName ?? null : null };
   const preview = useMemo(() => items.slice(0, 6).map(item => { try { return { key: item.key, html: labelHtml(item, contentOptions, formatCurrency) }; } catch { return { key: item.key, html: `<div class="label">Code illisible : ${item.code}</div>` }; } }), [items, content, settings?.companyName]); // eslint-disable-line react-hooks/exhaustive-deps
   const print = () => {
-    localStorage.setItem("stockpilot-label-format", format.id);
+    localStorage.setItem("kasocaisse-label-format", format.id);
     const invalid = items.find(item => !item.code.trim());
     if (invalid) return toast.error(`« ${invalid.title} » n’a pas de code.`);
     try {

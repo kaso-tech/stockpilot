@@ -1,6 +1,6 @@
 /* Cache photo privé et local : un namespace par entreprise/utilisateur/entrepôt. */
 (() => {
-  const prefix = "stockpilot-product-photos-v1-";
+  const prefix = "kasocaisseduct-photos-v1-";
   const scopes = new Map();
   const imagePath = /^\/api\/product-images\/company\/(\d+)\/products\/\d+\/(image|thumb)_[a-f0-9]{8}\.(webp|jpg|png)$/;
   const validId = value => Number.isSafeInteger(value) && value > 0;
@@ -10,7 +10,7 @@
     return new Request(url.toString(), { method: "GET", credentials: "same-origin" });
   };
   self.addEventListener("message", event => {
-    if (event.data?.type !== "STOCKPILOT_PHOTO_SCOPE" || !event.source?.id) return;
+    if (event.data?.type !== "KASOCAISSE_PHOTO_SCOPE" || !event.source?.id) return;
     const value = event.data.scope;
     if (!value) {
       scopes.delete(event.source.id);

@@ -7,7 +7,7 @@ async function check(path, predicate, label, init = {}) {
   checks.push({ label, status: response.status, passed: result });
   if (!result) throw new Error(`${label} failed with status ${response.status}`);
 }
-await check("/", (response, body) => response.status === 200 && body.includes("StockPilot"), "public root");
+await check("/", (response, body) => response.status === 200 && body.includes("KasoCaisse"), "public root");
 await check("/api/trpc/dashboard.get", response => response.status === 401 || response.status === 403, "protected dashboard route");
 await check("/api/trpc/backups.get", response => response.status === 401 || response.status === 403, "protected backups route");
 await check("/api/trpc/transactions.list", response => response.status === 401 || response.status === 403, "protected transactions route");

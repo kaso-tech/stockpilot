@@ -44,8 +44,8 @@ type OfflineMigration = {
   completedAt: number;
 };
 
-const legacyQueueKey = "stockpilot_offline_sales_v1";
-const legacySyncLogKey = "stockpilot_sync_log_v1";
+const legacyQueueKey = "kasocaisse_offline_sales_v1";
+const legacySyncLogKey = "kasocaisse_sync_log_v1";
 const legacyMigrationName = "localStorage-to-indexeddb-v1";
 const maxLogEntries = 150;
 
@@ -63,7 +63,7 @@ export function belongsToOfflineScope(value: { ownerUserId?: unknown; companyId?
   return value.ownerUserId === scope.userId && value.companyId === scope.companyId && value.warehouseId === scope.warehouseId;
 }
 
-class StockPilotOfflineDatabase extends Dexie {
+class KasoCaisseOfflineDatabase extends Dexie {
   operations!: Table<OfflineOperation, string>;
   snapshots!: Table<OfflineSnapshot, string>;
   preferences!: Table<OfflinePreference, string>;
@@ -71,7 +71,7 @@ class StockPilotOfflineDatabase extends Dexie {
   migrations!: Table<OfflineMigration, string>;
 
   constructor() {
-    super("stockpilot-offline-v2");
+    super("kasocaisse-offline-v2");
     this.version(1).stores({
       operations: "id, scopeKey, createdAt, type",
       snapshots: "scopeKey, savedAt",
@@ -95,10 +95,40 @@ class StockPilotOfflineDatabase extends Dexie {
       queryCaches: "scopeKey, savedAt",
       migrations: "key, scopeKey, completedAt",
     });
+    // Changement de nom : les ventes hors ligne en attente et les données locales de l'ancienne base sont reprises
+    // avant toute lecture (les requêtes attendent la fin de ce « ready »), puis l'ancienne base est supprimée.
+    this.on("ready", () => migrateLegacyOfflineDatabase(this));
   }
 }
 
-export const offlineDatabase = new StockPilotOfflineDatabase();
+const LEGACY_DATABASE_NAME = "stockpilot-offline-v2";
+const OFFLINE_TABLES = ["operations", "snapshots", "preferences", "queryCaches", "migrations"] as const;
+
+async function migrateLegacyOfflineDatabase(target: Dexie) {
+  try {
+    if (!(await Dexie.exists(LEGACY_DATABASE_NAME))) return;
+    const legacy = new Dexie(LEGACY_DATABASE_NAME);
+    await legacy.open();
+    for (const name of OFFLINE_TABLES) {
+      if (!legacy.tables.some(table => table.name === name)) continue;
+      const rows = await legacy.table(name).toArray();
+      if (!rows.length) continue;
+      const table = target.table(name);
+      const keys = rows.map(row => Dexie.getByKeyPath(row, table.schema.primKey.keyPath as string));
+      const existing = await table.bulkGet(keys as never[]);
+      // Les données déjà présentes sous le nouveau nom gardent la priorité.
+      const missing = rows.filter((_, index) => existing[index] === undefined);
+      if (missing.length) await table.bulkPut(missing);
+    }
+    legacy.close();
+    await Dexie.delete(LEGACY_DATABASE_NAME);
+  } catch (error) {
+    // L'ancienne base est conservée : la reprise sera retentée au prochain démarrage.
+    console.warn("Reprise des données hors ligne de l’ancienne version impossible pour le moment.", error);
+  }
+}
+
+export const offlineDatabase = new KasoCaisseOfflineDatabase();
 
 export async function requestPersistentOfflineStorage() {
   if (typeof navigator === "undefined" || !navigator.storage?.persist) return false;

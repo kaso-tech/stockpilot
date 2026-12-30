@@ -939,6 +939,13 @@
       "when": 1798443637099,
       "tag": "0133_layaway",
       "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "5",
+      "when": 1798650111763,
+      "tag": "0134_kasocaisse",
+      "breakpoints": true
     }
   ]
 }

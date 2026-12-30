@@ -1,4 +1,4 @@
-# StockPilot Pro — Planning directeur de mise en place de A à Z
+# KasoCaisse — Planning directeur de mise en place de A à Z
 
 **Version :** 1.0  
 **Date :** 26 août 2026  
@@ -7,7 +7,7 @@
 
 ## 1. Finalité et décision directrice
 
-StockPilot Pro doit progresser sans interrompre les opérations déjà disponibles : stocks, ventes rapides, factures, encaissements, achats, inventaires, multi-entrepôts, agents, PWA et fonctionnement hors connexion. La trajectoire proposée transforme ce socle métier en un **service SaaS vendable, administrable et exploitable**, tout en maintenant une séparation stricte entre les entreprises clientes et l’équipe StockPilot.
+KasoCaisse doit progresser sans interrompre les opérations déjà disponibles : stocks, ventes rapides, factures, encaissements, achats, inventaires, multi-entrepôts, agents, PWA et fonctionnement hors connexion. La trajectoire proposée transforme ce socle métier en un **service SaaS vendable, administrable et exploitable**, tout en maintenant une séparation stricte entre les entreprises clientes et l’équipe KasoCaisse.
 
 > Le produit ne doit pas chercher à devenir « complet » par accumulation de pages. Chaque lot doit renforcer l’un des quatre résultats mesurables : protection des données, continuité d’activité, autonomie commerciale ou qualité d’exploitation.
 
@@ -120,7 +120,7 @@ Le support doit devenir un processus mesurable, sans permettre à un opérateur 
 
 ### Phase 4 — Abonnements, essais, offres et facturation SaaS
 
-Cette phase rend la vente répétable. Le paiement de l’abonnement StockPilot est distinct des encaissements gérés par les clients dans leur activité.
+Cette phase rend la vente répétable. Le paiement de l’abonnement KasoCaisse est distinct des encaissements gérés par les clients dans leur activité.
 
 | Sous-lot | Contenu | Règle non négociable |
 |---|---|---|
@@ -278,7 +278,7 @@ Cette séquence produit un progrès visible dans la console tout en traitant d�
 
 ## Références
 
-[1] [Audit de préparation commerciale StockPilot Pro](./AUDIT_PREPRODUCTION_COMMERCIALE.md)  
+[1] [Audit de préparation commerciale KasoCaisse](./AUDIT_PREPRODUCTION_COMMERCIALE.md)  
 [2] [Plan du panneau d’administration SaaS](./PLAN_PANNEAU_ADMIN_SAAS.md)  
 [3] [Plan de configuration et commercialisation SaaS](./plan-configuration-commercialisation-saas.md)  
 [4] [Audit d’isolation multi-entreprise](./tenant-isolation-audit.md)  

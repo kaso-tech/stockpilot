@@ -22,11 +22,11 @@ export function page(title: string, identity: Identity, body: string) {
     table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #bbb;padding:7px 8px;text-align:left}th{background:#eef5f5;font-size:11px}td.n,th.n{text-align:right}
     .sign{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:28px}.sign div{border:1px solid #bbb;border-radius:6px;height:110px;padding:8px}.sign p{margin:0;font-weight:600}
     .note{margin-top:12px;padding:8px;border-left:3px solid #0f6b6b;background:#f6f9f9}.total{margin-top:10px;text-align:right;font-size:14px;font-weight:700}
-  </style></head><body><header><div class="co">${logo ? `<img src="${escape(logo)}" alt="">` : ""}<div><b>${escape(identity?.companyName || "StockPilot")}</b>${contact ? `<div class="muted">${escape(contact)}</div>` : ""}${legal ? `<div class="muted">${escape(legal)}</div>` : ""}</div></div>${body}</body></html>`;
+  </style></head><body><header><div class="co">${logo ? `<img src="${escape(logo)}" alt="">` : ""}<div><b>${escape(identity?.companyName || "KasoCaisse")}</b>${contact ? `<div class="muted">${escape(contact)}</div>` : ""}${legal ? `<div class="muted">${escape(legal)}</div>` : ""}</div></div>${body}</body></html>`;
 }
 
 export function open(html: string) {
-  const popup = window.open("", "stockpilot-print", "width=900,height=700");
+  const popup = window.open("", "kasocaisse-print", "width=900,height=700");
   if (!popup) return false;
   popup.document.open();
   popup.document.write(html);

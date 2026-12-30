@@ -3,13 +3,16 @@ import { formatCurrency } from "@/lib/format";
 import { formatQueueNumber } from "@/lib/notifySound";
 
 /** Contenu du QR code d’un bon de caisse : lu par le caissier pour ouvrir directement le ticket. */
-export const TICKET_QR_PREFIX = "STOCKPILOT-TICKET:";
+export const TICKET_QR_PREFIX = "KASOCAISSE-TICKET:";
+/** Bons imprimés avant le changement de nom : toujours lus. */
+const LEGACY_TICKET_QR_PREFIX = "STOCKPILOT-TICKET:";
 export function ticketQrValue(saleId: number) { return `${TICKET_QR_PREFIX}${saleId}`; }
-/** Identifiant du ticket lu dans un QR code (ou null si ce n’est pas un bon StockPilot). */
+/** Identifiant du ticket lu dans un QR code (ou null si ce n’est pas un bon KasoCaisse). */
 export function saleIdFromTicketQr(code: string): number | null {
   const value = code.trim();
-  if (!value.startsWith(TICKET_QR_PREFIX)) return null;
-  const id = Number(value.slice(TICKET_QR_PREFIX.length));
+  const prefix = [TICKET_QR_PREFIX, LEGACY_TICKET_QR_PREFIX].find(candidate => value.startsWith(candidate));
+  if (!prefix) return null;
+  const id = Number(value.slice(prefix.length));
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 

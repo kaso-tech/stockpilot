@@ -1,4 +1,4 @@
-# Références professionnelles — StockPilot Pro
+# Références professionnelles — KasoCaisse
 
 ## Odoo : séparation multi-entreprise
 

@@ -1,4 +1,4 @@
-# État final de remédiation — StockPilot Pro
+# État final de remédiation — KasoCaisse
 
 **Date :** 24 août 2026  
 **Périmètre :** exécution locale des Lots 1 à 9, sans publication distante finale.

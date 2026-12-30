@@ -113,7 +113,7 @@ export default function PlatformAdmin({ page = "overview" }: { page?: PlatformPa
     if (!filteredCompanies.length) return;
     setIsExportingCompanies(true);
     window.setTimeout(() => {
-      downloadCsv(`stockpilot-entreprises-${new Date().toISOString().slice(0, 10)}.csv`, ["Entreprise", "Statut", "Créée le", "Dernière activité", "Onboarding", "Sauvegarde", "Synchronisation", "Support ouvert"], filteredCompanies.map(company => {
+      downloadCsv(`kasocaisse-entreprises-${new Date().toISOString().slice(0, 10)}.csv`, ["Entreprise", "Statut", "Créée le", "Dernière activité", "Onboarding", "Sauvegarde", "Synchronisation", "Support ouvert"], filteredCompanies.map(company => {
         const health = healthByCompanyId.get(company.id);
         return [company.name, company.platformStatus === "active" ? "Active" : "Suspendue", formatDate(company.createdAt), formatDate(health?.lastActivityAt ?? company.lastSignedIn), company.onboardingCompletedAt ? "Terminé" : "À finaliser", health ? backupHealthLabel(health.backupHealth) : "Non disponible", health ? syncHealthLabel(health.syncHealth) : "Non disponible", health?.openSupportCount ?? 0];
       }));

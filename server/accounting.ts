@@ -19,7 +19,7 @@ export const ACCOUNTS: Record<Referential, Record<"customers" | "sales" | "deliv
 };
 const METHOD_LABELS: Record<string, string> = { cash: "Espèces", card: "Carte", mobile_money: "Mobile money", bank_transfer: "Virement", credit: "Crédit client", voucher: "Avoir" };
 const STATUS_LABELS: Record<SaleRecord["status"], string> = { draft: "Non encaissée", partial: "Partiellement encaissée", paid: "Encaissée", void: "Annulée" };
-/** Les colonnes Cents suivent l’unité interne de StockPilot; l’affichage utilisateur passe par formatCurrency. */
+/** Les colonnes Cents suivent l’unité interne de KasoCaisse; l’affichage utilisateur passe par formatCurrency. */
 export function amount(cents: number, separator = ",") {
   const sign = cents < 0 ? "-" : "";
   const absolute = Math.abs(cents);

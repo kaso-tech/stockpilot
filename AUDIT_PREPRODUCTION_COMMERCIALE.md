@@ -1,4 +1,4 @@
-# Audit de préparation commerciale — StockPilot Pro
+# Audit de préparation commerciale — KasoCaisse
 
 **Évaluation : 26 août 2026**  
 **Périmètre :** lecture du code, de la configuration, des tests et des mécanismes opérationnels disponibles dans le projet.  
@@ -6,7 +6,7 @@
 
 ## Conclusion franche
 
-StockPilot Pro est déjà une **application métier avancée**, adaptée à un pilote encadré avec quelques entreprises clientes. La gestion des produits, ventes, tickets, factures, entrepôts, transferts, agents, permissions locales, alertes, fonctionnement hors connexion et sauvegardes offre une base fonctionnelle nettement supérieure à un prototype.
+KasoCaisse est déjà une **application métier avancée**, adaptée à un pilote encadré avec quelques entreprises clientes. La gestion des produits, ventes, tickets, factures, entrepôts, transferts, agents, permissions locales, alertes, fonctionnement hors connexion et sauvegardes offre une base fonctionnelle nettement supérieure à un prototype.
 
 En revanche, je ne recommande pas encore de la présenter comme un SaaS totalement industrialisé, avec acquisition autonome et paiement en ligne. Les écarts principaux concernent la **sauvegarde complète des données récentes**, le **paiement/abonnement SaaS**, l’**exploitation de production**, la **récupération de compte**, les **e-mails transactionnels** et la **conformité contractuelle**.
 

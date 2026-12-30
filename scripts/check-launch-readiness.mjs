@@ -5,8 +5,8 @@ const root = process.cwd();
 const requiredDocuments = [
   "REGISTRE_PREPARATION_LANCEMENT.md",
   "RESUME_CONTINUITE_PROJET.md",
-  "PLAN_REMEDIATION_PRODUCTION_STOCKPILOT_2026-08-27.md",
-  "AUDIT_GLOBAL_STOCKPILOT_2026-08-27.md",
+  "PLAN_REMEDIATION_PRODUCTION_KASOCAISSE_2026-08-27.md",
+  "AUDIT_GLOBAL_KASOCAISSE_2026-08-27.md",
   "client/src/pages/PrivacyPolicy.tsx",
   "client/src/pages/TermsOfUse.tsx",
   "client/src/pages/SecurityPolicy.tsx",

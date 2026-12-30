@@ -18,7 +18,7 @@ export const offlineFirstQueryDefaults = {
   networkMode: "offlineFirst",
 } satisfies NonNullable<DefaultOptions["queries"]>;
 
-export const PWA_UPDATE_EVENT = "stockpilot-pwa-update";
+export const PWA_UPDATE_EVENT = "kasocaisse-pwa-update";
 export type PwaUpdateActivation = () => void | Promise<void>;
 let pendingPwaUpdateActivation: PwaUpdateActivation | null = null;
 

@@ -124,7 +124,7 @@ function download(
         method: "GET",
         lookup: safeLookup as never,
         timeout: TIMEOUT_MS,
-        headers: { Accept: "image/*", "User-Agent": "StockPilot-Import/1.0" },
+        headers: { Accept: "image/*", "User-Agent": "KasoCaisse-Import/1.0" },
       },
       response => {
         const status = response.statusCode ?? 0;

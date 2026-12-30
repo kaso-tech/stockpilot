@@ -1,4 +1,4 @@
-/** Matrice tenant StockPilot : les droits plateforme restent séparés (platformAdminUsers). */
+/** Matrice tenant KasoCaisse : les droits plateforme restent séparés (platformAdminUsers). */
 export const ROLES = ["admin", "manager", "seller", "accountant", "viewer", "agent", "cashier", "storekeeper", "purchaser", "custom"] as const;
 export type Role = (typeof ROLES)[number];
 export type Permission =

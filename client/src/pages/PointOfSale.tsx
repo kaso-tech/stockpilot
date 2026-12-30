@@ -169,7 +169,7 @@ export default function PointOfSale() {
   const toHandOver = useMemo(() => (myTickets.data ?? []).filter(ticket => ticket.state === "paid" && ticket.queueNumber && !ticket.handedOverAt), [myTickets.data]);
   const markHandedOver = trpc.posTickets.markHandedOver.useMutation({ onSuccess: () => { void utils.posTickets.mine.invalidate(); toast.success("Articles remis au client."); }, onError: error => toast.error(error.message) });
   const printStub = (ticket: NonNullable<typeof sentTicket>) => {
-    const popup = window.open("", "stockpilot-ticket-stub", "width=420,height=640");
+    const popup = window.open("", "kasocaisse-ticket-stub", "width=420,height=640");
     if (!popup) return toast.error("Autorisez les fenêtres contextuelles pour imprimer le bon.");
     void printTicketStub({ ...ticket, sellerName: user?.name ?? null, companyName: settings?.companyName ?? null, widthMm: settings?.ticketWidthMm ?? "80" }, popup);
   };

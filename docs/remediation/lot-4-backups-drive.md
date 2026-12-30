@@ -7,7 +7,7 @@
 
 Les services de sauvegarde exigent désormais un `companyId` numérique explicite. Les archives sont écrites dans une clé de stockage tenant-aware, listées et téléchargées avec un scope d’entreprise, et les traitements planifiés refusent toute configuration legacy sans entreprise.
 
-Le payload de restauration est validé avant toute suppression. La validation impose le schéma StockPilot version 1, un `companyId` positif, des tables connues, des lignes objet et la cohérence des relations vendeur/vente/inventaire. La transaction supprime uniquement les parents du tenant courant et leurs enfants identifiés, puis réinsère les lignes validées. L’audit de restauration porte le `companyId` courant.
+Le payload de restauration est validé avant toute suppression. La validation impose le schéma KasoCaisse version 1, un `companyId` positif, des tables connues, des lignes objet et la cohérence des relations vendeur/vente/inventaire. La transaction supprime uniquement les parents du tenant courant et leurs enfants identifiés, puis réinsère les lignes validées. L’audit de restauration porte le `companyId` courant.
 
 La synchronisation Google Drive charge désormais la configuration et l’archive dans le même tenant, rafraîchit les tokens dans ce périmètre, et met à jour l’archive uniquement si son `companyId` correspond. Les routes connect/callback authentifient un administrateur, récupèrent la configuration de sa société, lient le state OAuth à cette configuration et ne renvoient plus les messages d’erreur internes.
 

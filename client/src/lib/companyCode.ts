@@ -1,5 +1,5 @@
 /** Code entreprise de connexion : prérempli par le lien (?entreprise=CODE) puis mémorisé sur l'appareil. */
-const STORAGE_KEY = "stockpilot-company-code";
+const STORAGE_KEY = "kasocaisse-company-code";
 
 export function normalizeCompanyCodeInput(value: string) {
   return value.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20);

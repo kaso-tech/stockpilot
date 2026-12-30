@@ -96,7 +96,7 @@ export default function SettingsModules() {
   return <div className="mx-auto max-w-4xl space-y-6">
     <SettingsPageHeader title="Modules" description="Activez seulement ce dont votre activité a besoin. Un module désactivé n’apparaît ni dans le menu, ni dans les réglages, ni dans les écrans de vente ; ses données sont conservées." />
     {plan?.modules && <p className="rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">Offre {plan.name} : les modules marqués d’un cadenas sont inclus dans une offre supérieure. <Link href="/abonnement" className="font-medium text-primary hover:underline">Voir les offres</Link></p>}
-    {ready && <p className="text-sm text-muted-foreground">{activeCount ? `${activeCount} module${activeCount > 1 ? "s" : ""} activé${activeCount > 1 ? "s" : ""}.` : "Aucun module activé : StockPilot fonctionne en mode simple."}</p>}
+    {ready && <p className="text-sm text-muted-foreground">{activeCount ? `${activeCount} module${activeCount > 1 ? "s" : ""} activé${activeCount > 1 ? "s" : ""}.` : "Aucun module activé : KasoCaisse fonctionne en mode simple."}</p>}
     {MODULE_FAMILIES.map(family => <section key={family.label} aria-labelledby={`family-${family.label}`}>
       <h2 id={`family-${family.label}`} className="mb-1 px-1 text-sm font-semibold text-muted-foreground">{family.label}</h2>
       <Card className="gap-0 py-0"><CardContent className="divide-y divide-border p-0">{family.modules.map(module => {

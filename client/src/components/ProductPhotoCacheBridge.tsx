@@ -12,7 +12,7 @@ export function ProductPhotoCacheBridge() {
     if (userId && (!companyId || !activeWarehouseId)) return;
     const scope = companyId && userId && activeWarehouseId ? { companyId, userId, warehouseId: activeWarehouseId } : null;
     let cancelled = false;
-    const send = () => navigator.serviceWorker.controller?.postMessage({ type: "STOCKPILOT_PHOTO_SCOPE", scope });
+    const send = () => navigator.serviceWorker.controller?.postMessage({ type: "KASOCAISSE_PHOTO_SCOPE", scope });
     send();
     void navigator.serviceWorker.ready.then(() => { if (!cancelled) send(); });
     navigator.serviceWorker.addEventListener("controllerchange", send);

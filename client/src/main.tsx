@@ -1,3 +1,5 @@
+// En premier : reprise des données locales enregistrées sous l’ancien nom.
+import "./lib/legacyBrandStorage";
 import { trpc } from "@/lib/trpc";
 import { UNAUTHED_ERR_MSG } from '@shared/const';
 import { QueryClientProvider } from "@tanstack/react-query";

@@ -520,10 +520,10 @@
 - [x] Auditer les limites du mode hors connexion actuel pour les usages prolongés.
 - [x] Concevoir et initialiser une base IndexedDB durable, une file d’opérations isolée par entreprise et une demande de stockage persistant.
 - [x] Définir la stratégie de conflit, de sauvegarde et de reprise après plusieurs jours sans réseau.
-- [x] Auditer la préparation actuelle de StockPilot Pro pour une commercialisation multi-entreprise.
+- [x] Auditer la préparation actuelle de KasoCaisse pour une commercialisation multi-entreprise.
 - [x] Étudier les pratiques professionnelles de solutions de gestion de stock et de vente comparables.
 - [x] Définir l’architecture cible, les offres SaaS et les exigences d’exploitation.
-- [x] Rédiger le plan de configuration et de commercialisation de StockPilot Pro.
+- [x] Rédiger le plan de configuration et de commercialisation de KasoCaisse.
 - [x] Cartographier les tables, routes et opérations critiques à isoler par entreprise, avec un audit des priorités restantes.
 - [x] Compléter les filtres d’entreprise et les contrôles de propriété manquants sur les parcours métier, POS, inventaires, paie et sauvegardes.
 - [x] Ajouter des tests automatisés de non-divulgation entre entreprises pour les factures et encaissements POS.
@@ -880,7 +880,7 @@
 - [x] Tester les permissions plateforme, l’absence de fuite des données métier et les rendus clair/sombre avant publication par sous-lot.
 
 ## Plan directeur de mise en place
-- [x] Rédiger et livrer un planning complet de mise en place de StockPilot Pro, couvrant produit, sécurité, données, offline, exploitation, support, abonnements, conformité et commercialisation.
+- [x] Rédiger et livrer un planning complet de mise en place de KasoCaisse, couvrant produit, sécurité, données, offline, exploitation, support, abonnements, conformité et commercialisation.
 
 ## Exécution autonome de la feuille de route
 - [x] Enchaîner automatiquement les sous-lots sûrs du panneau SaaS après leurs validations, tests, contrôles d’isolation et checkpoints, jusqu’aux seules décisions irréversibles ou intégrations nécessitant des secrets externes.
@@ -926,7 +926,7 @@
 ## Compétence réutilisable
 - [x] Création d’une compétence réutilisable annulée à la demande avant son initialisation.
 
-## Audit global de StockPilot Pro
+## Audit global de KasoCaisse
 - [x] Auditer la sécurité, l’authentification, les autorisations et l’isolation multi-entreprises.
 - [x] Auditer le schéma, les migrations, l’intégrité métier, l’offline/PWA et les automatisations planifiées.
 - [x] Auditer les tests, le build, les performances, l’accessibilité, les interfaces et les régressions observables.
@@ -1015,7 +1015,7 @@
 
 ## Intégration GitHub novembre 2026 — autorisée le 12 novembre
 
-Source figée : github/november, ef4ac6d793228475c3ce64653f96134af95328f1 (kaso-tech/stockpilot, ccr-1f2b32f0-8cxy1l). Préserver le socle abc48e5e et les données ; merge/rebase exploratoires annulés. Sauvegarde : backup/pre-github-integration-2026-11-12. Correctif préalable de pnpm/lockfile : checkpoint 4cc686f9.
+Source figée : github/november, ef4ac6d793228475c3ce64653f96134af95328f1 (kaso-tech/kasocaisse, ccr-1f2b32f0-8cxy1l). Préserver le socle abc48e5e et les données ; merge/rebase exploratoires annulés. Sauvegarde : backup/pre-github-integration-2026-11-12. Correctif préalable de pnpm/lockfile : checkpoint 4cc686f9.
 
 - [x] Vérifier les références, préserver main et corriger installation figée, sélection pnpm et audit production.
 - [x] Intégrer 9.10 stockage S3 optionnel en conservant Manus et les permissions fichiers.

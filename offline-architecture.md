@@ -2,7 +2,7 @@
 
 Le cache précédent reposait sur `localStorage`, utilisait une clé commune à tout le navigateur et expirait après quatorze jours. Il ne permettait pas d’enregistrer durablement les opérations métier, ni de séparer les données d’entreprises différentes sur un même appareil.
 
-Le socle introduit une base IndexedDB `stockpilot-offline-v2`. Chaque snapshot et opération porte une clé `company:<id>:user:<id>` ; une entreprise ne peut donc pas relire la file ou les données locales d’une autre. Le navigateur est invité à accorder un stockage persistant afin de réduire le risque d’éviction pendant une période prolongée sans réseau.
+Le socle introduit une base IndexedDB `kasocaisse-offline-v2`. Chaque snapshot et opération porte une clé `company:<id>:user:<id>` ; une entreprise ne peut donc pas relire la file ou les données locales d’une autre. Le navigateur est invité à accorder un stockage persistant afin de réduire le risque d’éviction pendant une période prolongée sans réseau.
 
 | Type de donnée | Règle de conflit | Reprise |
 |---|---|---|

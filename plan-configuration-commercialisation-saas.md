@@ -1,12 +1,12 @@
 # Plan de configuration et de commercialisation SaaS
 
-**Produit :** StockPilot Pro  
+**Produit :** KasoCaisse  
 **Version du plan :** 1.0  
-**Objectif :** préparer StockPilot Pro à être vendu à plusieurs entreprises, avec une expérience de gestion de stock, vente et POS fiable, sécurisée et exploitable hors connexion.
+**Objectif :** préparer KasoCaisse à être vendu à plusieurs entreprises, avec une expérience de gestion de stock, vente et POS fiable, sécurisée et exploitable hors connexion.
 
 ## 1. Décision directrice
 
-StockPilot Pro doit être commercialisé comme un **SaaS multi-entreprise**. L’offre standard héberge plusieurs entreprises dans une infrastructure commune, mais chaque entreprise possède un périmètre de données, de paramètres, d’utilisateurs, de stockage et de sauvegarde strictement séparé. Un environnement dédié peut être proposé en option aux clients plus exigeants.
+KasoCaisse doit être commercialisé comme un **SaaS multi-entreprise**. L’offre standard héberge plusieurs entreprises dans une infrastructure commune, mais chaque entreprise possède un périmètre de données, de paramètres, d’utilisateurs, de stockage et de sauvegarde strictement séparé. Un environnement dédié peut être proposé en option aux clients plus exigeants.
 
 > Le principe n’est pas de partager les données entre clients. Il consiste à partager l’infrastructure tout en imposant une séparation logique vérifiable à tous les niveaux de l’application.
 
@@ -20,9 +20,9 @@ Ce modèle est cohérent avec les plateformes professionnelles : Odoo exploite u
 | Mode hors connexion | Offline-first sur l’appareil, synchronisation différée | Permet de continuer à vendre pendant une coupure de plusieurs jours. |
 | Source de vérité | Serveur central après synchronisation | Protège la cohérence comptable, les rapports et les sauvegardes. |
 
-## 2. État de départ de StockPilot Pro
+## 2. État de départ de KasoCaisse
 
-StockPilot Pro possède déjà une base métier solide : produits, fournisseurs, clients, ventes rapides, factures, inventaires, dépenses, agents, commissions, bons de commande, documents, PWA, authentification interne, inscription d’entreprise, sessions contrôlables et premières protections multi-entreprise. Cette base permet de lancer une offre pilote, mais pas encore de promettre une isolation exhaustive ou un fonctionnement prolongé sans réseau à grande échelle.
+KasoCaisse possède déjà une base métier solide : produits, fournisseurs, clients, ventes rapides, factures, inventaires, dépenses, agents, commissions, bons de commande, documents, PWA, authentification interne, inscription d’entreprise, sessions contrôlables et premières protections multi-entreprise. Cette base permet de lancer une offre pilote, mais pas encore de promettre une isolation exhaustive ou un fonctionnement prolongé sans réseau à grande échelle.
 
 | Domaine | Éléments déjà présents | Condition avant vente large échelle |
 |---|---|---|
@@ -38,13 +38,13 @@ StockPilot Pro possède déjà une base métier solide : produits, fournisseurs,
 ```mermaid
 flowchart LR
   Device[Appareil POS / navigateur] -->|cache, base locale, file d’opérations| Local[(IndexedDB chiffrée localement)]
-  Local -->|push idempotent + pull incrémental| API[API StockPilot Pro]
+  Local -->|push idempotent + pull incrémental| API[API KasoCaisse]
   API --> Guard[Contrôle d’entreprise et permissions]
   Guard --> DB[(Base partagée multi-entreprise)]
   API --> Files[Stockage de fichiers isolé]
   API --> Audit[Journal d’audit et observabilité]
   API --> Backup[Sauvegardes chiffrées par entreprise]
-  Admin[Console opérateur StockPilot] --> API
+  Admin[Console opérateur KasoCaisse] --> API
 ```
 
 ### 3.1. Règle d’isolation obligatoire
@@ -74,7 +74,7 @@ La structure suivante est recommandée dès maintenant, même si les premiers cl
 4. **Utilisateur** : identifiant individuel, sessions, préférences et droits.
 5. **Rôle et permissions** : propriétaire, administrateur, manager, vendeur, caissier, agent commercial et rôle personnalisé à terme.
 
-Lightspeed distingue explicitement le propriétaire, les administrateurs, managers, caissiers et rôles personnalisés ; ses permissions peuvent contrôler les produits, remises, opérations de vente, stock et rapports. Cette granularité doit guider l’évolution de StockPilot Pro. [2]
+Lightspeed distingue explicitement le propriétaire, les administrateurs, managers, caissiers et rôles personnalisés ; ses permissions peuvent contrôler les produits, remises, opérations de vente, stock et rapports. Cette granularité doit guider l’évolution de KasoCaisse. [2]
 
 ## 4. Configuration proposée pour chaque nouvelle entreprise
 
@@ -134,7 +134,7 @@ Le mode hors connexion doit afficher une bannière persistante, le nombre d’op
 
 ## 6. Sécurité, identité et conformité opérationnelle
 
-La vente du produit exige une séparation claire entre le portail d’exploitation StockPilot Pro et l’espace d’une entreprise cliente.
+La vente du produit exige une séparation claire entre le portail d’exploitation KasoCaisse et l’espace d’une entreprise cliente.
 
 | Sujet | Exigence de configuration |
 |---|---|
@@ -161,14 +161,14 @@ Les tarifs doivent être déterminés après étude du marché cible, du coût d
 
 Les limites doivent être vérifiées côté serveur : nombre de points de vente, utilisateurs, volume de produits, historique, appareils hors connexion et modules premium. L’interface ne doit être qu’un reflet de l’autorisation serveur.
 
-## 8. Console opérateur StockPilot Pro
+## 8. Console opérateur KasoCaisse
 
 Une console interne distincte de l’application client est nécessaire. Elle ne doit jamais permettre un accès implicite aux données d’un client.
 
 | Domaine opérateur | Actions autorisées |
 |---|---|
 | Entreprises | Voir l’état, plan, usage, statut de sauvegarde, suspension et archivage. |
-| Abonnements | Gérer les offres, échéances, paiements, essais, coupons et factures StockPilot. |
+| Abonnements | Gérer les offres, échéances, paiements, essais, coupons et factures KasoCaisse. |
 | Support | Demande d’accès temporaire et journalisée, jamais de connexion silencieuse comme utilisateur client. |
 | Sécurité | Consultation d’alertes, sessions, tentatives de connexion et état des sauvegardes. |
 | Exploitation | Santé API, files de synchronisation, erreurs anonymisées et sauvegardes. |

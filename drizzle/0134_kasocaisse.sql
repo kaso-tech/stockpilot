@@ -1,0 +1,2 @@
+ALTER TABLE `saleSettings` MODIFY COLUMN `companyName` varchar(200) NOT NULL DEFAULT 'KasoCaisse';--> statement-breakpoint
+UPDATE `saleSettings` SET `companyName` = 'KasoCaisse' WHERE `companyName` = 'StockPilot';

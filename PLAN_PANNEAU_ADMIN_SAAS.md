@@ -5,14 +5,14 @@
 
 ## Décision recommandée
 
-StockPilot Pro doit disposer de **deux niveaux d’administration strictement séparés**.
+KasoCaisse doit disposer de **deux niveaux d’administration strictement séparés**.
 
 | Niveau | Utilisateurs | Périmètre | Finalité |
 |---|---|---|---|
 | Administration d’entreprise | Administrateurs des entreprises clientes | Une seule entreprise, ses dépôts et ses utilisateurs | Exploiter l’activité quotidienne |
-| Administration SaaS | Équipe StockPilot explicitement autorisée | Plateforme, entreprises, abonnements, santé et support | Exploiter et commercialiser le produit |
+| Administration SaaS | Équipe KasoCaisse explicitement autorisée | Plateforme, entreprises, abonnements, santé et support | Exploiter et commercialiser le produit |
 
-> Un administrateur client ne doit jamais pouvoir consulter la liste des autres entreprises, leurs utilisateurs, leurs chiffres ou leurs demandes de support. Inversement, un opérateur StockPilot ne doit pas ouvrir librement les données métier d’un client.
+> Un administrateur client ne doit jamais pouvoir consulter la liste des autres entreprises, leurs utilisateurs, leurs chiffres ou leurs demandes de support. Inversement, un opérateur KasoCaisse ne doit pas ouvrir librement les données métier d’un client.
 
 L’application possède déjà une administration d’entreprise solide : les procédures `adminProcedure` contrôlent le rôle `admin`, les données métier sont filtrées par `companyId`, les dépôts et les rôles locaux sont séparés, et les demandes de support sont cloisonnées par entreprise. Ce socle ne doit **pas** devenir le panneau SaaS par simple extension : cela créerait un risque de fuite inter-entreprise.
 

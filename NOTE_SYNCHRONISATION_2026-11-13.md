@@ -1,8 +1,8 @@
-# StockPilot Pro — Livraison synchronisée du 13 novembre 2026
+# KasoCaisse — Livraison synchronisée du 13 novembre 2026
 
 ## Source et méthode
 
-La branche de collaboration `ccr-1f2b32f0-8cxy1l` de `kaso-tech/stockpilot` a été récupérée dans `github/november-latest`. Sa tête figée est `726b79f48d766a2ebb34c16a8f518c24bfd18de7`, datée du 13 novembre à 05:18 UTC. Elle ajoute le thème (`1c60472`) et les photos produit (`726b79f`) depuis la source `ef4ac6d` intégrée la veille.
+La branche de collaboration `ccr-1f2b32f0-8cxy1l` de `kaso-tech/kasocaisse` a été récupérée dans `github/november-latest`. Sa tête figée est `726b79f48d766a2ebb34c16a8f518c24bfd18de7`, datée du 13 novembre à 05:18 UTC. Elle ajoute le thème (`1c60472`) et les photos produit (`726b79f`) depuis la source `ef4ac6d` intégrée la veille.
 
 Le pull de `main` sur le remote interne n’a pas abouti : l’accès nécessaire à ce remote n’est pas disponible dans ce terminal. Le `main` GitHub public au compte connecté reste une ancienne base du 24 août. Une fusion ou un cherry-pick global des nouveaux commits écraserait ou mettrait en conflit les travaux déjà intégrés. La livraison repose donc sur un **portage sélectif des nouveautés sur le checkpoint 798b3429**, et non sur une copie brute de la branche distante. La référence de sauvegarde est `backup/pre-pull-2026-11-13` ; la branche de travail est `integrate/github-latest-2026-11-13`.
 
@@ -50,6 +50,6 @@ La recette réseau des photos utilise une image synthétique et des réponses HT
 
 ## Livraison
 
-Archive source : `/home/ubuntu/stockpilot-pro-latest-2026-11-13.zip`, avec schéma, migrations, lockfile, tests, continuité et cette note. L’archive n’inclut ni `.env`, ni secrets de l’environnement, base de données, fichiers Git, dépendances installées, traces de navigateur ou exports métier. Elle n’est pas une sauvegarde des données MySQL ou des files locales des appareils.
+Archive source : `/home/ubuntu/kasocaisse-latest-2026-11-13.zip`, avec schéma, migrations, lockfile, tests, continuité et cette note. L’archive n’inclut ni `.env`, ni secrets de l’environnement, base de données, fichiers Git, dépendances installées, traces de navigateur ou exports métier. Elle n’est pas une sauvegarde des données MySQL ou des files locales des appareils.
 
 Le checkpoint final représente la version exacte prête à prévisualiser et publier dans WebDev. Une publication du domaine public doit être distinguée de la création du checkpoint et de la mise à jour de l’aperçu.

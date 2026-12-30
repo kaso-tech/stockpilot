@@ -3,7 +3,7 @@ import { Download, Share, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 type BeforeInstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
-const DISMISS_KEY = "stockpilot-install-dismissed-at";
+const DISMISS_KEY = "kasocaisse-install-dismissed-at";
 const DISMISS_DAYS = 14;
 
 const isStandalone = () => window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -20,7 +20,7 @@ export function InstallPrompt() {
   const [visible, setVisible] = useState(false);
   const [ios, setIos] = useState(false);
   useEffect(() => {
-    // Portail client public : le client n’installe pas StockPilot.
+    // Portail client public : le client n’installe pas KasoCaisse.
     if (window.location.pathname.startsWith("/portail/") || isStandalone() || recentlyDismissed()) return;
     const onPrompt = (event: Event) => { event.preventDefault(); setDeferred(event as BeforeInstallPromptEvent); setVisible(true); };
     const onInstalled = () => { setVisible(false); setDeferred(null); };
@@ -33,11 +33,11 @@ export function InstallPrompt() {
   const install = async () => { if (!deferred) return; await deferred.prompt(); const choice = await deferred.userChoice.catch(() => null); setDeferred(null); if (choice?.outcome === "accepted") setVisible(false); else dismiss(); };
   if (!visible) return null;
   return (
-    <div role="dialog" aria-label="Installer StockPilot" className="animate-enter fixed inset-x-3 bottom-3 z-50 mx-auto max-w-md rounded-xl border border-border bg-card p-4 shadow-xl sm:inset-x-auto sm:right-5 sm:bottom-5">
+    <div role="dialog" aria-label="Installer KasoCaisse" className="animate-enter fixed inset-x-3 bottom-3 z-50 mx-auto max-w-md rounded-xl border border-border bg-card p-4 shadow-xl sm:inset-x-auto sm:right-5 sm:bottom-5">
       <div className="flex items-start gap-3">
         <img src="/icons/icon-192.png" alt="" className="h-11 w-11 shrink-0 rounded-xl" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-foreground">Installer StockPilot</p>
+          <p className="text-sm font-semibold text-foreground">Installer KasoCaisse</p>
           <p className="mt-0.5 text-[13px] text-muted-foreground">{ios ? <>Touchez <Share className="mx-0.5 -mt-0.5 inline h-4 w-4" /> <strong>Partager</strong>, puis <strong>Sur l’écran d’accueil</strong>.</> : "Ouvrez-la comme une application, en plein écran, même sans connexion."}</p>
           {!ios && <Button size="sm" className="mt-3" onClick={() => void install()} disabled={!deferred}><Download className="h-4 w-4" />Installer</Button>}
         </div>

@@ -14,7 +14,7 @@ export const TRIAL_DAYS = 30;
 /** Places de l'offre Fondateur : prix bloqué tant que l'abonnement est renouvelé. */
 export const FOUNDER_SLOTS = 100;
 /** Nom affiché dans la mention obligatoire de l'offre Gratuit. */
-export const PRODUCT_BRAND = "StockPilot";
+export const PRODUCT_BRAND = "KasoCaisse";
 
 export type PlanDefinition = {
   code: PlanCode; name: string; tagline: string; sortOrder: number;

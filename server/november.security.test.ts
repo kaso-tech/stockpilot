@@ -42,8 +42,8 @@ describe("sécurité de l’intégration de novembre", () => {
   });
   it("n’utilise jamais le Host navigateur comme origine du lien de récupération", () => {
     const before = process.env.PUBLIC_APP_URL;
-    process.env.PUBLIC_APP_URL = "https://stockpilot.example.test";
-    expect(appUrl({ protocol: "http", get: () => "attacker.invalid" })).toBe("https://stockpilot.example.test");
+    process.env.PUBLIC_APP_URL = "https://kasocaisse.example.test";
+    expect(appUrl({ protocol: "http", get: () => "attacker.invalid" })).toBe("https://kasocaisse.example.test");
     process.env.PUBLIC_APP_URL = "http://attacker.invalid";
     expect(() => appUrl()).toThrow(/HTTPS/);
     if (before === undefined) delete process.env.PUBLIC_APP_URL; else process.env.PUBLIC_APP_URL = before;

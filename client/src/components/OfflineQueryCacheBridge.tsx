@@ -81,8 +81,8 @@ export function OfflineQueryCacheBridge() {
 
   useEffect(() => {
     const refresh = () => void queryClient.invalidateQueries();
-    window.addEventListener("stockpilot-offline-sync", refresh);
-    return () => window.removeEventListener("stockpilot-offline-sync", refresh);
+    window.addEventListener("kasocaisse-offline-sync", refresh);
+    return () => window.removeEventListener("kasocaisse-offline-sync", refresh);
   }, [queryClient]);
 
   return null;

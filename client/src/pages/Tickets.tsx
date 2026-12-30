@@ -65,7 +65,7 @@ export default function Tickets() {
   const selectedOpen = selectedTicket?.status === "draft" || selectedTicket?.status === "partial";
   const convertToInvoice = () => {
     if (!ticketDetail) return;
-    sessionStorage.setItem("stockpilot-ticket-to-invoice", JSON.stringify({
+    sessionStorage.setItem("kasocaisse-ticket-to-invoice", JSON.stringify({
       sourceTicketId: ticketDetail.sale.id,
       customerId: ticketDetail.sale.customerId ?? null,
       salesAgentId: ticketDetail.sale.salesAgentId ?? null,
@@ -77,7 +77,7 @@ export default function Tickets() {
   };
   const printSelectedTicket = () => {
     if (!ticketDetail) return;
-    const popup = window.open("", "stockpilot-pos-receipt", "width=460,height=760");
+    const popup = window.open("", "kasocaisse-pos-receipt", "width=460,height=760");
     if (!printPosReceipt(ticketDetail, settings, popup)) popup?.close();
   };
   return <div className="mx-auto max-w-6xl space-y-6">

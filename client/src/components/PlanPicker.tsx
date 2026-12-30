@@ -22,7 +22,7 @@ export function CurrentPlan({ status }: { status: Status }) {
     : status.state === "active" ? `Abonnement ${status.billingInterval === "annual" ? "annuel" : "mensuel"} actif jusqu’au ${day(status.periodEndsAt!)}.`
     : status.state === "grace" ? `Votre abonnement est arrivé à échéance. Renouvelez avant le ${day(status.graceEndsAt!)} pour ne pas repasser en Gratuit.`
     : status.state === "free" ? "Vous utilisez l’offre Gratuit. Vos données sont conservées ; choisissez une offre quand votre activité en a besoin."
-    : status.state === "manual" ? "Offre attribuée par l’équipe StockPilot." : "Votre entreprise dispose d’un accès complet.";
+    : status.state === "manual" ? "Offre attribuée par l’équipe KasoCaisse." : "Votre entreprise dispose d’un accès complet.";
   const usage = status.usage;
   return <Card className={`gap-0 py-0 ${status.state === "grace" ? "border-warning/40" : "border-primary/25"}`}><CardContent className="space-y-4 p-6">
     <div className="flex flex-wrap items-center gap-2"><p className="text-lg font-semibold text-foreground">Offre actuelle : {status.name}</p>

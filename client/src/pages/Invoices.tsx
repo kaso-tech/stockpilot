@@ -150,7 +150,7 @@ export default function Invoices() {
   const print = (format: "a4" | "ticket") => {
     const node = document.getElementById("invoice-print");
     if (!node) return;
-    const popup = window.open("", "stockpilot-invoice", "width=900,height=700");
+    const popup = window.open("", "kasocaisse-invoice", "width=900,height=700");
     if (!popup) return;
     const copy = node.cloneNode(true) as HTMLElement;
     if (format === "ticket")
@@ -622,7 +622,7 @@ export function InvoiceDocument({
         <div className="inv-company">
           {logoUrl && <img className="invoice-logo a4-only" src={logoUrl} alt="Logo de l’entreprise" />}
           <div style={{ minWidth: 0 }}>
-            <p className="inv-company-name">{identity?.companyName || "StockPilot"}</p>
+            <p className="inv-company-name">{identity?.companyName || "KasoCaisse"}</p>
             {companyContactLine(identity) && <p className="inv-small">{companyContactLine(identity)}</p>}
             {companyLegalLine(identity) && <p className="inv-small">{companyLegalLine(identity)}</p>}
           </div>
@@ -752,7 +752,7 @@ export function createInvoicePdf(
   let y = 56;
   doc.setFontSize(20);
   doc.setTextColor(...accentColor);
-  doc.text(identity?.companyName || "StockPilot", 44, y);
+  doc.text(identity?.companyName || "KasoCaisse", 44, y);
   y += 16;
   doc.setFontSize(8);
   doc.setTextColor(90, 101, 115);

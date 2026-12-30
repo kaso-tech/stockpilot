@@ -187,8 +187,8 @@ const plugins = [
     registerType: "prompt",
     injectRegister: false,
     manifest: {
-      name: "StockPilot Pro",
-      short_name: "StockPilot",
+      name: "KasoCaisse",
+      short_name: "KasoCaisse",
       description: "Gestion professionnelle des stocks, ventes et factures.",
       lang: "fr",
       start_url: "/",

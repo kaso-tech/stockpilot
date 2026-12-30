@@ -1,4 +1,4 @@
-# Registre de préparation au lancement — StockPilot Pro
+# Registre de préparation au lancement — KasoCaisse
 
 > **Statut au 29 août 2026 : pilote commercial encadré uniquement.** Ce registre consolide les contrôles techniques disponibles et les décisions restant à confirmer. Il ne constitue ni une certification de conformité, ni un avis juridique, fiscal, comptable ou de sécurité indépendant.
 
@@ -63,7 +63,7 @@ Une ouverture commerciale large exige le feu vert formel du propriétaire, du re
 [3]: ./server/_core/storageProxy.ts "Accès authentifié aux fichiers tenant-scopés"
 [4]: ./RESUME_CONTINUITE_PROJET.md "Continuité, sauvegarde et restauration"
 [5]: ./client/src/contexts/OfflineContext.tsx "File de synchronisation hors connexion"
-[6]: ./PLAN_REMEDIATION_PRODUCTION_STOCKPILOT_2026-08-27.md "Lot I — paiement et abonnement SaaS"
+[6]: ./PLAN_REMEDIATION_PRODUCTION_KASOCAISSE_2026-08-27.md "Lot I — paiement et abonnement SaaS"
 [7]: ./client/src/pages/PrivacyPolicy.tsx "Politique de confidentialité"
 [8]: ./client/src/pages/TermsOfUse.tsx "Conditions d’utilisation"
 [9]: ./client/src/pages/SecurityPolicy.tsx "Politique de sécurité"

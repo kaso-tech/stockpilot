@@ -1,16 +1,16 @@
-# StockPilot Pro — Dossier de continuité
+# KasoCaisse — Dossier de continuité
 
 **Date de synthèse :** 20 novembre 2026
-**Projet Manus :** StockPilot SaaS
-**Chemin de travail :** `/home/ubuntu/stockpilot-pro`
-**Domaine publié :** `https://stockpilot-gpaoheuz.manus.space`
+**Projet Manus :** KasoCaisse SaaS
+**Chemin de travail :** `/home/ubuntu/kasocaisse`
+**Domaine publié :** `https://kasocaisse-gpaoheuz.manus.space`
 **Dernier checkpoint fonctionnel avant ce portage :** `651bd0f9`
-**Archive source de cette livraison :** `/home/ubuntu/stockpilot-pro-selective-0184f30-2026-11-20.zip`
+**Archive source de cette livraison :** `/home/ubuntu/kasocaisse-selective-0184f30-2026-11-20.zip`
 **Note actuelle :** `NOTE_PORTAGE_MAIN_0184f30_2026-11-20.md` (les sections antérieures restent historiques).
 
 ## 1. Objectif produit
 
-StockPilot Pro est un SaaS de gestion commerciale pour petites et moyennes entreprises. Il couvre le stock, les produits, fournisseurs, clients, ventes rapides POS, factures, encaissements, dépenses, achats, inventaires, agents, commissions, paie et sauvegardes. L’objectif actuel est de le rendre vendable à plusieurs entreprises avec une isolation stricte des données et un mode hors connexion réellement durable.
+KasoCaisse est un SaaS de gestion commerciale pour petites et moyennes entreprises. Il couvre le stock, les produits, fournisseurs, clients, ventes rapides POS, factures, encaissements, dépenses, achats, inventaires, agents, commissions, paie et sauvegardes. L’objectif actuel est de le rendre vendable à plusieurs entreprises avec une isolation stricte des données et un mode hors connexion réellement durable.
 
 > La priorité technique est désormais d’avoir une plateforme **multi-entreprise sûre**, puis un fonctionnement **offline-first** capable de supporter plusieurs jours sans réseau.
 
@@ -123,7 +123,7 @@ Le socle abonnement ajoute les tables `subscriptionPlans` et `companySubscriptio
 | Élément | Valeur / règle |
 |---|---|
 | Stack | React 19, TypeScript, Vite PWA, Express 4, tRPC 11, Drizzle ORM, MySQL/TiDB, Vitest, Tailwind 4 |
-| Projet local | `/home/ubuntu/stockpilot-pro` |
+| Projet local | `/home/ubuntu/kasocaisse` |
 | Serveur de développement | Port 3000, démarrage via `pnpm run dev` |
 | Vérifications | `pnpm check`, `pnpm test`, `pnpm build` |
 | Publication | Auto-publication à chaque checkpoint réussi |
@@ -176,7 +176,7 @@ Le mode existant possédait déjà une file locale pour les ventes POS et factur
 | Élément | État actuel |
 |---|---|
 | IndexedDB | `dexie@4.4.5` ajoutée |
-| Base locale | `client/src/lib/offlineStore.ts` crée `stockpilot-offline-v2` |
+| Base locale | `client/src/lib/offlineStore.ts` crée `kasocaisse-offline-v2` |
 | Séparation des données | Clé `company:<companyId>:user:<userId>` pour snapshots et opérations |
 | Opérations locales | File IndexedDB, snapshots, compteur de tentatives et dernière erreur |
 | Stockage persistant | `navigator.storage.persist()` demandé au démarrage dans `client/src/main.tsx` |
@@ -185,7 +185,7 @@ Le mode existant possédait déjà une file locale pour les ventes POS et factur
 
 ### Point d’attention important pour la reprise
 
-`client/src/contexts/OfflineContext.tsx` synchronise maintenant la file existante avec IndexedDB, mais conserve encore une compatibilité `localStorage` (`stockpilot_offline_sales_v1` et `stockpilot_sync_log_v1`). Cette coexistence est volontairement transitoire. La prochaine conversation doit finaliser la migration en faisant d’IndexedDB la **source de vérité unique** : lecture asynchrone par périmètre, suppression de la lecture globale `localStorage`, mise à jour transactionnelle de la file et du journal, puis migration sûre des anciennes entrées locales.
+`client/src/contexts/OfflineContext.tsx` synchronise maintenant la file existante avec IndexedDB, mais conserve encore une compatibilité `localStorage` (`kasocaisse_offline_sales_v1` et `kasocaisse_sync_log_v1`). Cette coexistence est volontairement transitoire. La prochaine conversation doit finaliser la migration en faisant d’IndexedDB la **source de vérité unique** : lecture asynchrone par périmètre, suppression de la lecture globale `localStorage`, mise à jour transactionnelle de la file et du journal, puis migration sûre des anciennes entrées locales.
 
 En particulier, l’hydratation actuelle ne remplace l’état React que lorsque la file IndexedDB contient des opérations (`if (queued.length)`). Il faut la corriger pour vider l’état au changement de périmètre lorsque la file est vide, sans quoi une donnée résiduelle de `localStorage` peut rester en mémoire jusqu’au prochain cycle. L’interface filtre les éléments par utilisateur, mais le stockage global ne doit pas rester à long terme.
 
@@ -223,7 +223,7 @@ Le dernier état validé comprend **190 tests Vitest**, `pnpm check` et `pnpm bu
 Les commandes à exécuter après chaque lot significatif sont :
 
 ```bash
-cd /home/ubuntu/stockpilot-pro
+cd /home/ubuntu/kasocaisse
 pnpm check
 pnpm test
 pnpm build
@@ -243,7 +243,7 @@ La prochaine conversation doit démarrer par le point critique offline suivant :
 
 ## 10. Instruction de reprise prête à copier
 
-> Reprendre StockPilot Pro dans `/home/ubuntu/stockpilot-pro`. Lire d’abord `RESUME_CONTINUITE_PROJET.md`, `tenant-isolation-audit.md`, `offline-architecture.md` et `todo.md`. Le projet est un SaaS React/tRPC/Drizzle multi-entreprise avec auth interne e-mail/mot de passe. La mise à jour GitHub `81833c5` a été intégrée fonctionnellement avec les réglages d’impression multi-entreprises et la migration `0043_loving_boom_boom.sql`. Priorité immédiate : terminer la migration du mode hors connexion de `localStorage` vers IndexedDB par entreprise/utilisateur dans `client/src/contexts/OfflineContext.tsx`, sans régression sur les ventes POS et encaissements idempotents. Exécuter `pnpm check`, `pnpm test` et `pnpm build` après les modifications ; relire `todo.md` avant tout checkpoint. Ne jamais exposer les secrets, hashes ou identifiants sensibles.
+> Reprendre KasoCaisse dans `/home/ubuntu/kasocaisse`. Lire d’abord `RESUME_CONTINUITE_PROJET.md`, `tenant-isolation-audit.md`, `offline-architecture.md` et `todo.md`. Le projet est un SaaS React/tRPC/Drizzle multi-entreprise avec auth interne e-mail/mot de passe. La mise à jour GitHub `81833c5` a été intégrée fonctionnellement avec les réglages d’impression multi-entreprises et la migration `0043_loving_boom_boom.sql`. Priorité immédiate : terminer la migration du mode hors connexion de `localStorage` vers IndexedDB par entreprise/utilisateur dans `client/src/contexts/OfflineContext.tsx`, sans régression sur les ventes POS et encaissements idempotents. Exécuter `pnpm check`, `pnpm test` et `pnpm build` après les modifications ; relire `todo.md` avant tout checkpoint. Ne jamais exposer les secrets, hashes ou identifiants sensibles.
 
 ## 11. Échéances de salaires et dépenses
 
@@ -375,7 +375,7 @@ YengaPay demeure en **pause SANDBOX** : `YENGAPAY_PAYIN_ENABLED` est requis et r
 
 ## Mise à jour — intégration GitHub novembre (12 novembre 2026)
 
-À la demande de l’utilisateur, les nouveautés du commit GitHub `ef4ac6d793228475c3ce64653f96134af95328f1`, branche `ccr-1f2b32f0-8cxy1l` de `kaso-tech/stockpilot`, ont été portées sélectivement sur le socle actuel. Il ne s’agit pas d’un remplacement par l’ancienne branche GitHub `main`. La sauvegarde locale `backup/pre-github-integration-2026-11-12` conserve l’état initial ; les fusions/rebases exploratoires ont été annulées. Le checkpoint `4cc686f9` avait déjà sécurisé l’installation et les dépendances avant portage.
+À la demande de l’utilisateur, les nouveautés du commit GitHub `ef4ac6d793228475c3ce64653f96134af95328f1`, branche `ccr-1f2b32f0-8cxy1l` de `kaso-tech/kasocaisse`, ont été portées sélectivement sur le socle actuel. Il ne s’agit pas d’un remplacement par l’ancienne branche GitHub `main`. La sauvegarde locale `backup/pre-github-integration-2026-11-12` conserve l’état initial ; les fusions/rebases exploratoires ont été annulées. Le checkpoint `4cc686f9` avait déjà sécurisé l’installation et les dépendances avant portage.
 
 La livraison intègre récupération et vérification e-mail facultative, envoi serveur des PDF, retours partiels/avoirs, TVA par produit, références de catalogue tenant-scopées, cinq rôles métier, caisse/clôtures/exports, lots/péremption et coûts moyens, limites/consommation SaaS et pilote S3 optionnel. Les pages sont chargées à la demande et précachées par la PWA. La notification de mise à jour personnalisée est reportable et exige une confirmation explicite avant rechargement, avec avertissement sur les saisies non enregistrées.
 
@@ -388,7 +388,7 @@ YengaPay reste en pause SANDBOX, offre Test inchangée, aucun paiement ni abonne
 
 ## Livraison GitHub — 13 novembre 2026
 
-La source `kaso-tech/stockpilot`, branche `ccr-1f2b32f0-8cxy1l`, a été récupérée à la tête `726b79f48d766a2ebb34c16a8f518c24bfd18de7`. Les nouveautés thème `1c60472` et photos `726b79f` ont été portées sur le checkpoint `798b3429`, sans remplacement global des fonctionnalités intégrées le 12 novembre. Le pull du remote interne est bloqué par son accès ; il ne faut pas annoncer une fusion brute ni remplacer le socle par le `main` GitHub ancien. Sauvegarde : `backup/pre-pull-2026-11-13` ; branche de travail : `integrate/github-latest-2026-11-13`.
+La source `kaso-tech/kasocaisse`, branche `ccr-1f2b32f0-8cxy1l`, a été récupérée à la tête `726b79f48d766a2ebb34c16a8f518c24bfd18de7`. Les nouveautés thème `1c60472` et photos `726b79f` ont été portées sur le checkpoint `798b3429`, sans remplacement global des fonctionnalités intégrées le 12 novembre. Le pull du remote interne est bloqué par son accès ; il ne faut pas annoncer une fusion brute ni remplacer le socle par le `main` GitHub ancien. Sauvegarde : `backup/pre-pull-2026-11-13` ; branche de travail : `integrate/github-latest-2026-11-13`.
 
 Le thème clair/sombre et les classes des pages suivent des jetons sémantiques ; le bleu `#2563EB` et les préférences sont préservés. La recherche de navigation utilise les routes autorisées au rôle. Les ajouts dashboard de la source sont intégrés au calcul déjà limité à l’entreprise et à l’entrepôt autorisé ; les factures annulées/remboursées ne sont plus considérées comme créances.
 
@@ -398,17 +398,17 @@ La migration `0079_product_images.sql` ajoute seulement deux colonnes nullable e
 
 Recette : typage frais sans cache incrémental, **135 fichiers / 354 tests**, build PWA, audit/release, contrôle du diff et **7 scénarios E2E** sur API simulée réussis. Les anciens diagnostics du watcher ne doivent pas être pris pour un résultat de compilation actuel. Les fichiers de recette n’écrivent pas dans la base métier ni le stockage réel.
 
-Note détaillée : `NOTE_SYNCHRONISATION_2026-11-13.md`. Archive : `/home/ubuntu/stockpilot-pro-latest-2026-11-13.zip`. YengaPay reste en pause SANDBOX, SMTP/S3 externes restent à configurer/valider. Le checkpoint final est livré séparément ; ne pas confondre sa sauvegarde avec la publication du domaine public.
+Note détaillée : `NOTE_SYNCHRONISATION_2026-11-13.md`. Archive : `/home/ubuntu/kasocaisse-latest-2026-11-13.zip`. YengaPay reste en pause SANDBOX, SMTP/S3 externes restent à configurer/valider. Le checkpoint final est livré séparément ; ne pas confondre sa sauvegarde avec la publication du domaine public.
 
 ## Livraison GitHub — 20 novembre 2026
 
-La branche de collaboration `kaso-tech/stockpilot:ccr-1f2b32f0-8cxy1l` est récupérée et revérifiée à la tête `52dd44a010c4e8a53cefac40395dc0935523024c`. `main` reste sur l’ancien `81833c5`. Les apports des commits `3272f92` et `52dd44a` sont portés sélectivement sur le checkpoint `b5ccfb22` : menu de compte adapté, vue d’ensemble réorganisée en cinq blocs et anneau/légende du rapport mensuel des dépenses. Les calculs financiers locaux, les paramètres historiques, les catégories incluant la paie agents, les permissions et le contexte entreprise/entrepôt sont conservés. La nouvelle préférence `todo` respecte les anciennes clés et un choix explicite reste prioritaire.
+La branche de collaboration `kaso-tech/kasocaisse:ccr-1f2b32f0-8cxy1l` est récupérée et revérifiée à la tête `52dd44a010c4e8a53cefac40395dc0935523024c`. `main` reste sur l’ancien `81833c5`. Les apports des commits `3272f92` et `52dd44a` sont portés sélectivement sur le checkpoint `b5ccfb22` : menu de compte adapté, vue d’ensemble réorganisée en cinq blocs et anneau/légende du rapport mensuel des dépenses. Les calculs financiers locaux, les paramètres historiques, les catégories incluant la paie agents, les permissions et le contexte entreprise/entrepôt sont conservés. La nouvelle préférence `todo` respecte les anciennes clés et un choix explicite reste prioritaire.
 
 Sauvegarde : `backup/pre-pull-2026-11-20`. Branche : `integrate/github-latest-2026-11-13`. Ne pas annoncer un pull/rebase global ni une restauration d’une ancienne version. La migration distante `0056_default_primary_color.sql` est exclue : elle remplacerait le bleu demandé `#2563EB` par `#0B6E76` et entrerait en conflit avec l’historique local. Aucune migration supplémentaire, aucune suppression ni écriture de données métier n’est effectuée pour cette livraison ; le schéma reste à `0079`.
 
 Recette finale : TypeScript frais réussi, puis `pnpm check` réussi après suppression du seul cache incrémental TypeScript périmé ; **135 fichiers / 356 tests Vitest**, build PWA (**124 entrées**), audit production/release, `git diff --check` et **9 E2E** sur build production avec API simulée réussis. Les scénarios supplémentaires vérifient le rapport des dépenses alimenté, la portée d’entrepôt, la lecture mobile/offline et la conservation des dépenses/paie dans les priorités quand les autres blocs sont masqués, sans les divulguer au vendeur. L’aperçu desktop/mobile a été inspecté sans écriture dans les données. Le watcher peut encore afficher d’anciens diagnostics ; ne pas les confondre avec le contrôle frais validé. La CI distante était en échec `quality` sans journal exploitable ; aucun succès distant n’est revendiqué.
 
-Note : `NOTE_SYNCHRONISATION_2026-11-20.md`. Archive source : `/home/ubuntu/stockpilot-pro-latest-2026-11-20.zip`, avec continuité, tests et migrations, sans secrets ni données métier. Le checkpoint final est livré séparément. Aucun push GitHub ni publication du domaine n’est effectué. YengaPay reste en pause SANDBOX ; les 12 cases ouvertes du lot I ne sont pas clôturées par cette synchronisation. SMTP/S3 externes et prérequis commerciaux restent à valider. Les limites offline décrites dans la note restent applicables.
+Note : `NOTE_SYNCHRONISATION_2026-11-20.md`. Archive source : `/home/ubuntu/kasocaisse-latest-2026-11-20.zip`, avec continuité, tests et migrations, sans secrets ni données métier. Le checkpoint final est livré séparément. Aucun push GitHub ni publication du domaine n’est effectué. YengaPay reste en pause SANDBOX ; les 12 cases ouvertes du lot I ne sont pas clôturées par cette synchronisation. SMTP/S3 externes et prérequis commerciaux restent à valider. Les limites offline décrites dans la note restent applicables.
 
 ## Livraison complémentaire — portage sélectif de main `0184f30` (20 novembre 2026, soirée)
 
@@ -420,4 +420,4 @@ Les refontes complètes `a460482`, les nouvelles annulations POS `347726f`, l’
 
 Aucune migration ni écriture métier ; schéma local `0079` inchangé. Installation figée sans changement de manifeste/lockfile, typage frais, **136 fichiers / 359 tests Vitest**, build PWA (**124 ressources**), audit production sans vulnérabilité connue, recette de release, diff et **12 E2E** avec API simulée/base vide réussis. Trois nouvelles gardes unitaires et trois scénarios navigateur couvrent motion réduite, contraste de titre, absence de transform sur shell, et placement du panier fixe en desktop/mobile. Le test historique Dépenses offline attend maintenant le contrôle PWA et le chargement des deux pages avant coupure, sans masquer les erreurs. Captures Devis clair/sombre et POS desktop/mobile inspectées.
 
-Note : `NOTE_PORTAGE_MAIN_0184f30_2026-11-20.md`. Archive : `/home/ubuntu/stockpilot-pro-selective-0184f30-2026-11-20.zip`, sans secrets, base, objets externes, dépendances installées, build ou traces de recette. Le checkpoint WebDev final est communiqué séparément ; il ne faut pas confondre sauvegarde et publication. YengaPay reste en pause SANDBOX, les 12 tâches ouvertes ne sont pas clôturées ; SMTP/S3 externes et prérequis commerciaux restent à valider. La recette ne garantit pas le fonctionnement offline de plusieurs jours pour toutes les actions/appareils.
+Note : `NOTE_PORTAGE_MAIN_0184f30_2026-11-20.md`. Archive : `/home/ubuntu/kasocaisse-selective-0184f30-2026-11-20.zip`, sans secrets, base, objets externes, dépendances installées, build ou traces de recette. Le checkpoint WebDev final est communiqué séparément ; il ne faut pas confondre sauvegarde et publication. YengaPay reste en pause SANDBOX, les 12 tâches ouvertes ne sont pas clôturées ; SMTP/S3 externes et prérequis commerciaux restent à valider. La recette ne garantit pas le fonctionnement offline de plusieurs jours pour toutes les actions/appareils.

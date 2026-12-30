@@ -10,7 +10,7 @@ La documentation détaillée est publiée via une page Notion qui redirige vers 
 
 ## Informations confirmées par la documentation fournie
 
-La documentation accessible précise qu’un compte marchand, une organisation, un projet et une clé API sont nécessaires. Elle distingue deux projets créés à l’ouverture du compte : `SANDBOX` pour tous les essais et un projet de production. Le montant minimal annoncé pour un paiement est de **100 F**. L’intégration StockPilot utilisera le paiement entrant indirect et le checkout hébergé ; le paiement direct et les flux de décaissement ne font pas partie du lot I.
+La documentation accessible précise qu’un compte marchand, une organisation, un projet et une clé API sont nécessaires. Elle distingue deux projets créés à l’ouverture du compte : `SANDBOX` pour tous les essais et un projet de production. Le montant minimal annoncé pour un paiement est de **100 F**. L’intégration KasoCaisse utilisera le paiement entrant indirect et le checkout hébergé ; le paiement direct et les flux de décaissement ne font pas partie du lot I.
 
 Pour les notifications, la documentation confirme une vérification **HMAC-SHA256** avec le `webhookSecret` configuré dans le projet et le header `x-webhook-hash`. Le header `x-yengapay-event` sert à distinguer les événements, dont `payment.success`, `payout.success` et `payout.failed`. YengaPay indique au plus un webhook de décaissement par transaction et statut, tout en précisant qu’une correction tardive d’état peut générer un nouvel événement distinct. Le projet doit donc conserver son propre journal d’événements, imposer l’idempotence sur les identifiants du fournisseur et recontrôler le statut côté serveur avant d’activer un abonnement.
 

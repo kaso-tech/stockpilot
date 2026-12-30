@@ -105,7 +105,7 @@ export default function CashierSpace() {
     <BarcodeCameraDialog open={scanning} onOpenChange={setScanning} onDetected={code => {
       // Bon imprimé par le vendeur : le QR code ouvre directement l’encaissement du ticket.
       const saleId = saleIdFromTicketQr(code);
-      if (!saleId) { toast.error("Ce code n’est pas un bon de caisse StockPilot."); return; }
+      if (!saleId) { toast.error("Ce code n’est pas un bon de caisse KasoCaisse."); return; }
       const ticket = allTickets.find(item => item.id === saleId);
       if (!ticket) { toast.error("Ce ticket n’est pas dans la file : déjà payé, renvoyé au vendeur ou annulé."); return; }
       void startCheckout(ticket);

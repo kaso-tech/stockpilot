@@ -13,6 +13,6 @@ export default function VerifyEmail() {
       {!valid ? <p role="alert" className="text-sm text-destructive">Le lien est incomplet ou invalide.</p> : <Button disabled={!navigator.onLine || verify.isPending} onClick={() => verify.mutate({ token })} className="min-h-11 w-full">{verify.isPending && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}{verify.isPending ? "Vérification…" : "Confirmer mon adresse"}</Button>}
       {verify.error && <p role="alert" className="text-sm text-destructive">{verify.error.message}</p>}
     </>}
-    <Link href="/" className="inline-flex min-h-11 items-center text-sm text-primary hover:underline">Retour à StockPilot</Link>
+    <Link href="/" className="inline-flex min-h-11 items-center text-sm text-primary hover:underline">Retour à KasoCaisse</Link>
   </section></main>;
 }

@@ -16,7 +16,7 @@ describe("rétention et garde-fou de restauration", () => {
   });
 
   it("refuse une archive attribuée à une autre entreprise", () => {
-    const payload = { schemaVersion: 1 as const, source: "StockPilot" as const, exportedAt: "2026-08-23T00:00:00.000Z", companyId: 9, tables: {} };
+    const payload = { schemaVersion: 1 as const, source: "KasoCaisse" as const, exportedAt: "2026-08-23T00:00:00.000Z", companyId: 9, tables: {} };
     expect(() => assertBackupCompany(payload, 10)).toThrow("autre entreprise");
     expect(() => assertBackupCompany(payload, 9)).not.toThrow();
   });

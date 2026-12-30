@@ -1,13 +1,13 @@
 # Plan de remédiation et d’amélioration pour la production
 
-**Projet :** StockPilot Pro  
+**Projet :** KasoCaisse  
 **Date :** 27 août 2026  
 **Base de travail :** audit global du 27 août 2026  
 **Auteur :** Manus AI
 
 ## 1. Objet du plan et cible de production
 
-Ce plan transforme les constats de l’audit en une séquence de correction **exécutable, contrôlée et réversible**. L’objectif n’est pas de promettre une absence absolue d’incident — aucune application connectée ne peut l’affirmer honnêtement — mais d’atteindre un niveau de maîtrise permettant d’ouvrir StockPilot Pro à plusieurs entreprises avec des contrôles d’accès, une reprise de données, une exploitation et une qualité de service vérifiables. [1]
+Ce plan transforme les constats de l’audit en une séquence de correction **exécutable, contrôlée et réversible**. L’objectif n’est pas de promettre une absence absolue d’incident — aucune application connectée ne peut l’affirmer honnêtement — mais d’atteindre un niveau de maîtrise permettant d’ouvrir KasoCaisse à plusieurs entreprises avec des contrôles d’accès, une reprise de données, une exploitation et une qualité de service vérifiables. [1]
 
 > **Cible de sortie :** une production commerciale maîtrisée dans laquelle chaque entreprise est isolée au niveau applicatif et structurel, chaque opération critique est traçable, les sauvegardes sont restaurables, les incidents sont détectés, et les parcours métier essentiels sont validés avant chaque publication.
 
@@ -266,7 +266,7 @@ Le prochain lot recommandé est **A — dépendances et baseline sécurisée**, 
 
 ## Références
 
-[1]: ./AUDIT_GLOBAL_STOCKPILOT_2026-08-27.md "Audit global de StockPilot Pro — 27 août 2026"
+[1]: ./AUDIT_GLOBAL_KASOCAISSE_2026-08-27.md "Audit global de KasoCaisse — 27 août 2026"
 [2]: https://github.com/advisories/GHSA-gpj5-g38j-94v9 "GitHub Security Advisory — Drizzle ORM"
 [3]: ./server/companyScope.ts "Garde-fou applicatif d’isolation par entreprise"
 [4]: ./server/scheduledBackups.ts "Sauvegardes planifiées par entreprise"

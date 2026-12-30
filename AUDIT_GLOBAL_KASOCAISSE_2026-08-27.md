@@ -1,4 +1,4 @@
-# Audit global de StockPilot Pro
+# Audit global de KasoCaisse
 
 **Date :** 27 août 2026  
 **Périmètre :** code applicatif, schéma de données, migrations, automatisations, PWA/offline, contrôles qualité, interface et préparation de production.  
@@ -7,7 +7,7 @@
 
 ## Conclusion exécutive
 
-StockPilot Pro possède aujourd’hui une base produit nettement plus mature qu’un prototype : gestion de stock multi-entrepôts, ventes, POS, devis/factures, dépenses, agents, échéances, PWA, journalisation, administration SaaS et contrôle des rôles sont présents. Les contrôles de typage, la suite de tests et le build de production réussissent. Les flux hors connexion pour les ventes sont également mieux structurés que dans une application web classique, grâce au cloisonnement par utilisateur/entreprise et à l’idempotence côté serveur. [3] [5]
+KasoCaisse possède aujourd’hui une base produit nettement plus mature qu’un prototype : gestion de stock multi-entrepôts, ventes, POS, devis/factures, dépenses, agents, échéances, PWA, journalisation, administration SaaS et contrôle des rôles sont présents. Les contrôles de typage, la suite de tests et le build de production réussissent. Les flux hors connexion pour les ventes sont également mieux structurés que dans une application web classique, grâce au cloisonnement par utilisateur/entreprise et à l’idempotence côté serveur. [3] [5]
 
 > **Verdict : l’application est adaptée à un pilote commercial accompagné, mais elle ne doit pas encore être considérée comme un SaaS autonome à grande échelle.**
 
@@ -53,7 +53,7 @@ Les limites numériques, les validateurs Zod, les contrôles de rôles d’entre
 | Q-02 | **Moyen** | Le script `verify:release` vérifie seulement la racine publique et deux routes protégées. [8] | Une publication peut réussir malgré une régression sur auth, droits d’entrepôt, isolation, paiements, offline ou routes plateforme. | Étendre la recette automatisée : parcours de connexion, création/encaissement, absence de fuite inter-entreprise, flux PWA, contrôles d’upload, console plateforme et tâches planifiées. |
 | S-02 | **Moyen** | Les pièces jointes sont validées par type/taille et rangées par périmètre, mais la chaîne complète de téléchargement autorisé, expiration/révocation, analyse antimalware et conservation n’a pas été testée ici. | Exposition d’un justificatif ou d’une capture si une URL de stockage est durablement réutilisable ou si un fichier malveillant est téléchargé. | Vérifier les ACL réelles, préférer URLs présignées courtes pour la lecture, ajouter une analyse de fichiers selon le volume, fixer une politique de rétention et tester accès croisés. |
 | B-01 | **Moyen** | Le socle abonnements est administrable, mais paiement, webhook, réconciliation, facture SaaS, taxe et relance automatique ne sont pas activés. | Les ventes d’abonnements ne peuvent pas être automatisées de façon fiable ; le suivi administratif reste manuel. | Choisir un fournisseur, définir plans/droits/quotas, préparer idempotence webhook, journal de réconciliation et environnement de test avant tout encaissement réel. |
-| U-01 | **Faible à moyen** | L’interface est cohérente, sombre, professionnelle et adaptée aux écrans inspectés, mais reste visuellement générique et les vérifications d’accessibilité automatisées ne sont pas intégrées. | Moindre différenciation commerciale et risques non détectés de clavier, focus, lecteur d’écran ou contraste sur les états rares. | Définir une charte StockPilot, intégrer audits automatisés d’accessibilité, vérifier le clavier, les modales et les contrastes clair/sombre à chaque publication. |
+| U-01 | **Faible à moyen** | L’interface est cohérente, sombre, professionnelle et adaptée aux écrans inspectés, mais reste visuellement générique et les vérifications d’accessibilité automatisées ne sont pas intégrées. | Moindre différenciation commerciale et risques non détectés de clavier, focus, lecteur d’écran ou contraste sur les états rares. | Définir une charte KasoCaisse, intégrer audits automatisés d’accessibilité, vérifier le clavier, les modales et les contrastes clair/sombre à chaque publication. |
 | O-03 | **Faible à moyen** | Il n’existe pas de preuve d’une supervision centralisée de disponibilité, erreurs, performance, saturation base, job retardé ou capacité de stockage. | Détection tardive des incidents et support plus coûteux à mesure que le nombre de clients augmente. | Mettre en place métriques, logs structurés sans données sensibles, alerting, tableau de santé, rotation/rétention et procédure d’incident. |
 
 ## Incohérences et correctifs de conception à traiter

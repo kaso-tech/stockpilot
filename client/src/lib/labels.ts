@@ -73,7 +73,7 @@ export function printLabels(items: LabelItem[], format: LabelFormat, content: La
   const expanded = items.flatMap(item => Array.from({ length: Math.max(0, Math.min(500, item.copies)) }, () => item));
   if (!expanded.length) return { ok: false as const, reason: "Aucune étiquette à imprimer." };
   if (expanded.length > 2000) return { ok: false as const, reason: "2 000 étiquettes au maximum par impression." };
-  const popup = window.open("", "stockpilot-labels", "width=900,height=900");
+  const popup = window.open("", "kasocaisse-labels", "width=900,height=900");
   if (!popup) return { ok: false as const, reason: "Autorisez les fenêtres contextuelles pour imprimer les étiquettes." };
   const cells = expanded.map(item => labelHtml(item, content, formatPrice));
   let body: string;
@@ -97,7 +97,7 @@ export function printLabels(items: LabelItem[], format: LabelFormat, content: La
 }
 
 /** File d'attente d'étiquettes déposée par une autre page (réception, numéros de série) avant d'ouvrir /etiquettes. */
-const QUEUE_KEY = "stockpilot-label-queue";
+const QUEUE_KEY = "kasocaisse-label-queue";
 export function queueLabels(items: LabelItem[]) {
   sessionStorage.setItem(QUEUE_KEY, JSON.stringify(items.slice(0, 1000)));
 }

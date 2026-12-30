@@ -1,8 +1,8 @@
-# StockPilot Pro — Synchronisation et livraison du 20 novembre 2026
+# KasoCaisse — Synchronisation et livraison du 20 novembre 2026
 
 ## Source et méthode
 
-La tête de la branche de collaboration `ccr-1f2b32f0-8cxy1l` du dépôt `kaso-tech/stockpilot` a été récupérée dans `github/november-latest` et revérifiée le 20 novembre 2026 à 14:36 UTC : `52dd44a010c4e8a53cefac40395dc0935523024c`. Le `main` GitHub reste sur l’ancien commit `81833c5db13cfb89e9c015439c94e825c3928466`.
+La tête de la branche de collaboration `ccr-1f2b32f0-8cxy1l` du dépôt `kaso-tech/kasocaisse` a été récupérée dans `github/november-latest` et revérifiée le 20 novembre 2026 à 14:36 UTC : `52dd44a010c4e8a53cefac40395dc0935523024c`. Le `main` GitHub reste sur l’ancien commit `81833c5db13cfb89e9c015439c94e825c3928466`.
 
 Les nouveautés des commits `3272f92` (menu du compte et proposition de couleur par défaut) et `52dd44a` (vue d’ensemble en cinq blocs et graphique des dépenses) sont portées sélectivement sur le socle validé au checkpoint `b5ccfb22`. Une fusion globale écraserait ou supprimerait de nombreuses fonctions locales : le livrable n’est donc pas une copie brute de la branche distante ni un `pull --rebase` du `main` ancien.
 
@@ -49,6 +49,6 @@ La recette offline confirme la relecture de données déjà chargées et la stab
 
 ## Livrables et reprise
 
-Archive source : `/home/ubuntu/stockpilot-pro-latest-2026-11-20.zip`. Elle contient code, schéma, migrations, lockfile, tests, documentation de continuité et cette note, sans `.env`, secrets d’environnement détectés, base métier, objets externes, `.git`, dépendances installées ou traces de recette. L’intégrité ZIP et le SHA-256 sont contrôlés avant remise.
+Archive source : `/home/ubuntu/kasocaisse-latest-2026-11-20.zip`. Elle contient code, schéma, migrations, lockfile, tests, documentation de continuité et cette note, sans `.env`, secrets d’environnement détectés, base métier, objets externes, `.git`, dépendances installées ou traces de recette. L’intégrité ZIP et le SHA-256 sont contrôlés avant remise.
 
 Le checkpoint final est communiqué séparément dans la livraison. Il représente l’état prêt à prévisualiser et à publier depuis WebDev ; sa sauvegarde ne doit pas être confondue avec une publication. Pour reprendre, lire cette note et `RESUME_CONTINUITE_PROJET.md`, vérifier les références Git avant modification et ne pas remplacer le projet par le `main` ancien.

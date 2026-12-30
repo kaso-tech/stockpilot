@@ -2,7 +2,7 @@
 
 ## Fonctionnalités
 
-StockPilot Pro permet désormais de rechercher rapidement un réglage depuis l’index Paramètres. La rubrique Fiscalité permet à l’administrateur de définir l’activation de la TVA et un taux compris entre 0 % et 100 %. Le réglage est scoppé par entreprise.
+KasoCaisse permet désormais de rechercher rapidement un réglage depuis l’index Paramètres. La rubrique Fiscalité permet à l’administrateur de définir l’activation de la TVA et un taux compris entre 0 % et 100 %. Le réglage est scoppé par entreprise.
 
 Les factures, ventes POS, bons de commande et devis utilisent un calcul serveur commun en centimes. Le taux de TVA et le montant calculé sont enregistrés dans le document au moment de sa création afin de préserver les montants historiques même si le paramètre de l’entreprise évolue ensuite. Les frais de livraison sont également enregistrés en centimes et intégrés au total TTC.
 

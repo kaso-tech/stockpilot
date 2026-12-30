@@ -68,7 +68,7 @@ const requireActiveCompany = t.middleware(async opts => {
   // règles métier isolées. En production, le client Drizzle expose toujours
   // select et le contrôle de suspension est donc systématiquement appliqué.
   const company = db && typeof (db as any).select === "function" ? (await db.select({ status: companies.platformStatus }).from(companies).where(and(eq(companies.id, companyId))).limit(1))[0] : null;
-  if (company?.status === "suspended") throw new TRPCError({ code: "FORBIDDEN", message: "Cette entreprise est temporairement suspendue. Contactez le support StockPilot." });
+  if (company?.status === "suspended") throw new TRPCError({ code: "FORBIDDEN", message: "Cette entreprise est temporairement suspendue. Contactez le support KasoCaisse." });
 
   // Montants des messages du serveur dans la monnaie de l'entreprise (voir companyCurrency.ts).
   return runWithCurrency(await cachedCompanyCurrency(db, companyId), () => next({ ctx: { ...ctx, user: { ...user, companyId } } }));

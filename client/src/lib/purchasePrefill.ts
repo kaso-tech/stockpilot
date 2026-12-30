@@ -1,6 +1,6 @@
 /** Bon de commande prérempli depuis une autre page (quantités conseillées…), transmis par la session du navigateur. */
 export type PurchasePrefill = { warehouseId: number | null; /** Fournisseur imposé ; sinon le fournisseur habituel des produits. */ supplierId?: number | null; lines: Array<{ productId: number; quantity: number }>; notes?: string; createdAt: number };
-const KEY = "stockpilot-purchase-prefill";
+const KEY = "kasocaisse-purchase-prefill";
 
 export function savePurchasePrefill(prefill: Omit<PurchasePrefill, "createdAt">) {
   try { sessionStorage.setItem(KEY, JSON.stringify({ ...prefill, createdAt: Date.now() })); return true; } catch { return false; }

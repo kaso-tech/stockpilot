@@ -39,5 +39,5 @@ test("une session refusée par le serveur n'est jamais reprise hors connexion", 
   await mockApi(page, "admin", false);
   await page.goto("/");
   await expect(page.getByText("Accédez à votre espace")).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem("stockpilot-offline-session"))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("kasocaisse-offline-session"))).toBeNull();
 });

@@ -19,7 +19,7 @@ type ActiveWarehouseContextValue = {
 const ActiveWarehouseContext = createContext<ActiveWarehouseContextValue | undefined>(undefined);
 
 function storageKey(user: { id: number; companyId: number | null }) {
-  return Number.isInteger(user.companyId) && Number(user.companyId) > 0 ? `stockpilot-active-warehouse:company:${user.companyId}:user:${user.id}` : null;
+  return Number.isInteger(user.companyId) && Number(user.companyId) > 0 ? `kasocaisse-active-warehouse:company:${user.companyId}:user:${user.id}` : null;
 }
 
 function readStoredWarehouse(user: { id: number; companyId: number | null }) {

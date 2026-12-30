@@ -3,7 +3,7 @@ import { getSessionCookieOptions } from "./_core/cookies";
 
 describe("cookies de session OAuth", () => {
   it("conserve Secure et SameSite=None sur un domaine publié derrière un proxy", () => {
-    const options = getSessionCookieOptions({ protocol: "http", hostname: "stockpilot-gpaoheuz.manus.space", headers: {} } as never);
+    const options = getSessionCookieOptions({ protocol: "http", hostname: "kasocaisse-gpaoheuz.manus.space", headers: {} } as never);
     expect(options).toMatchObject({ secure: true, sameSite: "none", httpOnly: true, path: "/" });
   });
 

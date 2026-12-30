@@ -3,7 +3,7 @@
 // l'entreprise, qui servent à retrouver les données gardées pour ce compte.
 // Elle n'est reprise que si le serveur est injoignable, jamais s'il refuse la session.
 
-const KEY = "stockpilot-offline-session";
+const KEY = "kasocaisse-offline-session";
 export const OFFLINE_SESSION_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 14;
 
 export type OfflineSessionUser = { id: number; companyId: number | null; role: string; name?: string | null; email?: string | null; [key: string]: unknown };

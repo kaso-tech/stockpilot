@@ -170,12 +170,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <Boxes className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-lg font-semibold tracking-tight">StockPilot</p>
+              <p className="text-lg font-semibold tracking-tight">KasoCaisse</p>
               <p className="text-xs text-muted-foreground">Operations workspace</p>
             </div>
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">{authMode === "login" ? "Accédez à votre espace commercial" : "Créez votre entreprise"}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{authMode === "login" ? "Saisissez le code de votre entreprise, votre e-mail ou identifiant et votre mot de passe." : "Créez le premier compte administrateur de votre espace StockPilot."}</p>
+          <p className="mt-2 text-sm text-muted-foreground">{authMode === "login" ? "Saisissez le code de votre entreprise, votre e-mail ou identifiant et votre mot de passe." : "Créez le premier compte administrateur de votre espace KasoCaisse."}</p>
           {authMode === "login" && <LoginForm companyCode={companyCode} codeRemembered={codeRemembered} onCompanyCodeChange={value => setCompanyCode(normalizeCompanyCodeInput(value))} onChangeCompany={() => { setCodeRemembered(false); setCompanyCode(""); storeCompanyCode(null); }} email={email} password={password} rememberMe={rememberMe} pending={passwordLogin.isPending} error={passwordLogin.error?.message} onEmailChange={setEmail} onPasswordChange={setPassword} onRememberMeChange={setRememberMe} onSubmit={() => passwordLogin.mutate({ companyCode: companyCode || undefined, email, password, rememberMe })} onRegister={() => setPublicLocation("/inscription")} />}
           {authMode === "register" && <RegistrationForm companyName={companyName} companyCountry={companyCountry} onCompanyCountryChange={setCompanyCountry} administratorName={administratorName} email={email} password={password} passwordConfirmation={passwordConfirmation} rememberMe={rememberMe} emailLooksValid={emailLooksValid} emailAvailability={emailAvailability.data?.available} emailChecking={emailAvailability.isFetching || (emailLooksValid && emailToCheck !== email.trim().toLowerCase())} pending={registerCompany.isPending} error={registerCompany.error?.message} onCompanyNameChange={setCompanyName} onAdministratorNameChange={setAdministratorName} onEmailChange={setEmail} onPasswordChange={setPassword} onPasswordConfirmationChange={setPasswordConfirmation} onRememberMeChange={setRememberMe} onSubmit={() => registerCompany.mutate({ companyName, companyCountry, administratorName, email, password, rememberMe })} onBack={() => setPublicLocation("/")} />}
           <div className="hidden">
@@ -361,7 +361,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             </span>
             {!isCollapsed && (
               <span className="min-w-0">
-                <span className="block truncate text-sm font-semibold tracking-tight text-foreground">StockPilot</span>
+                <span className="block truncate text-sm font-semibold tracking-tight text-foreground">KasoCaisse</span>
                 <span className="block truncate text-[10px] font-medium uppercase tracking-[0.16em] text-primary/80">B2B Operations</span>
               </span>
             )}
@@ -430,7 +430,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         <main key={currency} className={`min-h-screen bg-background p-3 sm:p-5 lg:p-6 ${showMobileNav ? MOBILE_NAV_PADDING : ""}`}>{/* Contenu de chaque page en fondu, avec une légère montée. */}<OfflineBanner /><PlanBanner /><div key={location} className="animate-enter">{children}</div></main>
       </SidebarInset>
       {isMobile && <MobileBottomNav tabs={mobileNav.tabs} center={mobileNav.center} />}
-      <CommandDialog open={navigationOpen} onOpenChange={setNavigationOpen} title="Rechercher dans StockPilot" description="Accéder à une page autorisée dans votre espace." className="sm:max-w-xl">
+      <CommandDialog open={navigationOpen} onOpenChange={setNavigationOpen} title="Rechercher dans KasoCaisse" description="Accéder à une page autorisée dans votre espace." className="sm:max-w-xl">
         <CommandInput placeholder="Rechercher une page…" />
         <CommandList className="max-h-[min(60vh,420px)] p-2">
           <CommandEmpty>Aucune page trouvée.</CommandEmpty>

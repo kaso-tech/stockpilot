@@ -178,8 +178,8 @@ export const customerRemindersRouter = router({
       try {
         const sessionToken = parseCookie(ctx.req.headers.cookie ?? "")[COOKIE_NAME] ?? "";
         let taskUid = current.scheduleCronTaskUid; let nextAt: string | null = null;
-        if (wantSchedule && taskUid) nextAt = (await updateHeartbeatJob(taskUid, { cron: cronFor(sendHour), path: "/api/scheduled/customer-reminders", method: "POST", payload: { companyId: ctx.user.companyId }, description: "Relances clients StockPilot", enable: true }, sessionToken)).nextExecutionAt ?? null;
-        else if (wantSchedule) { const job = await createHeartbeatJob({ name: `stockpilot-customer-reminders-${ctx.user.companyId}`, cron: cronFor(sendHour), path: "/api/scheduled/customer-reminders", method: "POST", payload: { companyId: ctx.user.companyId }, description: "Relances clients StockPilot" }, sessionToken); taskUid = job.taskUid; nextAt = job.nextExecutionAt ?? null; }
+        if (wantSchedule && taskUid) nextAt = (await updateHeartbeatJob(taskUid, { cron: cronFor(sendHour), path: "/api/scheduled/customer-reminders", method: "POST", payload: { companyId: ctx.user.companyId }, description: "Relances clients KasoCaisse", enable: true }, sessionToken)).nextExecutionAt ?? null;
+        else if (wantSchedule) { const job = await createHeartbeatJob({ name: `kasocaisse-customer-reminders-${ctx.user.companyId}`, cron: cronFor(sendHour), path: "/api/scheduled/customer-reminders", method: "POST", payload: { companyId: ctx.user.companyId }, description: "Relances clients KasoCaisse" }, sessionToken); taskUid = job.taskUid; nextAt = job.nextExecutionAt ?? null; }
         else if (taskUid) await updateHeartbeatJob(taskUid, { enable: false }, sessionToken);
         await db.update(customerReminderSettings).set({ scheduleCronTaskUid: taskUid, scheduleNextAt: nextAt ? new Date(nextAt) : null }).where(companyScope(customerReminderSettings.companyId, ctx.user.companyId));
       } catch (error) {

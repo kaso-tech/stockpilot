@@ -35,7 +35,7 @@ export default function SubscriptionBilling() {
       const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `stockpilot-export-${payload.companyId}-${payload.exportedAt.slice(0, 10)}.json`;
+      anchor.download = `kasocaisse-export-${payload.companyId}-${payload.exportedAt.slice(0, 10)}.json`;
       anchor.click();
       URL.revokeObjectURL(url);
       toast.success("Export JSON prêt. Les identifiants et secrets ont été exclus.");

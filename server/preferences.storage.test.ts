@@ -11,9 +11,9 @@ describe("persistance des préférences", () => {
   it("conserve les choix valides de thème et de devise après relecture", () => {
     const storage = memoryStorage();
     writePreference(storage as Storage, "theme", "light");
-    writePreference(storage as Storage, "stockpilot_currency", "USD");
+    writePreference(storage as Storage, "kasocaisse_currency", "USD");
     expect(readPreference(storage as Storage, "theme", ["light", "dark"], "dark")).toBe("light");
-    expect(readPreference(storage as Storage, "stockpilot_currency", ["USD", "EUR", "XOF"], "XOF")).toBe("USD");
+    expect(readPreference(storage as Storage, "kasocaisse_currency", ["USD", "EUR", "XOF"], "XOF")).toBe("USD");
   });
 
   it("écarte les préférences inconnues au profit de valeurs sûres", () => {

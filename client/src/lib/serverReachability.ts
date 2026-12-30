@@ -3,8 +3,8 @@
 // portail captif) : chaque requête qui échoue sans réponse bascule l'application hors
 // connexion, et une sonde vérifie régulièrement le retour du serveur.
 
-export const SERVER_REACHABILITY_EVENT = "stockpilot-server-reachability";
-export const SERVER_UNAVAILABLE_MESSAGE = "Le serveur StockPilot est momentanément indisponible. Réessayez dans quelques instants ; vos données locales restent disponibles hors connexion.";
+export const SERVER_REACHABILITY_EVENT = "kasocaisse-server-reachability";
+export const SERVER_UNAVAILABLE_MESSAGE = "Le serveur KasoCaisse est momentanément indisponible. Réessayez dans quelques instants ; vos données locales restent disponibles hors connexion.";
 
 export class ServerUnavailableError extends Error {
   constructor() {

@@ -19,8 +19,8 @@ export function OfflineBanner() {
   useEffect(() => {
     const read = () => setPreparedAt(user && typeof user.companyId === "number" && activeWarehouseId ? readOfflineDataPreparedAt({ companyId: user.companyId, userId: user.id, warehouseId: activeWarehouseId }) : null);
     read();
-    window.addEventListener("stockpilot-offline-prepared", read);
-    return () => window.removeEventListener("stockpilot-offline-prepared", read);
+    window.addEventListener("kasocaisse-offline-prepared", read);
+    return () => window.removeEventListener("kasocaisse-offline-prepared", read);
   }, [user?.id, user?.companyId, activeWarehouseId]);
   if (isOnline && !offlineSession) return null;
   return (

@@ -4,7 +4,7 @@ import { DEFAULT_PHONE_COUNTRY, OTHER_PHONE_COUNTRY, countryByCode, flag, format
 import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-const LAST_COUNTRY_KEY = "stockpilot-phone-country";
+const LAST_COUNTRY_KEY = "kasocaisse-phone-country";
 
 /** Pays proposé par défaut : celui du téléphone de l'entreprise, sinon le dernier choisi, sinon le pays de l'entreprise. */
 function useDefaultPhoneCountry() {

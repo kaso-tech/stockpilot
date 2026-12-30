@@ -5,7 +5,7 @@ import { getDb } from "../server/db";
 import { sdk } from "../server/_core/sdk";
 import { COOKIE_NAME } from "../shared/const";
 
-const baseUrl = process.env.STOCKPILOT_E2E_BASE_URL || "http://localhost:3000";
+const baseUrl = process.env.KASOCAISSE_E2E_BASE_URL || "http://localhost:3000";
 const db = await getDb();
 if (!db) throw new Error("Base de données indisponible pour le parcours réel.");
 const admin = (await db.select().from(users).where(eq(users.role, "admin")).orderBy(desc(users.id)).limit(1))[0];
@@ -19,7 +19,7 @@ const page = await context.newPage();
 await page.goto(`${baseUrl}/sauvegardes`, { waitUntil: "domcontentloaded" });
 await page.getByRole("heading", { name: "Sauvegardes" }).waitFor();
 await page.getByRole("button", { name: "Sauvegarder maintenant" }).click();
-await page.getByText(/stockpilot-backup-.*\.json/).first().waitFor({ timeout: 60_000 });
+await page.getByText(/kasocaisse-backup-.*\.json/).first().waitFor({ timeout: 60_000 });
 const popup = await Promise.race([page.waitForEvent("popup"), page.getByRole("button", { name: "Télécharger" }).click().then(() => null)]);
 if (popup) await popup.close();
 await page.getByRole("button", { name: "Enregistrer la planification" }).click();

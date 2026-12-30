@@ -32,7 +32,7 @@ export function voucherBlockHtml(voucher: PrintableVoucher) {
 
 /** Bon d'avoir seul (réimpression, retour, geste commercial). La fenêtre doit être ouverte pendant le clic. */
 export function printVoucher(voucher: PrintableVoucher, identity: { companyName?: string | null; companyPhone?: string | null; ticketWidthMm?: "58" | "80" | null } | undefined, popup: Window | null) {
-  const target = popup && !popup.closed ? popup : window.open("", "stockpilot-voucher", "width=420,height=640");
+  const target = popup && !popup.closed ? popup : window.open("", "kasocaisse-voucher", "width=420,height=640");
   if (!target) return false;
   const width = identity?.ticketWidthMm || "80";
   target.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Avoir ${escapeHtml(voucher.code)}</title><style>@page{size:${width}mm auto;margin:0}*{box-sizing:border-box}body{width:${width}mm;margin:0 auto;padding:6mm 5mm;font-family:Arial,sans-serif;color:#14213d;font-size:11px;text-align:center}</style></head><body>

@@ -441,7 +441,7 @@ export const appRouter = router({
           const token = await issuePasswordResetToken(db, account.id);
           const link = `${appUrl(ctx.req)}/reinitialiser-mot-de-passe?token=${encodeURIComponent(token)}`;
           const companyLine = account.companyName ? `Entreprise : ${account.companyName}${account.companyCode ? ` (code ${account.companyCode})` : ""}\n\n` : "";
-          await sendMail({ to: account.email, subject: `Réinitialisation de votre mot de passe StockPilot${account.companyName ? ` — ${account.companyName}` : ""}`, text: `${companyLine}Pour choisir un nouveau mot de passe, ouvrez ce lien valable une heure : ${link}\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.` });
+          await sendMail({ to: account.email, subject: `Réinitialisation de votre mot de passe KasoCaisse${account.companyName ? ` — ${account.companyName}` : ""}`, text: `${companyLine}Pour choisir un nouveau mot de passe, ouvrez ce lien valable une heure : ${link}\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.` });
         }
       }
       return { success: true } as const;

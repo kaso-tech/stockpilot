@@ -31,7 +31,7 @@ export function formatQueueNumber(value: number | null | undefined) {
   return value ? String(value).padStart(3, "0") : "—";
 }
 
-/** Alertes de l'appareil (barre de notifications) : utiles quand StockPilot est réduit ou dans un autre onglet. */
+/** Alertes de l'appareil (barre de notifications) : utiles quand KasoCaisse est réduit ou dans un autre onglet. */
 export function deviceAlertsSupported() {
   return typeof window !== "undefined" && "Notification" in window;
 }

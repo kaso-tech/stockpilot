@@ -5,9 +5,9 @@ import { useEffect, useState } from "react";
 type VatRate = { id: number; label: string; rateBasisPoints: number };
 
 function publishVatChoice(applyVat: boolean, rateBasisPoints: number) {
-  sessionStorage.setItem("stockpilot-vat-choice", String(applyVat));
-  sessionStorage.setItem("stockpilot-vat-rate", String(rateBasisPoints));
-  window.dispatchEvent(new Event("stockpilot-vat-choice-change"));
+  sessionStorage.setItem("kasocaisse-vat-choice", String(applyVat));
+  sessionStorage.setItem("kasocaisse-vat-rate", String(rateBasisPoints));
+  window.dispatchEvent(new Event("kasocaisse-vat-choice-change"));
 }
 
 export function DocumentVatRateSelector({ rates, defaultRateBasisPoints, canToggle }: { rates: VatRate[]; defaultRateBasisPoints: number; canToggle: boolean }) {

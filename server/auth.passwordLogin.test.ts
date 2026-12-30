@@ -12,7 +12,7 @@ const mockedGetDb = vi.mocked(getDb);
 function publicContext(cookies: Array<{ name: string; value: string; options: Record<string, unknown> }>) {
   return {
     user: null,
-    req: { protocol: "https", hostname: "stockpilot-gpaoheuz.manus.space", headers: {} },
+    req: { protocol: "https", hostname: "kasocaisse-gpaoheuz.manus.space", headers: {} },
     res: { cookie: (name: string, value: string, options: Record<string, unknown>) => cookies.push({ name, value, options }) },
   } as never;
 }

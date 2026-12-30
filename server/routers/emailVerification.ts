@@ -28,7 +28,7 @@ export const emailVerificationRouter = router({
       await tx.insert(authTokens).values({ userId: row.id, type: "email_verification", tokenHash: hash(token), emailHash: hash(row.emailNormalized), expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) });
       return row;
     });
-    const result = await sendMail({ to: account.email!, subject: "Confirmez votre adresse StockPilot", text: `Confirmez votre adresse avec ce lien valable 24 heures : ${origin}/verifier-email?token=${encodeURIComponent(token)}\nSi vous n’êtes pas à l’origine de cette demande, ignorez-la. Votre accès actuel n’est pas bloqué.` });
+    const result = await sendMail({ to: account.email!, subject: "Confirmez votre adresse KasoCaisse", text: `Confirmez votre adresse avec ce lien valable 24 heures : ${origin}/verifier-email?token=${encodeURIComponent(token)}\nSi vous n’êtes pas à l’origine de cette demande, ignorez-la. Votre accès actuel n’est pas bloqué.` });
     if (!result.delivered) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "L’e-mail n’a pas pu être envoyé. Réessayez plus tard." });
     return { success: true };
   }),

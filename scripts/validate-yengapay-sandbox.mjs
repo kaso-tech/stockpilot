@@ -13,7 +13,7 @@ const response = await fetch(`https://api.yengapay.com/api/v1/groups/${organizat
     paymentAmount: 1000,
     reference: `SP-SANDBOX-CHECK-${randomUUID()}`,
     apiEnv: "test",
-    articles: [{ title: "Vérification StockPilot", description: "Validation technique SANDBOX", price: 1000 }],
+    articles: [{ title: "Vérification KasoCaisse", description: "Validation technique SANDBOX", price: 1000 }],
   }),
 });
 const payload = await response.json().catch(() => null);

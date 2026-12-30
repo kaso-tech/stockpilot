@@ -199,7 +199,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const queueFoodDaySettlement = useCallback((input: OfflineFoodDayInput) => { queueOther({ type: "food_day_settlement", input }); }, [queueOther]);
 
   // Clients créés hors connexion : correspondance identifiant provisoire → définitif, gardée par périmètre.
-  const customerMapKey = scopeKey ? `stockpilot-offline-customers:${scopeKey}` : null;
+  const customerMapKey = scopeKey ? `kasocaisse-offline-customers:${scopeKey}` : null;
   const readCustomerMap = useCallback((): Record<string, number> => { try { return customerMapKey ? JSON.parse(localStorage.getItem(customerMapKey) ?? "{}") : {}; } catch { return {}; } }, [customerMapKey]);
   const rememberCustomer = useCallback((tempId: number, realId: number) => { if (!customerMapKey) return; try { localStorage.setItem(customerMapKey, JSON.stringify({ ...readCustomerMap(), [String(tempId)]: realId })); } catch { /* sans effet */ } }, [customerMapKey, readCustomerMap]);
 
@@ -268,14 +268,14 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     let synced = 0;
     for (const item of queue) if (await syncOperation(item)) synced += 1;
     await reportSyncHealth();
-    if (synced) { window.dispatchEvent(new Event("stockpilot-offline-sync")); toast.success(`${synced} opération${synced > 1 ? "s" : ""} synchronisée${synced > 1 ? "s" : ""}.`); }
+    if (synced) { window.dispatchEvent(new Event("kasocaisse-offline-sync")); toast.success(`${synced} opération${synced > 1 ? "s" : ""} synchronisée${synced > 1 ? "s" : ""}.`); }
   }), [offlineScope?.warehouseId, reportSyncHealth, syncOperation, user]);
 
   const retryOperation = useCallback((operationId: string) => syncSingleFlightRef.current(async () => {
     const item = offlineScope ? salesRef.current.find(record => record.id === operationId && belongsToOfflineScope(record, offlineScope) && record.draft.warehouseId === offlineScope.warehouseId) : undefined;
     if (!item) { toast.error("Cette opération n’est plus disponible."); return; }
     if (!navigator.onLine || !(await probeServer())) { toast.error("Serveur injoignable : reconnectez-vous avant de relancer la synchronisation."); return; }
-    if (await syncOperation(item)) { window.dispatchEvent(new Event("stockpilot-offline-sync")); toast.success("Synchronisation relancée avec succès."); }
+    if (await syncOperation(item)) { window.dispatchEvent(new Event("kasocaisse-offline-sync")); toast.success("Synchronisation relancée avec succès."); }
   }), [offlineScope?.warehouseId, syncOperation, user]);
 
   useEffect(() => {

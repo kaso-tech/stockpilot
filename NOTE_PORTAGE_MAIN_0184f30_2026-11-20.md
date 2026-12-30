@@ -1,10 +1,10 @@
-# StockPilot Pro — Portage sélectif de GitHub main `0184f30`
+# KasoCaisse — Portage sélectif de GitHub main `0184f30`
 
 **Livraison :** 20 novembre 2026. **Socle préservé :** checkpoint `651bd0f9` sur `integrate/github-latest-2026-11-13`.
 
 ## 1. Décision et source
 
-L’utilisateur a corrigé son choix initial de remplacement intégral et demandé de reprendre l’intégration sélective recommandée. Le code StockPilot livré précédemment est donc conservé. La tête `refs/heads/main` du dépôt GitHub `kaso-tech/stockpilot` a été revérifiée le 20 novembre à 20:20 UTC : `0184f30428349de4629a04948142f1548c7fdbd2`.
+L’utilisateur a corrigé son choix initial de remplacement intégral et demandé de reprendre l’intégration sélective recommandée. Le code KasoCaisse livré précédemment est donc conservé. La tête `refs/heads/main` du dépôt GitHub `kaso-tech/kasocaisse` a été revérifiée le 20 novembre à 20:20 UTC : `0184f30428349de4629a04948142f1548c7fdbd2`.
 
 Le remote interne `origin` n’a pas été modifié et reste inaccessible depuis ce terminal. La source GitHub est disponible séparément sous `github`. Aucun succès de `git pull origin main`, fusion globale, push GitHub ou publication du domaine n’est revendiqué. Le checkpoint WebDev de cette livraison est communiqué séparément dans le message final.
 
@@ -62,6 +62,6 @@ Les anciens diagnostics du watcher ou journaux de serveur ne sont pas les résul
 
 ## 6. Livraison et reprise
 
-Archive source : `/home/ubuntu/stockpilot-pro-selective-0184f30-2026-11-20.zip`. Elle contient le code actuel préservé, le portage, le lockfile, les tests, l’historique de migrations et la continuité, mais aucun `.env`, secret d’environnement détecté, fichier de base métier, dépendance installée, `.git`, build ou trace de recette. Le CRC ZIP et le SHA-256 sont vérifiés avant remise. Ce ZIP n’est pas une sauvegarde de base, d’objets externes ou des files IndexedDB des appareils.
+Archive source : `/home/ubuntu/kasocaisse-selective-0184f30-2026-11-20.zip`. Elle contient le code actuel préservé, le portage, le lockfile, les tests, l’historique de migrations et la continuité, mais aucun `.env`, secret d’environnement détecté, fichier de base métier, dépendance installée, `.git`, build ou trace de recette. Le CRC ZIP et le SHA-256 sont vérifiés avant remise. Ce ZIP n’est pas une sauvegarde de base, d’objets externes ou des files IndexedDB des appareils.
 
 Pour reprendre : lire cette note puis `RESUME_CONTINUITE_PROJET.md`, vérifier le dernier commit et la branche de travail avant modification collaborative. Ne pas faire un remplacement ou un merge brut de `main` sous prétexte qu’il pointe sur `0184f30`. La publication éventuelle est une étape séparée du checkpoint ; SMTP, S3 externes, prérequis commerciaux et tâches YengaPay ouvertes restent à traiter selon les décisions antérieures.

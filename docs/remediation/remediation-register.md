@@ -1,4 +1,4 @@
-# Registre de remédiation StockPilot Pro
+# Registre de remédiation KasoCaisse
 
 **Révision de référence :** `32cb362`  
 **Statut initial :** tous les constats sont ouverts; le Lot 1 établit le suivi et le harnais.  

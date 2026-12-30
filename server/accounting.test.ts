@@ -32,7 +32,7 @@ describe("journaux comptables", () => {
     expect(csv).toContain("Montant (FCFA)");
     expect(csv.startsWith("\uFEFF")).toBe(true);
   });
-  it("conserve la convention interne de montant StockPilot sans modifier les valeurs sources", () => {
+  it("conserve la convention interne de montant KasoCaisse sans modifier les valeurs sources", () => {
     const csv = paymentsJournalCsv([{ ...payment, amountCents: 100_000 }], dayOf);
     expect(csv).toContain("1000,00");
     expect(payment.amountCents).toBe(100_000);

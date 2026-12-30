@@ -41,8 +41,8 @@ describe("sauvegarde locale intégrée", () => {
     const archive = await createBackupSnapshot(7, "manual", 12);
 
     expect(archive.id).toBe(42);
-    expect(archive.filename).toMatch(/^stockpilot-backup-/);
-    expect(archive.payload.source).toBe("StockPilot");
+    expect(archive.filename).toMatch(/^kasocaisse-backup-/);
+    expect(archive.payload.source).toBe("KasoCaisse");
     expect(archive.payload.companyId).toBe(12);
     expect(db.where).toHaveBeenCalled();
     expect(storagePutMock).toHaveBeenCalledWith(expect.stringContaining("backups/"), expect.any(Buffer), "application/json");
@@ -58,7 +58,7 @@ describe("sauvegarde locale intégrée", () => {
     const db = { transaction: vi.fn(async (callback: (transaction: typeof tx) => Promise<void>) => callback(tx)), insert: vi.fn(() => ({ values: auditValues })) };
     getDbMock.mockResolvedValue(db);
 
-    const result = await restoreBackupPayload({ schemaVersion: 1, source: "StockPilot", exportedAt: "2026-08-21T00:00:00.000Z", companyId: 12, tables: { products: [{ id: 1, companyId: 12, name: "Produit" }], sales: [] } }, 7, 12);
+    const result = await restoreBackupPayload({ schemaVersion: 1, source: "KasoCaisse", exportedAt: "2026-08-21T00:00:00.000Z", companyId: 12, tables: { products: [{ id: 1, companyId: 12, name: "Produit" }], sales: [] } }, 7, 12);
 
     expect(result.restoredCount).toBe(1);
     expect(deleteMock).toHaveBeenCalled();

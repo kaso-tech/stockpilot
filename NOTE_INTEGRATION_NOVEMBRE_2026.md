@@ -1,7 +1,7 @@
-# StockPilot Pro — Intégration des nouveautés GitHub de novembre
+# KasoCaisse — Intégration des nouveautés GitHub de novembre
 
 **Date :** 12 novembre 2026
-**Source examinée :** `kaso-tech/stockpilot`, branche `ccr-1f2b32f0-8cxy1l`, commit `ef4ac6d793228475c3ce64653f96134af95328f1`
+**Source examinée :** `kaso-tech/kasocaisse`, branche `ccr-1f2b32f0-8cxy1l`, commit `ef4ac6d793228475c3ce64653f96134af95328f1`
 **Socle préservé :** checkpoint `abc48e5e` ; correction d’installation préalable `4cc686f9`
 **Méthode :** portage sélectif sur le projet existant. Les essais de fusion/rebase ont été annulés ; aucune restauration de l’ancienne branche `main` GitHub n’a été effectuée.
 

@@ -11,11 +11,11 @@ suite("lien signé réel de sauvegarde (requires Forge storage)", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("demande au stockage un lien signé pour une archive persistée", async () => {
-    const archive = { id: 41, storageKey: "backups/stockpilot-integration-download.json" };
+    const archive = { id: 41, storageKey: "backups/kasocaisse-integration-download.json" };
     const db = { select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn().mockResolvedValue([archive]) })) })) })) };
     getDbMock.mockResolvedValue(db);
     const url = await getBackupDownloadUrl(41, 1);
     expect(url).toMatch(/^https?:\/\//);
-    expect(url).toContain("stockpilot-integration-download");
+    expect(url).toContain("kasocaisse-integration-download");
   });
 });

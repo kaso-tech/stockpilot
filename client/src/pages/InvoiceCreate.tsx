@@ -159,7 +159,7 @@ export default function InvoiceCreate({
   }, [customers, prefilledCustomerId]);
   useEffect(() => {
     if (documentType !== "invoice" || ticketConversionApplied.current || !products.length) return;
-    const raw = sessionStorage.getItem("stockpilot-ticket-to-invoice");
+    const raw = sessionStorage.getItem("kasocaisse-ticket-to-invoice");
     if (!raw) return;
     try {
       const prefill = parseTicketInvoicePrefill(raw);
@@ -174,11 +174,11 @@ export default function InvoiceCreate({
       if (prefill.customerId && customers.some(customer => customer.id === prefill.customerId)) setCustomerId(String(prefill.customerId));
       if (prefill.salesAgentId) setSalesAgentId(String(prefill.salesAgentId));
       if (prefill.cashierId) setCashierId(String(prefill.cashierId));
-      sessionStorage.removeItem("stockpilot-ticket-to-invoice");
+      sessionStorage.removeItem("kasocaisse-ticket-to-invoice");
       ticketConversionApplied.current = true;
       toast.success("Ticket converti en brouillon de facture.");
     } catch {
-      sessionStorage.removeItem("stockpilot-ticket-to-invoice");
+      sessionStorage.removeItem("kasocaisse-ticket-to-invoice");
     }
   }, [customers, documentType, products]);
   const customer = customers.find(item => item.id === Number(customerId));
@@ -212,10 +212,10 @@ export default function InvoiceCreate({
   }, [customer?.address, customerContext?.deliveryAddress, customerId]);
   useEffect(() => {
     const refreshVatChoice = () => setVatChoiceRevision(current => current + 1);
-    window.addEventListener("stockpilot-vat-choice-change", refreshVatChoice);
+    window.addEventListener("kasocaisse-vat-choice-change", refreshVatChoice);
     return () =>
       window.removeEventListener(
-        "stockpilot-vat-choice-change",
+        "kasocaisse-vat-choice-change",
         refreshVatChoice
       );
   }, []);
@@ -298,8 +298,8 @@ export default function InvoiceCreate({
   const invoiceDiscountCents = manualInvoiceDiscountCents + loyaltyDiscountCents;
   const taxableSubtotalCents = lineNetCents - invoiceDiscountCents;
   const sellerCanToggleVat = user?.role !== "seller" || Boolean(settings?.sellerCanToggleVat);
-  const applyVat = settings?.vatEnabled && (sellerCanToggleVat ? sessionStorage.getItem("stockpilot-vat-choice") !== "false" : true);
-  const storedVatRate = Number(sessionStorage.getItem("stockpilot-vat-rate"));
+  const applyVat = settings?.vatEnabled && (sellerCanToggleVat ? sessionStorage.getItem("kasocaisse-vat-choice") !== "false" : true);
+  const storedVatRate = Number(sessionStorage.getItem("kasocaisse-vat-rate"));
   const selectedPresetRate = vatRatePresets.find(
     rate => rate.rateBasisPoints === storedVatRate
   )?.rateBasisPoints;

@@ -52,7 +52,7 @@ const restoreDeleteOrder = [...snapshotSources].reverse();
 export type BackupPayload = {
   schemaVersion: 1;
   exportedAt: string;
-  source: "StockPilot";
+  source: "KasoCaisse";
   companyId: number;
   tables: Record<string, unknown[]>;
 };
@@ -133,7 +133,7 @@ function requireBackupCompanyId(companyId: number | null | undefined): number {
 }
 
 function backupFilename(now = new Date()) {
-  return `stockpilot-backup-${now.toISOString().replace(/[:.]/g, "-")}.json`;
+  return `kasocaisse-backup-${now.toISOString().replace(/[:.]/g, "-")}.json`;
 }
 
 export function backupContentSha256(content: string | Buffer) {
@@ -220,7 +220,7 @@ export async function exportCompanyData(companyId: number | null) {
   return {
     schemaVersion: 1 as const,
     exportedAt: new Date().toISOString(),
-    source: "StockPilot" as const,
+    source: "KasoCaisse" as const,
     companyId: scopedCompanyId,
     tables,
   };
@@ -241,7 +241,7 @@ export async function previewCompanyDeletion(companyId: number | null) {
 }
 
 async function persistSnapshot(db: any, actorUserId: number | null, trigger: Trigger, companyId: number, tables: Record<string, unknown[]>) {
-  const payload: BackupPayload = { schemaVersion: 1, exportedAt: new Date().toISOString(), source: "StockPilot", companyId, tables };
+  const payload: BackupPayload = { schemaVersion: 1, exportedAt: new Date().toISOString(), source: "KasoCaisse", companyId, tables };
   const content = JSON.stringify(payload, null, 2);
   const buffer = Buffer.from(content, "utf8");
   const filename = backupFilename();
@@ -356,9 +356,11 @@ export async function runBackupWithStatus(actorUserId: number | null, trigger: T
   }
 }
 
+/** Sauvegardes faites avant le changement de nom : toujours restaurables. */
+const LEGACY_BACKUP_SOURCE = "StockPilot";
 export function parseBackupPayload(dataUrl: string): BackupPayload {
   const match = dataUrl.match(/^data:application\/json;base64,([A-Za-z0-9+/=]+)$/);
-  if (!match) throw new Error("Le fichier de sauvegarde doit être un JSON StockPilot valide.");
+  if (!match) throw new Error("Le fichier de sauvegarde doit être un JSON KasoCaisse valide.");
   let payload: unknown;
   try {
     const content = Buffer.from(match[1], "base64").toString("utf8");
@@ -366,7 +368,7 @@ export function parseBackupPayload(dataUrl: string): BackupPayload {
   } catch {
     throw new Error("Le fichier de sauvegarde contient un JSON invalide.");
   }
-  if (!isRecord(payload) || payload.schemaVersion !== 1 || payload.source !== "StockPilot" || typeof payload.exportedAt !== "string" || !Number.isInteger(payload.companyId) || Number(payload.companyId) <= 0) {
+  if (!isRecord(payload) || payload.schemaVersion !== 1 || (payload.source !== "KasoCaisse" && payload.source !== LEGACY_BACKUP_SOURCE) || typeof payload.exportedAt !== "string" || !Number.isInteger(payload.companyId) || Number(payload.companyId) <= 0) {
     throw new Error("La structure de la sauvegarde est invalide ou non prise en charge.");
   }
   const companyId = requireBackupCompanyId(typeof payload.companyId === "number" ? payload.companyId : null);

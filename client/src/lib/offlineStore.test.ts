@@ -43,13 +43,13 @@ describe("offlineScopeKey", () => {
 describe("migrateLegacyOfflineStorage", () => {
   it("importe seulement le compte actif, ajoute le companyId et supprime les clés globales", async () => {
     const storage = createMemoryStorage({
-      stockpilot_offline_sales_v1: [
+      kasocaisse_offline_sales_v1: [
         { id: "allowed", ownerUserId: 4, kind: "pos_sale", createdAt: 10, status: "pending", draft: { warehouseId: 2, items: [] } },
         { id: "other-warehouse", ownerUserId: 4, kind: "pos_sale", createdAt: 11, status: "pending", draft: { warehouseId: 3, items: [] } },
         { id: "other-user", ownerUserId: 5, kind: "pos_sale", createdAt: 12, status: "pending", draft: { warehouseId: 2, items: [] } },
         { id: "other-company", ownerUserId: 4, companyId: 99, kind: "pos_sale", createdAt: 13, status: "pending", draft: { warehouseId: 2, items: [] } },
       ],
-      stockpilot_sync_log_v1: [
+      kasocaisse_sync_log_v1: [
         { id: "sync-allowed", ownerUserId: 4, operationId: "allowed", kind: "pos_sale", summary: "Vente", status: "queued", createdAt: 10, updatedAt: 10, attemptCount: 0 },
         { id: "sync-other", ownerUserId: 5, operationId: "other-user", kind: "pos_sale", summary: "Vente", status: "queued", createdAt: 11, updatedAt: 11, attemptCount: 0 },
       ],
@@ -60,17 +60,17 @@ describe("migrateLegacyOfflineStorage", () => {
     expect(operations[0]?.payload).toMatchObject({ id: "allowed", ownerUserId: 4, companyId: 12 });
     expect(snapshot?.payload).toMatchObject({ syncLog: [{ operationId: "allowed", ownerUserId: 4, companyId: 12 }] });
     expect((await readOfflineScope({ ...scope, warehouseId: 3 })).operations).toHaveLength(1);
-    expect(storage.getItem("stockpilot_offline_sales_v1")).toBeNull();
-    expect(storage.getItem("stockpilot_sync_log_v1")).toBeNull();
+    expect(storage.getItem("kasocaisse_offline_sales_v1")).toBeNull();
+    expect(storage.getItem("kasocaisse_sync_log_v1")).toBeNull();
   });
 
   it("ne réimporte pas une migration déjà enregistrée et ne recrée aucune file", async () => {
-    const storage = createMemoryStorage({ stockpilot_offline_sales_v1: [{ id: "first", ownerUserId: 4, kind: "pos_sale", createdAt: 10, draft: { warehouseId: 2, items: [] } }], stockpilot_sync_log_v1: [] });
+    const storage = createMemoryStorage({ kasocaisse_offline_sales_v1: [{ id: "first", ownerUserId: 4, kind: "pos_sale", createdAt: 10, draft: { warehouseId: 2, items: [] } }], kasocaisse_sync_log_v1: [] });
     await migrateLegacyOfflineStorage(scope, storage);
-    storage.values.set("stockpilot_offline_sales_v1", JSON.stringify([{ id: "second", ownerUserId: 4, kind: "pos_sale", createdAt: 11, draft: { warehouseId: 2, items: [] } }]));
+    storage.values.set("kasocaisse_offline_sales_v1", JSON.stringify([{ id: "second", ownerUserId: 4, kind: "pos_sale", createdAt: 11, draft: { warehouseId: 2, items: [] } }]));
     await expect(migrateLegacyOfflineStorage(scope, storage)).resolves.toBe(false);
     expect((await listOfflineOperations(scope)).map(operation => operation.id)).toEqual(["first"]);
-    expect(storage.getItem("stockpilot_offline_sales_v1")).toBeNull();
+    expect(storage.getItem("kasocaisse_offline_sales_v1")).toBeNull();
   });
 });
 

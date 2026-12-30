@@ -20,7 +20,7 @@ function createOperatorContext(): TrpcContext {
   };
 }
 
-describe("contrôle des rôles StockPilot", () => {
+describe("contrôle des rôles KasoCaisse", () => {
   it("interdit à un opérateur de créer un produit", async () => {
     const caller = appRouter.createCaller(createOperatorContext());
 

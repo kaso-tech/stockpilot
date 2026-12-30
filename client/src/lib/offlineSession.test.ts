@@ -19,7 +19,7 @@ describe("session gardée sur l'appareil", () => {
     expect(memory.size).toBe(0);
   });
   it("ignore un contenu corrompu et s'efface à la déconnexion", () => {
-    memory.set("stockpilot-offline-session", "{pas du json");
+    memory.set("kasocaisse-offline-session", "{pas du json");
     expect(readOfflineSession()).toBeNull();
     saveOfflineSession(user);
     clearOfflineSession();
